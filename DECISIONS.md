@@ -137,7 +137,7 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
   Los scripts PowerShell de herramientas se validan ejecutándolos.
 
 ### D-014 · Idioma
-2026-12-13 · Decidió: usuario · Estado: vigente
+2026-12-13 · Decidió: usuario · Estado: vigente, salvo el idioma del producto (reemplazado por D-051)
 - Decisión: en español van la documentación, los planes, `DECISIONS.md`, `GLOSSARY.md`, la UI y la voz. En inglés van el código, los identificadores, los comentarios y los commits.
 
 ### D-015 · Fases en rebanadas verticales
@@ -245,7 +245,7 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
 - Decisión: el payload trae `rate_limits.five_hour` y `rate_limits.seven_day`, y `parseQuota` lo lee sin ajustes. En la primera lectura real dio 22 % de la ventana de 5 h y 5 % semanal, con `resetsAt` en epoch segundos y `level: normal`. `parseQuota` acepta tanto `used_percentage` (0–100) como `utilization` (0–1, igual que el SDK en D-032), así que el dashboard y la statusline pueden compartir esa normalización.
 
 ### D-035 · La voz local funciona en Windows sin PyTorch
-2026-12-13 · Decidió: resultado de spike · Estado: vigente
+2026-12-13 · Decidió: resultado de spike · Estado: vigente; la voz y el idioma cambian por D-051 (`am_liam`, inglés)
 - Contexto: el plan de la fase 0 (§8) pedía confirmar que Whisper y Kokoro corren en esta PC con Python 3.12, sin PyTorch, con latencia y disco razonables.
 - Decisión: se mantiene el stack del diseño: **faster-whisper `small` (int8, CPU)** para oír y **kokoro-onnx con `ef_dora`** para hablar. Medido con la frase de prueba (3.9 s de audio):
 
@@ -282,3 +282,70 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 | Notion `notion-delete-pages`, `notion-delete-databases` | Permitir solo con acción propuesta (confirmación) | Diseño §9.5: va a la papelera de Notion |
 | Notion de comentarios, calendario de Notion, skills y memoria de Notion | Prohibir en v1 | Fuera del alcance del diseño |
 | Google Docs, Sheets, Drive y Claude Docs | Prohibir | No son fuentes de Jarvis |
+
+## Fase 1 — Núcleo del backend
+
+### D-037 · Prohibiciones globales aprobadas
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el spike dejó una lista candidata con los nombres reales de las herramientas (sección anterior); faltaba cerrarla para el filtro de la fase 1.
+- Decisión: se aprueba **tal cual**. "Prohibir siempre" y "Prohibir" no se liberan nunca (D-028). "Prohibir en v1" solo se abre con una decisión nueva. Los permisos condicionales (borrar un evento creado por Jarvis para deshacer; borrar páginas o bases de Notion con confirmación, a la papelera) se aplican en el filtro.
+
+### D-038 · Sonnet como modelo principal del cerebro
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: con el plan Pro, el modelo del cerebro compite por la cuota con las sesiones de desarrollo.
+- Decisión: el cerebro usa **Sonnet** para conversación, órdenes y resumen diario, y Haiku para clasificación y tareas mecánicas (D-001). El modelo es configurable por orden.
+
+### D-039 · Conversación con sesión y reinicio
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: la voz necesita entender referencias a lo dicho antes ("y el de mañana?").
+- Decisión: Jarvis mantiene una **sesión** que recuerda el hilo mientras se usa el dashboard. Se reinicia tras **30 minutos sin órdenes** (configurable) o a pedido del usuario.
+
+### D-040 · Configuración en YAML
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: `fuentes-notion`, `reglas-correo`, `intereses-noticias` y `liberaciones` los edita el usuario, o Jarvis con su aprobación mostrando el cambio.
+- Decisión: todos son **YAML** con esquema validado, uno por perfil (`config/<perfil>/<nombre>.yaml`). `reglas-correo.md` del diseño pasa a `reglas-correo.yaml`.
+### D-041 · Filtro de lista blanca
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: toda herramienta que el cerebro usa debe estar en el catálogo del backend, con su capacidad, su tipo (lectura, escritura o borrado) y cómo extraer su destino. Lo que no está catalogado se rechaza.
+
+### D-042 · Sin herramientas de archivos ni de shell en el runtime
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: las únicas herramientas integradas del runtime son `ToolSearch`, `Skill`, `WebSearch` y `WebFetch` (estas dos, solo en el contexto de noticias). Cierra para la v1 el matiz de D-030 (el runtime podía leer el repo). Se reabre con una decisión nueva si llega el caso de uso de blueprints.
+
+### D-043 · Staging por procedencia
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: en staging, una escritura pasa solo si todos sus destinos son del sandbox: IDs fijos de `sandbox.yaml` o IDs que el cerebro leyó dentro del sandbox (los registra un hook `PostToolUse`). Si el destino no se puede determinar, se rechaza.
+
+### D-044 · Almacén SQLite
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: caché, cola, progreso, acciones y procedencia viven en `data/jarvis.db` (`sqlite3` de la biblioteca estándar, modo WAL), con migraciones versionadas en código.
+
+### D-045 · Configuración y datos fuera de Git
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: `config/staging/`, `config/production/` y `data/` se ignoran porque el repo es público. Se commitean los esquemas y `config/examples/`.
+
+### D-046 · API solo local y con token
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: el servidor escucha en `127.0.0.1:8765`, valida `Host` y `Origin` (el propio servidor y Vite en `:5173`) y exige un token aleatorio por arranque (`X-Jarvis-Token` en HTTP y `?token=` en el WebSocket).
+
+### D-047 · Las reglas del runtime van en el system prompt
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: con `setting_sources=[]` (D-030) no se carga ningún `CLAUDE.md`. Las reglas y la personalidad de Jarvis viven en `backend/runtime/SYSTEM.md`, que el backend agrega al system prompt de cada sesión. Reemplaza el `backend/runtime/.claude/CLAUDE.md` del plan general.
+
+### D-048 · Una orden a la vez
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: las órdenes se encolan (FIFO) y el cerebro procesa una por vez; el cliente ve su posición en la cola.
+
+### D-049 · Deshacer y aceptar con llamada exacta
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: cada acción ejecutada guarda su llamada inversa y cada propuesta, su llamada. Deshacer o aceptar corre el cerebro en contexto `exact`, donde el filtro solo permite esa herramienta con esos argumentos idénticos.
+
+### D-050 · Los logs nunca guardan contenido
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: se registran nombre de herramienta, decisión, motivo, capacidad e IDs de destino. Nunca el `tool_input` completo, las respuestas de los conectores ni el texto de correos o páginas.
+
+### D-051 · Jarvis trabaja en inglés con la voz `am_liam`
+2026-12-13 · Decidió: usuario · Estado: vigente · Reemplaza en parte a D-014 (idioma del producto) y a D-035 (voz `ef_dora`)
+- Contexto: las voces en español de Kokoro no convencieron al usuario, y encontrar voces personalizadas es complicado por ahora.
+- Decisión: el **producto** Jarvis trabaja en inglés: voz, respuestas habladas y escritas, textos de la UI y `backend/runtime/` (system prompt y skills). Voz por defecto de Kokoro: **`am_liam`** (`lang="en-us"`), configurable. El reconocimiento de voz usa Whisper `small` con `language="en"` (sin descarga nueva; en la fase 6 se evalúa `small.en`). La documentación del proyecto sigue en español (D-014).
+  - La personalidad de Jarvis se define en `backend/runtime/SYSTEM.md` (D-047); el Orchestrator la redacta en la fase 1 y el usuario la aprueba.
