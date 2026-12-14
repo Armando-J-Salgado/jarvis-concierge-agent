@@ -9,9 +9,9 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | Documentos base del equipo | terminada | Orchestrator | feature/docs-base | #1 | 2026-12-13 | CLAUDE.md, GLOSSARY, DECISIONS (D-001 a D-028), ledger, handoff, READMEs, .gitignore, .gitattributes |
-| Equipo de agentes (agentes y skills) | en revisión | Orchestrator | feature/equipo-agentes | #2 | 2026-12-13 | Mergeado. Falta instanciar al Context manager: los agentes se cargan al reiniciar la sesión. El bloqueo de Gmail ya está activo |
+| Equipo de agentes (agentes y skills) | terminada | Orchestrator | feature/equipo-agentes | #2 | 2026-12-13 | Verificada: el Context manager, instanciado con su plantilla, citó D-012 y D-013 con su ubicación. El bloqueo de Gmail está activo |
 | Spike del cerebro: SDK o CLI, conectores, bloqueo y cuota | terminada | Orchestrator | feature/spike-cerebro | #3 | 2026-12-13 | Agent SDK con suscripción; conectores OK (Notion = workspace personal); filtro con hook PreToolUse; cuota vía RateLimitEvent. D-029 a D-033 |
-| Lectura de cuota en la statusline | pendiente | Coder | feature/lectura-cuota | — | — | — |
+| Lectura de cuota en la statusline | en curso | Coder | feature/lectura-cuota | — | 2026-12-13 | Coder lanzado (plan §5) |
 | Comprobación de entorno | pendiente | Coder | feature/env-check | — | — | — |
 | Esqueleto del backend (uv, Python 3.12, linters) | pendiente | Coder | feature/backend-base | — | — | — |
 | Spike de voz: Whisper y Kokoro en Windows | pendiente | Coder + Orchestrator | feature/spike-voz | — | — | — |
@@ -21,5 +21,4 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 
 ## Bloqueos y dudas abiertas
 
-- D-030 (aislamiento del runtime con plugin local) espera el visto bueno del usuario.
-- Reiniciar la sesión de Claude Code para que carguen los agentes `coder`, `context-manager` y `reviewer` (necesario antes de la feature de lectura de cuota).
+- Ninguno. (D-030 aprobada el 2026-12-13; los agentes ya cargan en la sesión.)
