@@ -1,0 +1,21 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+
+# Local data and secrets
+.env
+.env.*
+models/
+.claude/state/
+.claude/settings.local.json
+tools/spikes/results/
+tools/qa-analysis/artifacts/
+*.log
+sbom*.json
