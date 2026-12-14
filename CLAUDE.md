@@ -53,4 +53,4 @@ _(Se completan a medida que cada feature los agrega.)_
 | --- | --- |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `tools/ci/gitleaks.ps1` (llega con la feature de CI) |
-| Comprobar el entorno | `tools/env-check.ps1` (llega con la feature de comprobación de entorno) |
+| Comprobar el entorno | `powershell -NoProfile -File tools/env-check.ps1` (`-Json` para salida legible por máquina; exit 1 si hay errores) |
