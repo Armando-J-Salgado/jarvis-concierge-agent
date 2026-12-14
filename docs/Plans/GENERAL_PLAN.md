@@ -18,12 +18,12 @@ La fase 0 pasa estas decisiones a `DECISIONS.md` con un identificador estable. L
 | D-004 | Backend con **uv + Python 3.12** en un venv del proyecto (el Python 3.14 global no se toca). |
 | D-005 | Flujo de Git: `feature/<nombre>` → `development` → `master`. |
 | D-006 | El **Reviewer corre al cerrar cada fase** y prueba solo el alcance de esa fase, para ahorrar cuota. La regresión completa la cubre el CI. |
-| D-007 | **CI en GitHub Actions** en cada PR a `development` y a `master`, con branch protection que exige el check. El mismo pipeline corre localmente con `tools/ci/run-ci.ps1`. Pasos: tests unitarios completos, lints, builds, Trivy, gitleaks, SBOM CycloneDX y security gate. |
+| D-007 | **CI en GitHub Actions** (`.github/workflows/ci.yaml`), que corre solo en los PR a `development` y a `master`. Las etapas son secuenciales y cada una se ejecuta solo si la anterior pasa: (1) tests unitarios completos, linters y builds; (2) gitleaks; (3) Trivy, SBOM CycloneDX y security gate. Branch protection en `development` y `master` exige PR con los tres checks en verde, así que los push directos quedan bloqueados (también para el administrador). En local solo corre gitleaks (`tools/ci/gitleaks.ps1`), que el Orchestrator ejecuta antes de abrir cada PR. No hay hooks de Git. |
 | D-008 | **Security gate:** bloquea **cualquier** vulnerabilidad CRITICAL o HIGH (aunque no tenga fix) y cualquier hallazgo de gitleaks. Las excepciones van en `.trivyignore` con motivo, fecha y revisión. |
 | D-009 | **Cuota:** un script de statusline del proyecto muestra el uso y lo vuelca en `.claude/state/quota.json`. El Orchestrator lee ese archivo al empezar cada paso del plan. |
 | D-010 | **Umbrales de cuota (ventana de 5 h):** <70 % es operación normal. Entre 70 % y 90 % no se lanzan el Reviewer ni el Context manager de limpieza, el smoke se hace a mano desde el markdown de `qa-analysis` y se toman tareas pequeñas. Sobre 90 % se termina la tarea en curso, se escribe `HANDOFF.md` (D-023) y se propone pausar hasta el reinicio. Si la semanal pasa de 80 %, el Orchestrator avisa y prioriza. |
 | D-011 | **Agentes:** un agente y un skill por rol. `.claude/agents/<rol>.md` fija el modelo, las herramientas y las capacidades permanentes. `.claude/skills/<rol>/SKILL.md` dice cuándo instanciar el rol y trae la plantilla de su prompt. El Orchestrator es la sesión principal con Opus. |
-| D-012 | **Pruebas:** las unitarias, de integración y e2e (Playwright) corren contra un **FakeBrain** con respuestas grabadas, gratis y repetibles. Las pruebas con conectores reales son **smoke de solo lectura**: las corre el Reviewer o las hace el usuario a mano. |
+| D-012 | **Pruebas:** las unitarias, de integración y e2e (Playwright) corren contra un **FakeBrain** con respuestas grabadas, gratis y repetibles. Las pruebas con conectores reales son **smoke**, que corre el Reviewer o hace el usuario a mano: con el perfil `staging` (D-027) se prueban lecturas y escrituras sobre el sandbox; con el perfil `production`, solo lecturas, hasta que la capacidad sea liberada (D-028). |
 | D-013 | **El Coder trabaja con TDD.** Solo entrega con todo en verde: `pytest`, `ruff check`, `ruff format --check` y `pyright` en el backend; `vitest`, `eslint` y `tsc --noEmit` en el frontend. |
 | D-014 | **Idioma:** documentación, planes, `DECISIONS.md`, `GLOSSARY.md`, la UI y la voz en español. Código, identificadores, comentarios y commits en inglés. |
 | D-015 | **Orden de las fases:** rebanadas verticales. Cada fase deja algo usable y probado en la UI. |
@@ -35,6 +35,11 @@ La fase 0 pasa estas decisiones a `DECISIONS.md` con un identificador estable. L
 | D-021 *(Claude)* | Hasta que llegue la voz (fase 6), el dashboard tiene una **barra de órdenes por texto**. Después se queda como alternativa discreta, porque recorre la misma ruta que la voz. |
 | D-022 | **`IMPLEMENTATION_LEDGER.md`** (raíz) es el único registro del avance real por feature de la fase en curso, con cuatro estados: pendiente, en curso, en revisión y terminada. Es el archivo que consulta el usuario para ver qué hace el equipo. Se reescribe al iniciar cada fase y se limpia (queda la plantilla vacía) al cerrarla. Solo el Orchestrator lo escribe, en cada cambio de estado; los subagentes le reportan y no lo tocan. |
 | D-023 | **`HANDOFF.md`** (raíz) guarda el contexto para retomar si se agota la cuota de 5 h o la semanal: fase y feature en curso, rama, último commit, qué está a medias, el siguiente paso concreto, decisiones o dudas abiertas y los archivos a leer primero. Es un solo archivo que se sobrescribe cada vez. El Orchestrator lo escribe al pasar el 90 % de cuota, al pausar o al terminar una sesión con trabajo pendiente, y lo lee (junto con el ledger) al iniciar una sesión. Se limpia cuando el trabajo se retoma y el ledger ya refleja el estado. |
+| D-024 | **Autoridad de Git del Orchestrator:** hace commits, push de ramas `feature/*`, abre PRs y mergea a `development` cuando el CI está en verde. El PR de `development` a `master` siempre espera el OK explícito del usuario. |
+| D-025 | Los modelos de voz (Whisper y Kokoro) viven en `models/` dentro del repo, ignorada por Git. |
+| D-026 | **Ramas permanentes:** solo `master` y `development`. `development` hace de staging del código (integración y pruebas reales) y `master` es la versión estable que el usuario usa a diario. No existe una rama `staging`. Las ramas `feature/*` se borran al mergearse. |
+| D-027 | **Perfiles de datos `staging` y `production`** (variable `JARVIS_ENV`). Como los conectores están ligados a la cuenta personal, el staging es un **sandbox dentro de las mismas cuentas**: en Notion, la página "Jarvis Sandbox" con bases de prueba; en Calendar, un calendario secundario "Jarvis Test"; en Gmail, la etiqueta `jarvis-test`, que un filtro aplica a los correos con `[JARVIS-TEST]` en el asunto enviados desde otra cuenta. Cada perfil tiene sus propios archivos de configuración (por ejemplo `fuentes-notion.staging`). El perfil se aplica **en código**: en staging, el filtro de herramientas rechaza cualquier escritura cuyo destino no sea un recurso del sandbox. |
+| D-028 | **Autonomía progresiva:** el cerebro empieza actuando solo sobre staging. Cada capacidad (TO-DOs y Notion, calendario, correo, resumen diario) tiene en `production` las escrituras **bloqueadas en código** hasta que el usuario la libera explícitamente, después de que pasó sus pruebas en staging. Las liberaciones viven en `liberaciones` (archivo de configuración que solo cambia con aprobación del usuario) y se registran en `DECISIONS.md`. Las prohibiciones globales (D-001, anti-metas) no se liberan nunca. |
 
 ---
 
@@ -54,9 +59,10 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 **Ciclo de una fase**
 
 1. El Orchestrator lee la cuota (y `HANDOFF.md` si hay algo), redacta `PHASE_<n>_<nombre>.md` (con grilling si quedan dudas) y reescribe `IMPLEMENTATION_LEDGER.md` con las features de la fase en estado pendiente.
-2. Por cada feature: crea `feature/<nombre>` desde `development` → Context manager (si falta contexto) → Coder (TDD) → `run-ci.ps1` local → PR a `development` → CI en verde → merge. El ledger se actualiza en cada cambio de estado (en curso → en revisión → terminada).
-3. Al cerrar la fase, el Reviewer prueba el alcance de la fase (o, si la cuota está entre 70 % y 90 %, el usuario sigue el markdown de smoke manual).
+2. Por cada feature: crea `feature/<nombre>` desde `development` → Context manager (si falta contexto) → Coder (TDD) → gitleaks local → PR a `development` → CI en verde → merge. El ledger se actualiza en cada cambio de estado (en curso → en revisión → terminada).
+3. Al cerrar la fase, el Reviewer prueba el alcance de la fase en `development` con el perfil `staging` y hace smoke de solo lectura en `production`. Si la cuota está entre 70 % y 90 %, el usuario sigue el markdown de smoke manual.
 4. Se corrigen las fallas (nuevo ciclo del Coder), se actualizan `DECISIONS.md` y los READMEs, se hace el PR de `development` a `master` y se limpia el ledger.
+5. Con la fase en `master`, el Orchestrator propone **liberar en production** las capacidades de la fase (D-028). Solo el usuario decide; la liberación es un cambio aprobado en `liberaciones`.
 
 **Cómo comunicar avances** (lo fija `GLOSSARY.md`): se nombra la funcionalidad, no el código interno. Ejemplo: "ya funciona deshacer en Gmail", no "la tarea F1 está terminada".
 
@@ -69,7 +75,7 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 **Objetivo:** dejar el entorno verificado, el equipo de agentes listo y las incógnitas técnicas resueltas antes de escribir código de producto.
 
 **Entregables**
-- **Comprobación del entorno** con `tools/env-check.ps1`: Node, uv, Python 3.12 instalado por uv, Git, `gh`, Docker (para correr Trivy y gitleaks en local), espacio en disco y `CLAUDE_CONFIG_DIR` personal.
+- **Comprobación del entorno** con `tools/env-check.ps1`: Node, uv, Python 3.12 instalado por uv, Git, `gh`, Docker (para gitleaks local), espacio en disco y `CLAUDE_CONFIG_DIR` personal.
 - **Spike** desechable en `tools/spikes/`, con el resultado en `DECISIONS.md`:
   - ¿El Agent SDK de Python, con `CLAUDE_CONFIG_DIR` personal, usa la suscripción y ve los conectores de Gmail, Calendar y Notion? Si no, ¿funciona el fallback con `claude -p --output-format stream-json`?
   - ¿Cómo se leen `rate_limits.five_hour` y `seven_day` desde el backend?
@@ -82,9 +88,9 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
   - `skills/` con `orchestrator`, `coder`, `context-manager` y `reviewer`: cuándo usar cada rol y su plantilla de prompt.
   - `settings.json` con el statusline y los permisos.
   - El script del statusline que escribe `.claude/state/quota.json` (en `.gitignore`).
-- **`CLAUDE.md`** (reglas generales para agentes), **`IMPLEMENTATION_LEDGER.md`** (plantilla, usada ya con las features de la fase 0), **`HANDOFF.md`** (plantilla), **`GLOSSARY.md`** (términos y reglas de comunicación) y **`DECISIONS.md`** (D-001 a D-023 más el resultado del spike).
+- **`CLAUDE.md`** (reglas generales para agentes), **`IMPLEMENTATION_LEDGER.md`** (plantilla, usada ya con las features de la fase 0), **`HANDOFF.md`** (plantilla), **`GLOSSARY.md`** (términos y reglas de comunicación) y **`DECISIONS.md`** (D-001 a D-028 más el resultado del spike).
 - **`tools/qa-analysis/`:** `README.md` y `SMOKE_MANUAL.md` (plantilla), los scripts `run-e2e.ps1` y `run-integration.ps1` (todavía vacíos) y la carpeta `reports/`.
-- **`tools/ci/run-ci.ps1`** y **`.github/workflows/ci.yml`** con los mismos pasos, más branch protection en `development` y `master` (con `gh`).
+- **`.github/workflows/ci.yaml`** (etapas de D-007), **`tools/ci/gitleaks.ps1`** (local) y branch protection en `development` y `master` (con `gh`).
 - La estructura del repo (`backend/` y `frontend/`, vacías y con su README), `.gitignore`, `.trivyignore` y el `README.md` raíz.
 
 **Terminada cuando:** el env-check pasa, el spike tiene una conclusión escrita (SDK o CLI) y el CI corre en verde sobre el repo vacío. El security gate debe fallar con un secreto de prueba y pasar sin él. Además, el Orchestrator ya instanció al menos una vez a cada rol con su plantilla, y el ledger reflejó en vivo el avance de la fase 0.
@@ -105,9 +111,10 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 - **Infraestructura de acciones:** un registro de acciones ejecutadas con deshacer y de acciones propuestas con aceptar/rechazar. Es genérico; cada capacidad aporta sus manejadores.
 - El **almacén local** para caché, cola y progreso (se propone SQLite; se confirma en el plan de la fase).
 - Los **cargadores de configuración** de `fuentes-notion`, `reglas-correo` e `intereses-noticias`, con validación del esquema. Estos archivos solo se modifican con aprobación del usuario.
+- Los **perfiles `staging` y `production`** (D-027) y las **liberaciones** (D-028), aplicados en el filtro de herramientas: en staging, las escrituras fuera del sandbox se rechazan; en production, se rechazan las escrituras de las capacidades no liberadas. Todo con tests exhaustivos.
 - `backend/runtime/.claude/` con su `CLAUDE.md` de runtime: el contenido externo no es confiable y las prohibiciones son globales.
 
-**Terminada cuando:** una orden de texto que usa un conector real (lectura) responde por WebSocket. El filtro bloquea enviar correo aunque el prompt lo pida (con test y con smoke). La cuota llega al cliente.
+**Terminada cuando:** una orden de texto que usa un conector real (lectura) responde por WebSocket. El filtro bloquea enviar correo aunque el prompt lo pida (con test y con smoke). En staging, una escritura dirigida fuera del sandbox es rechazada. La cuota llega al cliente.
 
 ---
 
@@ -123,8 +130,9 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 - Una **cola local** de cambios de estado, por clic o por orden: se guarda al instante y se sube en lote cuando el usuario lo pide, al cerrar la app o al arrancar si quedó algo pendiente. Escribe las fechas reales (D-003).
 - **Administración de Notion:** crear y editar páginas y bases con deshacer, y confirmación solo para eliminar una base o página completa (va a la papelera). Al marcar un proyecto como finalizado, Jarvis propone eliminar su base de TO-DOs y la quita de `fuentes-notion`. Las bases que Jarvis crea se agregan a `fuentes-notion`.
 - Servir los estáticos desde FastAPI; Vite con proxy para desarrollo.
+- **Primer paso de la fase:** crear el sandbox de Notion ("Jarvis Sandbox" con bases de prueba que tengan los 4 campos de fecha) y `fuentes-notion.staging`.
 
-**Terminada cuando:** con FakeBrain, Playwright cubre marcar un TO-DO, recargar sin perderlo y sincronizar. El smoke real muestra los TO-DOs reales de hoy y mañana, y un cambio de estado llega a Notion con su fecha real.
+**Terminada cuando:** con FakeBrain, Playwright cubre marcar un TO-DO, recargar sin perderlo y sincronizar. En staging, un cambio de estado llega a la base del sandbox con su fecha real, y crear y eliminar una base de prueba funciona con confirmación y deshacer. En production (solo lectura), el panel muestra los TO-DOs reales de hoy y mañana.
 
 ---
 
@@ -133,11 +141,12 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 **Objetivo:** llenar los paneles de Fechas y Noticias.
 
 **Entregables**
+- **Primer paso de la fase:** crear el calendario secundario "Jarvis Test" (sandbox de staging).
 - El skill **`calendario`**: los próximos 7 días de todos los calendarios visibles, con los pagos como eventos normales. Permite crear y editar eventos (incluida una reunión con Google Meet), y el panel se actualiza al instante; cada creación o edición trae deshacer.
 - El skill **`noticias`** y el archivo `intereses-noticias`: 3 a 5 titulares con enlace por tema, sin análisis, usando la búsqueda web en un perfil de solo lectura. El contenido web se trata como no confiable.
 - Los paneles de Fechas y Noticias con caché. Solo se actualizan con el resumen diario o con una orden explícita.
 
-**Terminada cuando:** agendar una reunión por orden de texto la hace aparecer en Fechas y deshacer la quita. Las noticias muestran titulares reales con enlace.
+**Terminada cuando:** en staging, agendar una reunión por orden de texto en "Jarvis Test" la hace aparecer en Fechas y deshacer la quita. Las noticias muestran titulares reales con enlace.
 
 ---
 
@@ -146,13 +155,14 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 **Objetivo:** el triage de Gmail con limpieza automática segura y la limpieza inicial del rezago.
 
 **Entregables**
+- **Primer paso de la fase:** crear la etiqueta `jarvis-test` y el filtro de Gmail (sandbox de staging). El usuario envía un lote de correos de prueba variados (importante, informativo, basura, dudoso y uno con instrucciones maliciosas) desde otra cuenta.
 - `reglas-correo.md` y una **entrevista inicial de ofertas**: qué empresas, categorías o tipos le interesan al usuario.
 - El skill **`correo`**: clasifica en importante, informativo, basura o dudoso con Haiku. Los informativos se marcan como leídos; la basura va a la papelera con deshacer (restaurar); los dudosos se convierten en preguntas en el panel de acciones. Al resolver una duda, Jarvis propone una regla nueva.
 - El **triage normal** solo procesa el correo nuevo desde la última pasada (incluye Promociones y Actualizaciones) y reporta, por ejemplo: "Mandé 23 a la papelera".
 - La **limpieza inicial** como modo aparte: un simulacro con conteos y la lista de lo que iría a la papelera, la aprobación del usuario (con exclusiones) y luego la ejecución en lotes, con el progreso guardado y reanudable entre sesiones según la cuota.
 - La integración con Refresh: TO-DOs + triage de correo nuevo.
 
-**Terminada cuando:** los tests prueban que un correo con instrucciones maliciosas no provoca envíos ni cambios de reglas. El simulacro real sobre el rezago muestra conteos coherentes, y deshacer un envío a la papelera restaura el correo.
+**Terminada cuando:** los tests prueban que un correo con instrucciones maliciosas no provoca envíos ni cambios de reglas. En staging, el triage clasifica bien el lote de prueba y deshacer un envío a la papelera lo restaura. El **simulacro** sobre el rezago real (que no escribe nada) muestra conteos coherentes; la **ejecución** de la limpieza inicial ocurre solo después de que el usuario libera el correo en production.
 
 ---
 
@@ -197,7 +207,7 @@ Los prompts de instanciación siguen la estructura **ROL · OBJETIVOS (≤ 8) ·
 - Una verificación final del presupuesto de disco.
 - Opcional, a pedido del usuario: una limpieza de documentación con el Context manager.
 
-**Terminada cuando:** desde una PC recién encendida, un solo comando deja Jarvis operativo, y el Reviewer completo de la versión v1 pasa.
+**Terminada cuando:** desde una PC recién encendida, un solo comando deja Jarvis operativo; el Reviewer completo de la versión v1 pasa; y el usuario decidió qué capacidades quedan liberadas en production.
 
 ---
 
