@@ -306,3 +306,52 @@ def test_meta_set_and_get(conn: sqlite3.Connection) -> None:
     repo.set("owner-label", "production")
     assert repo.get("owner-label") == "production"
     assert repo.get("missing") is None
+
+
+# ---- actions: compare-and-set transitions (feature 4) -------------------------
+
+
+def _add_pending(repo: ActionsRepository) -> int:
+    added = repo.add(
+        action_type="proposed",
+        capability="todos_notion",
+        description="Deleted Notion pages",
+        call_json='{"input":{},"name":"x"}',
+        inverse_json=None,
+        status="pending",
+        expires_at=datetime.now(UTC) + timedelta(hours=24),
+    )
+    return added.id
+
+
+def test_actions_transition_changes_status_only_when_expected_matches(
+    conn: sqlite3.Connection,
+) -> None:
+    repo = ActionsRepository(conn)
+    action_id = _add_pending(repo)
+
+    assert repo.transition(action_id, "done", "undone") is False
+    before = repo.get(action_id)
+    assert before is not None
+    assert before.status == "pending"
+
+    assert repo.transition(action_id, "pending", "accepted") is True
+    assert repo.transition(action_id, "pending", "rejected") is False
+    fetched = repo.get(action_id)
+    assert fetched is not None
+    assert fetched.status == "accepted"
+
+
+def test_actions_transition_missing_id_returns_false(conn: sqlite3.Connection) -> None:
+    assert ActionsRepository(conn).transition(999, "pending", "rejected") is False
+
+
+def test_actions_set_inverse_stores_inverse_json(conn: sqlite3.Connection) -> None:
+    repo = ActionsRepository(conn)
+    action_id = _add_pending(repo)
+
+    assert repo.set_inverse(action_id, '{"input":{},"name":"y"}') is True
+    fetched = repo.get(action_id)
+    assert fetched is not None
+    assert fetched.inverse_json == '{"input":{},"name":"y"}'
+    assert repo.set_inverse(999, "{}") is False

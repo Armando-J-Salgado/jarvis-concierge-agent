@@ -2,7 +2,7 @@
 
 El servidor de Jarvis en Python 3.12 (uv): FastAPI, el cerebro (Claude Agent SDK o CLI con la cuenta personal), el filtro de herramientas, la caché y la cola local, y la voz (faster-whisper y kokoro-onnx).
 
-**Estado:** features 1 a 3 de la fase 1. Están la configuración por entorno, los YAML validados por perfil, el logging sin contenido, el almacén SQLite, el filtro de herramientas (`tools/`) y el cerebro (`brain/`: `FakeBrain` y `SdkBrain`, con sesión y cuota). Todavía no hay acciones ni API (features 4 y 5).
+**Estado:** features 1 a 3 de la fase 1. Están la configuración por entorno, los YAML validados por perfil, el logging sin contenido, el almacén SQLite, el filtro de herramientas (`tools/`), el cerebro (`brain/`: `FakeBrain` y `SdkBrain`, con sesión y cuota) y las acciones (`actions/`: registro de lo ejecutado, deshacer, propuestas y aceptar). Todavía no hay API ni bus de eventos (feature 5).
 
 Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan como plugin local, con `setting_sources=[]` (D-030).
 
@@ -16,6 +16,7 @@ Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan
 - `src/jarvis/logging_setup.py`: JSON lines en `data/logs/jarvis.log` con rotación por tamaño (5 MB, 5 copias). `log_tool_event` registra solo identificadores y la decisión (D-050).
 - `src/jarvis/store/`: SQLite en `data/jarvis.db` (`db.py`, `migrations.py`, `repositories.py`).
 - `src/jarvis/tools/`: filtro de herramientas (D-037, D-041 a D-043, D-049): catálogo, prohibiciones, destinos, guards, inversas, procedencia de staging y `ToolFilter.decide`. Ver `tools/README.md`.
+- `src/jarvis/actions/`: acciones con deshacer y propuestas (D-049). `registry.py` (`ActionsRegistry`, síncrono: registra lo ejecutado, `is_jarvis_event`, propuestas y transiciones) y `service.py` (`ActionsService`, asíncrono: `undo`, `accept`, `reject`, `expire_stale`, con un lock y `publish`). Ver `src/jarvis/actions/README.md`.
 - `src/jarvis/__init__.py`: paquete `jarvis`, con `__version__ = "0.0.1"`.
 - `src/jarvis/brain/`: el cerebro (D-029). `base.py` (contrato y eventos), `hooks.py` (filtro y procedencia compartidos), `fake.py` (`FakeBrain` con cassettes), `sdk.py` (`SdkBrain` sobre `ClaudeSDKClient`), `session.py` (reinicio por inactividad, D-039) y `quota.py`. Ver `src/jarvis/brain/README.md`.
 - `runtime/`: lo que carga el SDK. `SYSTEM.md` (marcador hasta la feature 6, D-047) y `plugin/.claude-plugin/plugin.json` (plugin local sin skills todavía, D-030).
@@ -56,6 +57,7 @@ Pruebas por módulo:
 
 ```powershell
 uv run pytest tests/test_settings.py tests/test_config_loader.py   # configuración
+uv run pytest tests/test_actions_registry.py tests/test_actions_service.py   # acciones: registro, deshacer, aceptar (FakeBrain)
 uv run pytest tests/test_config_examples.py                         # plantillas de config/examples
 uv run pytest tests/test_logging_setup.py                           # logs sin contenido
 uv run pytest tests/test_store.py                                   # SQLite y migraciones

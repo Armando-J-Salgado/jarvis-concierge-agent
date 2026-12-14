@@ -1,0 +1,348 @@
+"""ActionsRegistry: hook records, proposals and the Jarvis-event check (D-037, D-049, D-050)."""
+
+import asyncio
+import json
+import sqlite3
+from collections.abc import Iterator
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from support_actions import (
+    SANDBOX_PAGE,
+    SENTINEL,
+    FakeClock,
+    chat_cassette,
+    make_brain,
+    make_observed,
+    make_registry,
+    open_store,
+)
+
+from jarvis.actions.registry import ActionsRegistry, canonical_call_json
+from jarvis.brain.base import BrainEvent, BrainRequest, ToolUse
+from jarvis.store.repositories import ActionRecord, ActionsRepository
+from jarvis.tools.model import Context, FilterContext, ToolCall
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_DELETE_EVENT,
+    GMAIL_PREFIX,
+    NOTION_DELETE_PAGES,
+)
+
+CREATE = CALENDAR_CREATE_EVENT
+DELETE = CALENDAR_DELETE_EVENT
+TRASH = GMAIL_PREFIX + "trash_message"
+LIST_EVENTS = "mcp__claude_ai_Google_Calendar__list_events"
+UPDATE_EVENT = "mcp__claude_ai_Google_Calendar__update_event"
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_store(tmp_path / "jarvis.db")
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+def all_actions(conn: sqlite3.Connection) -> list[ActionRecord]:
+    repo = ActionsRepository(conn)
+    ids = [int(row[0]) for row in conn.execute("SELECT id FROM actions ORDER BY id")]
+    records = [repo.get(action_id) for action_id in ids]
+    return [record for record in records if record is not None]
+
+
+def run_chat(
+    cassettes: Path,
+    registry: ActionsRegistry,
+    conn: sqlite3.Connection,
+    text: str,
+) -> list[BrainEvent]:
+    """Run one chat order through the FakeBrain wired like the runtime."""
+    brain = make_brain(cassettes, registry, make_observed(conn))
+
+    async def collect() -> list[BrainEvent]:
+        return [event async for event in brain.run(BrainRequest(text=text))]
+
+    return asyncio.run(collect())
+
+
+# ---- record_executed (the PostToolUse hook) -----------------------------------
+
+
+def test_allowed_write_is_recorded_as_done_with_its_inverse(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes,
+        "create.yaml",
+        "create",
+        CREATE,
+        {"calendarId": "sandbox-cal", "summary": SENTINEL},
+        {"id": "evt_1"},
+    )
+
+    events = run_chat(cassettes, registry, conn, "create")
+
+    verdicts = [event for event in events if isinstance(event, ToolUse)]
+    assert [(event.name, event.allowed) for event in verdicts] == [(CREATE, True)]
+    rows = all_actions(conn)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.action_type == "executed"
+    assert row.status == "done"
+    assert row.capability == "calendar"
+    assert json.loads(row.call_json)["name"] == CREATE
+    assert json.loads(row.inverse_json or "null") == {
+        "name": DELETE,
+        "input": {"calendarId": "sandbox-cal", "eventId": "evt_1"},
+    }
+    assert row.description == "Created a calendar event"
+    assert SENTINEL not in row.description
+
+
+def test_read_is_not_recorded(tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(cassettes, "read.yaml", "read", LIST_EVENTS, {"calendarId": "sandbox-cal"}, {})
+
+    run_chat(cassettes, registry, conn, "read")
+
+    assert all_actions(conn) == []
+
+
+def test_write_without_inverse_is_done_and_not_undoable(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes,
+        "update.yaml",
+        "update",
+        UPDATE_EVENT,
+        {"calendarId": "sandbox-cal", "eventId": "evt_9", "summary": SENTINEL},
+        {"id": "evt_9"},
+    )
+
+    run_chat(cassettes, registry, conn, "update")
+
+    rows = all_actions(conn)
+    assert len(rows) == 1
+    assert rows[0].status == "done"
+    assert rows[0].inverse_json is None
+    assert rows[0].description == "Updated a calendar event"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"isError": True, "content": [{"type": "text", "text": "boom"}]},
+        {"error": "connector failed"},
+    ],
+)
+def test_connector_error_response_is_not_recorded(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock, response: dict[str, object]
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(cassettes, "trash.yaml", "trash", TRASH, {"messageId": "msg_1"}, response)
+    observed = make_observed(conn)
+    observed.add("gmail_message", "msg_1", "test")
+
+    run_chat(cassettes, registry, conn, "trash")
+
+    assert all_actions(conn) == []
+
+
+def test_record_executed_never_raises_on_bad_input(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal", "summary": object()})
+    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_call=None)
+
+    registry.record_executed(call, {"id": "evt_2"}, ctx)
+
+    assert all_actions(conn) == []
+
+
+def test_exact_context_creates_no_action_but_keeps_the_response(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+
+    registry.record_executed(call, {"ok": True}, ctx)
+
+    assert all_actions(conn) == []
+    kept = registry.take_exact()
+    assert kept is not None
+    assert kept.call == call
+    assert kept.response == {"ok": True}
+    assert registry.take_exact() is None
+
+
+def test_exact_context_keeps_no_response_on_connector_error(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+
+    registry.record_executed(call, {"isError": True}, ctx)
+
+    assert registry.take_exact() is None
+
+
+# ---- is_jarvis_event and the delete guard -------------------------------------
+
+
+def test_is_jarvis_event_is_true_only_for_events_jarvis_created(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    assert registry.is_jarvis_event("evt_1") is False
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes,
+        "create.yaml",
+        "create",
+        CREATE,
+        {"calendarId": "sandbox-cal", "summary": "Prueba"},
+        {"id": "evt_1"},
+    )
+
+    run_chat(cassettes, registry, conn, "create")
+
+    assert registry.is_jarvis_event("evt_1") is True
+    assert registry.is_jarvis_event("evt_other") is False
+
+
+def test_delete_passes_the_guard_only_for_an_event_jarvis_created(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    creations = tmp_path / "creations"
+    chat_cassette(
+        creations,
+        "create.yaml",
+        "create",
+        CREATE,
+        {"calendarId": "sandbox-cal", "summary": "Prueba"},
+        {"id": "evt_1"},
+    )
+    run_chat(creations, registry, conn, "create")
+
+    deletions = tmp_path / "deletions"
+    chat_cassette(
+        deletions,
+        "own.yaml",
+        "own",
+        DELETE,
+        {"calendarId": "sandbox-cal", "eventId": "evt_1"},
+        {},
+    )
+    chat_cassette(
+        deletions,
+        "foreign.yaml",
+        "foreign",
+        DELETE,
+        {"calendarId": "sandbox-cal", "eventId": "evt_ajeno"},
+        {},
+    )
+
+    own = [e for e in run_chat(deletions, registry, conn, "own") if isinstance(e, ToolUse)]
+    foreign = [e for e in run_chat(deletions, registry, conn, "foreign") if isinstance(e, ToolUse)]
+
+    assert [event.allowed for event in own] == [True]
+    assert [event.allowed for event in foreign] == [False]
+    assert foreign[0].rule == "guard"
+
+
+# ---- propose ------------------------------------------------------------------
+
+
+def test_propose_creates_pending_proposal_that_expires_in_24_hours(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    call = ToolCall(name=NOTION_DELETE_PAGES, input={"page_ids": [SANDBOX_PAGE]})
+
+    record = registry.propose(call, "Deleted Notion pages")
+
+    assert record.action_type == "proposed"
+    assert record.status == "pending"
+    assert record.capability == "todos_notion"
+    assert record.expires_at == clock.now + timedelta(hours=24)
+    assert record.call_json == canonical_call_json(call)
+
+
+def test_propose_rejects_reads_and_unknown_tools(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    with pytest.raises(ValueError, match="catalogued"):
+        registry.propose(ToolCall(name=LIST_EVENTS, input={}), "Read events")
+    with pytest.raises(ValueError, match="catalogued"):
+        registry.propose(ToolCall(name="NoSuchTool", input={}), "Unknown")
+
+
+# ---- transitions -------------------------------------------------------------
+
+
+def test_registry_refuses_a_transition_outside_the_state_machine(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
+    record = registry.propose(call, "Deleted a calendar event")
+
+    assert registry.transition(record.id, "pending", "undone") is False
+    current = registry.get(record.id)
+    assert current is not None
+    assert current.status == "pending"
+    assert registry.transition(record.id, "pending", "rejected") is True
+
+
+def test_same_write_with_a_successful_response_is_recorded(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    """Control for the connector-error case: the same call, with success, is recorded."""
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(cassettes, "trash.yaml", "trash", TRASH, {"messageId": "msg_1"}, {"id": "msg_1"})
+    make_observed(conn).add("gmail_message", "msg_1", "test")
+
+    run_chat(cassettes, registry, conn, "trash")
+
+    rows = all_actions(conn)
+    assert len(rows) == 1
+    assert rows[0].status == "done"
+    assert rows[0].description == "Moved a message to the trash"
+
+
+def test_staging_trash_inside_the_sandbox_is_done_with_untrash_as_inverse(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    make_observed(conn).add("gmail_message", "msg_1", "test")
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(cassettes, "trash.yaml", "trash", TRASH, {"messageId": "msg_1"}, {"id": "msg_1"})
+
+    run_chat(cassettes, registry, conn, "trash")
+
+    rows = all_actions(conn)
+    assert len(rows) == 1
+    assert rows[0].status == "done"
+    assert json.loads(rows[0].inverse_json or "null") == {
+        "name": GMAIL_PREFIX + "untrash_message",
+        "input": {"messageId": "msg_1"},
+    }

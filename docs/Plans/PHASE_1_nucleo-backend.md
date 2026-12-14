@@ -231,6 +231,8 @@ class Brain(Protocol):
 - `action` (ejecutada, deshecha, propuesta, aceptada, rechazada);
 - `quota`, `error`, `done`.
 
+El registro de acciones de la feature 4 solo publica las transiciones del servicio (deshacer, aceptar, rechazar, caducar). Esta feature le agrega un `publish` opcional al `ActionsRegistry` para que una acción nueva ejecutada (`done`) o propuesta (`pending`) también emita su evento `action`.
+
 El evento `panel` se define en el esquema pero lo emiten las capacidades desde la fase 2.
 
 **Rutas:**
@@ -287,6 +289,8 @@ El evento `panel` se define en el esquema pero lo emiten las capacidades desde l
 | Un `ClaudeSDKClient` de larga vida se cuelga o muere en Windows | Timeouts, `brain_restarted` frecuentes | Recrear el cliente por orden en vez de por sesión, conservando el hilo con `resume` del SDK |
 | Cambia la API del SDK | Fallan los tests de `SdkBrain` al actualizar | Versión fijada en `uv.lock`; se actualiza con un PR propio |
 | Una dependencia nueva trae un CVE HIGH/CRITICAL | `trivy-sbom` en rojo | Actualizar o cambiar la dependencia; `.trivyignore` solo como último recurso (D-008) |
+| El almacén falla justo después de ejecutar una acción | Una propuesta ejecutada sigue `pending` | Riesgo aceptado en la fase 1 (SQLite local, poco probable): el reintento de un borrado ya hecho falla en el conector. Documentado en `actions/README.md` |
+| `is_jarvis_event` compara solo el `eventId`, no el calendario | — (en staging el perfil ya limita al calendario del sandbox) | Antes de liberar el calendario en production, exigir también el `calendarId` |
 | Sonnet gasta más cuota de la prevista | La ventana de 5 h sube rápido en el smoke | El smoke usa pocas órdenes; el modelo es configurable por orden |
 
 ---
