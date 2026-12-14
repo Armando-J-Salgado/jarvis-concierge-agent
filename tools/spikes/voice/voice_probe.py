@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12,<3.13"
-# dependencies = ["faster-whisper", "kokoro-onnx", "soundfile"]
+# dependencies = ["faster-whisper", "kokoro-onnx", "soundfile", "av<19"]  # faster-whisper 1.2.1 passes metadata_errors, removed in PyAV 19
 # ///
 """Voice spike (phase 0): can Whisper (hear) and Kokoro (speak) run on CPU, Python 3.12, no PyTorch?
 
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 SPIKE_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SPIKE_DIR.parents[3]  # tools/spikes/voice -> repo root
+REPO_ROOT = SPIKE_DIR.parents[2]  # tools/spikes/voice -> repo root
 MODELS_DIR = REPO_ROOT / "models"
 WHISPER_DIR = MODELS_DIR / "whisper-small"
 KOKORO_DIR = MODELS_DIR / "kokoro"

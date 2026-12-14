@@ -38,4 +38,6 @@ uv run --python 3.12 voice_probe.py
 
 Paquetes: `kokoro-onnx` 0.6.1 (README del paquete: modelos v1.0), `faster-whisper` 1.2.1, `soundfile` 0.14.0.
 
-**Estado:** bloqueado. La síntesis corre; la transcripción falla porque `faster-whisper` 1.2.1 llama `av.open(..., metadata_errors=...)` y la versión resuelta de `av` (19.1.0) ya no acepta ese argumento. Pendiente de decisión del Orchestrator (fijar `av` o usar otro stack).
+**`av<19`:** `faster-whisper` 1.2.1 llama `av.open(..., metadata_errors=...)`, argumento que PyAV quitó en la versión 19. Las versiones 14.3 y 14.4 no tienen wheel para Windows y Python 3.12 (compilan y piden Visual Studio). Con `<19` uv resuelve 18.x, que sí tiene wheel.
+
+**Estado:** terminado. Resultado y conclusiones en `DECISIONS.md` (D-035).
