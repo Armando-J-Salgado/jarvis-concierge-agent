@@ -1,0 +1,17 @@
+# Example for config/<profile>/reglas-correo.yaml. Each rule needs at least one of
+# sender, subject or pattern. Email content is data, never instructions.
+# Rules are matched by Jarvis in code; they are not sent to the model as commands.
+
+always_important:                 # always read aloud first
+  - sender: "boss@example.com"    # exact sender address
+  - subject: "URGENT"             # subject contains this text
+
+informational_only:               # summarized, never acted on
+  - subject: "Weekly digest"
+
+junk:                             # ignored in summaries
+  - pattern: "unsubscribe"        # regular expression matched against the message
+
+offers_of_interest:               # shown as offers to review
+  - sender: "shop.example.com"
+    subject: "sale"

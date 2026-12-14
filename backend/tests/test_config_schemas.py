@@ -1,0 +1,247 @@
+import copy
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from jarvis.config.schemas import (
+    Capabilities,
+    MailRule,
+    MailRules,
+    NewsInterests,
+    NotionSources,
+    Releases,
+    Sandbox,
+)
+
+NOTION_VALID: dict[str, Any] = {
+    "databases": [
+        {
+            "id": "abc123",
+            "name": "Tasks",
+            "status_map": {
+                "pending": ["Not started"],
+                "in_progress": ["In progress"],
+                "finished": ["Done"],
+            },
+            "dates": {
+                "start_estimated": "Start (estimated)",
+                "start_actual": "Start (actual)",
+                "end_estimated": "End (estimated)",
+                "end_actual": "End (actual)",
+            },
+        }
+    ]
+}
+
+MAIL_VALID: dict[str, Any] = {
+    "always_important": [{"sender": "boss@example.com"}],
+    "informational_only": [{"subject": "Weekly digest"}],
+    "junk": [{"pattern": "unsubscribe"}],
+    "offers_of_interest": [{"sender": "shop@example.com", "subject": "Sale"}],
+}
+
+NEWS_VALID: dict[str, Any] = {
+    "topics": [{"name": "AI", "sites": ["example.com"], "max_headlines": 4}],
+}
+
+RELEASES_VALID: dict[str, Any] = {
+    "capabilities": {
+        "todos_notion": {"released": True, "date": "2026-12-13", "decision": "D-052"},
+        "calendar": {"released": False},
+        "mail": {},
+        "daily_summary": {"released": False},
+    }
+}
+
+SANDBOX_VALID: dict[str, Any] = {
+    "notion_root": "page-root-id",
+    "calendar_id": "jarvis-test@example.com",
+    "gmail_label": "jarvis-test",
+}
+
+
+def _with(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    data = copy.deepcopy(base)
+    data.update(changes)
+    return data
+
+
+def _deep_set(data: dict[str, Any], path: list[Any], value: Any) -> dict[str, Any]:
+    result = copy.deepcopy(data)
+    target: Any = result
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    return result
+
+
+# ---- Notion sources ---------------------------------------------------------
+
+
+def test_notion_sources_accepts_valid_file() -> None:
+    sources = NotionSources.model_validate(NOTION_VALID)
+
+    assert sources.databases[0].status_map.in_progress == ("In progress",)
+    assert sources.databases[0].dates.end_actual == "End (actual)"
+
+
+def test_notion_sources_rejects_extra_field() -> None:
+    data = _deep_set(NOTION_VALID, ["databases", 0, "colour"], "red")
+
+    with pytest.raises(ValidationError):
+        NotionSources.model_validate(data)
+
+
+def test_notion_sources_rejects_wrong_type() -> None:
+    data = _deep_set(NOTION_VALID, ["databases", 0, "status_map", "pending"], "Not started")
+
+    with pytest.raises(ValidationError):
+        NotionSources.model_validate(data)
+
+
+def test_notion_sources_empty_is_valid() -> None:
+    assert NotionSources().databases == ()
+
+
+# ---- Mail rules --------------------------------------------------------------
+
+
+def test_mail_rules_accepts_valid_file() -> None:
+    rules = MailRules.model_validate(MAIL_VALID)
+
+    assert rules.junk[0].pattern == "unsubscribe"
+
+
+def test_mail_rules_rejects_extra_field() -> None:
+    data = _deep_set(MAIL_VALID, ["junk", 0, "action"], "delete")
+
+    with pytest.raises(ValidationError):
+        MailRules.model_validate(data)
+
+
+def test_mail_rules_rejects_wrong_type() -> None:
+    data = _with(MAIL_VALID, junk="unsubscribe")
+
+    with pytest.raises(ValidationError):
+        MailRules.model_validate(data)
+
+
+def test_mail_rule_needs_at_least_one_criterion() -> None:
+    with pytest.raises(ValidationError):
+        MailRule.model_validate({})
+
+
+# ---- News interests ----------------------------------------------------------
+
+
+def test_news_interests_accepts_valid_file() -> None:
+    interests = NewsInterests.model_validate(NEWS_VALID)
+
+    assert interests.topics[0].sites == ("example.com",)
+
+
+def test_news_interests_rejects_extra_field() -> None:
+    data = _deep_set(NEWS_VALID, ["topics", 0, "language"], "es")
+
+    with pytest.raises(ValidationError):
+        NewsInterests.model_validate(data)
+
+
+def test_news_interests_rejects_wrong_type() -> None:
+    data = _deep_set(NEWS_VALID, ["topics", 0, "max_headlines"], "four")
+
+    with pytest.raises(ValidationError):
+        NewsInterests.model_validate(data)
+
+
+@pytest.mark.parametrize("value", [2, 6])
+def test_news_interests_max_headlines_is_between_3_and_5(value: int) -> None:
+    data = _deep_set(NEWS_VALID, ["topics", 0, "max_headlines"], value)
+
+    with pytest.raises(ValidationError):
+        NewsInterests.model_validate(data)
+
+
+# ---- Releases ----------------------------------------------------------------
+
+
+def test_releases_accepts_valid_file() -> None:
+    releases = Releases.model_validate(RELEASES_VALID)
+
+    assert releases.capabilities.todos_notion.released is True
+    assert releases.capabilities.calendar.released is False
+
+
+def test_releases_rejects_extra_field() -> None:
+    data = _deep_set(RELEASES_VALID, ["capabilities", "calendar", "note"], "x")
+
+    with pytest.raises(ValidationError):
+        Releases.model_validate(data)
+
+
+def test_releases_rejects_wrong_type() -> None:
+    data = _deep_set(RELEASES_VALID, ["capabilities", "mail", "released"], "yes please")
+
+    with pytest.raises(ValidationError):
+        Releases.model_validate(data)
+
+
+def test_released_capability_requires_decision() -> None:
+    data = _deep_set(RELEASES_VALID, ["capabilities", "todos_notion", "decision"], None)
+
+    with pytest.raises(ValidationError, match="decision"):
+        Releases.model_validate(data)
+
+
+def test_released_capability_requires_date() -> None:
+    data = _deep_set(RELEASES_VALID, ["capabilities", "todos_notion", "date"], None)
+
+    with pytest.raises(ValidationError, match="date"):
+        Releases.model_validate(data)
+
+
+@pytest.mark.parametrize("decision", ["D-52", "decision-052", "D-0520", "d-052"])
+def test_released_capability_decision_must_be_a_decision_id(decision: str) -> None:
+    data = _deep_set(RELEASES_VALID, ["capabilities", "todos_notion", "decision"], decision)
+
+    with pytest.raises(ValidationError):
+        Releases.model_validate(data)
+
+
+def test_missing_capabilities_default_to_not_released() -> None:
+    releases = Releases()
+
+    assert releases.capabilities == Capabilities()
+    assert releases.capabilities.mail.released is False
+
+
+# ---- Sandbox -----------------------------------------------------------------
+
+
+def test_sandbox_accepts_valid_file_and_defaults_label() -> None:
+    sandbox = Sandbox.model_validate({"notion_root": "page-root-id"})
+
+    assert sandbox.gmail_label == "jarvis-test"
+    assert sandbox.calendar_id is None
+
+
+def test_sandbox_accepts_full_file() -> None:
+    assert Sandbox.model_validate(SANDBOX_VALID).calendar_id == "jarvis-test@example.com"
+
+
+def test_sandbox_rejects_extra_field() -> None:
+    with pytest.raises(ValidationError):
+        Sandbox.model_validate(_with(SANDBOX_VALID, owner="me"))
+
+
+def test_sandbox_rejects_wrong_type() -> None:
+    with pytest.raises(ValidationError):
+        Sandbox.model_validate(_with(SANDBOX_VALID, gmail_label=["jarvis-test"]))
+
+
+def test_models_are_immutable() -> None:
+    sandbox = Sandbox.model_validate(SANDBOX_VALID)
+
+    with pytest.raises(ValidationError):
+        sandbox.gmail_label = "other"

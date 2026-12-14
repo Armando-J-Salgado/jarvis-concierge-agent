@@ -1,0 +1,20 @@
+# Example for config/<profile>/liberaciones.yaml. Write capabilities are blocked in
+# production until the user approves a release. Keep released: false unless a decision
+# (D-NNN in DECISIONS.md) approved it. A released capability needs date and decision.
+# Ignored in staging.
+
+capabilities:
+  todos_notion:
+    released: false
+  calendar:
+    released: false
+  mail:
+    released: false
+  daily_summary:
+    released: false
+
+# Example of a released capability (do not copy until the user approves it):
+#   calendar:
+#     released: true
+#     date: 2026-12-20
+#     decision: "D-052"
