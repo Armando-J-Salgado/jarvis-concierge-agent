@@ -1,0 +1,159 @@
+name: ci
+
+# Three sequential stages (D-007). Each stage runs only if the previous one passed.
+# `security-gate` aggregates them into the single check required by branch protection (D-036).
+# Third-party actions are pinned by commit SHA; Docker images by version (see tools/ci/README.md).
+on:
+  pull_request:
+    branches: [development, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests-and-lint:
+    # Stage 1: fail fast on tests and linters.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up uv (Python 3.12)
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Backend - install locked dependencies
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Backend - ruff check
+        working-directory: backend
+        run: uv run ruff check
+
+      - name: Backend - ruff format check
+        working-directory: backend
+        run: uv run ruff format --check
+
+      - name: Backend - pyright
+        working-directory: backend
+        run: uv run pyright
+
+      - name: Backend - pytest
+        working-directory: backend
+        run: uv run pytest
+
+      - name: Set up Node 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Statusline - node tests
+        run: node --test ".claude/statusline/*.test.mjs"
+
+      - name: Frontend - install dependencies
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: npm ci
+
+      - name: Frontend - eslint
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: npx eslint .
+
+      - name: Frontend - tsc
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: Frontend - vitest
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: npx vitest run
+
+      - name: Frontend - build
+        if: hashFiles('frontend/package.json') != ''
+        working-directory: frontend
+        run: npm run build
+
+  gitleaks:
+    # Stage 2: secrets in the whole git history. Image pinned to the version used locally.
+    needs: tests-and-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (full history)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan git history with gitleaks
+        run: >-
+          docker run --rm
+          -v "${GITHUB_WORKSPACE}:/repo"
+          -e GIT_CONFIG_COUNT=1
+          -e GIT_CONFIG_KEY_0=safe.directory
+          -e "GIT_CONFIG_VALUE_0=*"
+          zricethezav/gitleaks:v8.30.1
+          git --redact --exit-code 1 /repo
+
+  trivy-sbom:
+    # Stage 3: CycloneDX SBOM (always uploaded) and the security gate (D-008).
+    needs: gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Generate SBOM (CycloneDX)
+        run: >-
+          docker run --rm
+          -v "${GITHUB_WORKSPACE}:/src" -w /src
+          aquasec/trivy:0.77.0
+          fs --format cyclonedx --output sbom.cdx.json .
+
+      - name: Upload SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          if-no-files-found: warn
+
+      - name: Security gate (HIGH and CRITICAL block the merge)
+        run: >-
+          docker run --rm
+          -v "${GITHUB_WORKSPACE}:/src" -w /src
+          aquasec/trivy:0.77.0
+          fs --scanners vuln,misconfig --severity HIGH,CRITICAL
+          --exit-code 1 --ignorefile .trivyignore .
+
+  security-gate:
+    # Single required status check for branch protection (D-036).
+    # Always runs; passes only if every stage succeeded (failed, skipped or cancelled -> fail).
+    needs: [tests-and-lint, gitleaks, trivy-sbom]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all stages to succeed
+        env:
+          TESTS_AND_LINT: ${{ needs.tests-and-lint.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+          TRIVY_SBOM: ${{ needs.trivy-sbom.result }}
+        run: |
+          echo "tests-and-lint=$TESTS_AND_LINT gitleaks=$GITLEAKS trivy-sbom=$TRIVY_SBOM"
+          for result in "$TESTS_AND_LINT" "$GITLEAKS" "$TRIVY_SBOM"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::security gate failed: a stage did not succeed"
+              exit 1
+            fi
+          done

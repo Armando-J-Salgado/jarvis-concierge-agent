@@ -25,6 +25,7 @@ El cerebro es Claude, usado con la suscripción de la cuenta personal a través 
 ```
 backend/    servidor Python (FastAPI, cerebro, voz)       — ver backend/README.md
 frontend/   dashboard React                               — ver frontend/README.md
+.github/    workflow de CI con security gate              — ver tools/ci/README.md
 tools/      scripts de entorno, CI, QA y spikes           — ver tools/README.md
 docs/       diseño, wireframe y planes
 .claude/    equipo de agentes de desarrollo (agentes, skills, statusline)
