@@ -3,7 +3,7 @@
 A guard receives the tool input, the call context and the event-ownership check (D-037:
 delete an event only if Jarvis created it). It returns None to let the call continue, or
 a rejection with ``rule="guard"``. Guards tagged "exact only" reject outside an exact
-context and pass inside it; the filter itself never reaches them for an exact call.
+context and pass inside it; always-reject guards apply in every context, exact included.
 Reasons are fixed English sentences: they never echo input values (D-050, D-051).
 """
 

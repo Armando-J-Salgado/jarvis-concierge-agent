@@ -150,12 +150,14 @@ En esta fase el catálogo incluye las lecturas de Gmail, Calendar y Notion que l
 
 1. **Prohibiciones globales** (D-037): rechazo siempre, en todo perfil y contexto. Además se pasan a `disallowed_tools` en el SDK (D-031).
 2. **Catálogo** (D-041): herramienta desconocida → rechazo.
-3. **Contexto:** `chat` (normal), `noticias` (solo lecturas, más `WebSearch` y `WebFetch`), `exact` (solo la llamada autorizada, con argumentos idénticos; D-049). `WebSearch` y `WebFetch` solo existen en `noticias`.
-4. **Reglas condicionales:** borrar un evento solo si el registro de acciones dice que Jarvis lo creó; borrar una página o base de Notion solo en contexto `exact` a partir de una propuesta aceptada.
+3. **Contexto:** `chat` (normal), `noticias` (solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`: ninguna herramienta de conector, ni siquiera lecturas, porque ahí se procesa contenido web no confiable), `exact` (la llamada debe ser idéntica a la autorizada, D-049; si lo es, **sigue a las capas 4 y 5**, no se permite directo).
+4. **Reglas condicionales**, de dos tipos:
+   - *rechazo siempre*, también en `exact`: `parent: "memory"`, `is_skill`, `update_verification`, `in_trash` en una base, etiquetas de sistema de Gmail (`SPAM`, `TRASH`, `DRAFT`, `SENT`) y borrar un evento que Jarvis no creó;
+   - *solo en `exact`* (propuesta aceptada o deshacer): eventos con invitados (D-052), `allow_deleting_content`, `DROP COLUMN` y borrar páginas o bases de Notion.
 5. **Perfil de datos:**
    - `staging` (D-027, D-043): una escritura o borrado pasa solo si **todos** sus destinos están en el sandbox (IDs de `sandbox.yaml` u observados). Destino no extraíble → rechazo.
    - `production` (D-028): una escritura o borrado pasa solo si su capacidad está liberada en `liberaciones.yaml`.
-6. Si nada rechaza: se permite. Las lecturas pasan en ambos perfiles.
+6. Si nada rechaza: se permite. Las lecturas pasan en ambos perfiles. La capa 5 aplica también en `exact`: una propuesta aceptada no puede escribir fuera del sandbox en staging ni en una capacidad no liberada en production.
 
 **Procedencia** (`provenance.py`): `observe(tool_name, tool_input, tool_response)` corre en `PostToolUse`. Si la lectura fue dentro del sandbox (por ejemplo, una consulta a una base cuyo padre es la raíz del sandbox, o una búsqueda de Gmail con `label:jarvis-test`), guarda los IDs devueltos en `observed_resources`. Cada lector sabe extraer IDs de la respuesta de su herramienta; si la respuesta no se puede interpretar, no registra nada (falla cerrado).
 
