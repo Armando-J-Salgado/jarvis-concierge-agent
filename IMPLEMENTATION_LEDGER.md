@@ -8,9 +8,9 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| Documentos base del equipo | terminada | Orchestrator | feature/docs-base | ver historial | 2026-12-13 | CLAUDE.md, GLOSSARY, DECISIONS (D-001 a D-028), ledger, handoff, READMEs, .gitignore, .gitattributes |
-| Equipo de agentes (agentes y skills) | en curso | Orchestrator | feature/equipo-agentes | — | 2026-12-13 | — |
-| Spike del cerebro: SDK o CLI, conectores, bloqueo y cuota | pendiente | Orchestrator | feature/spike-cerebro | — | — | — |
+| Documentos base del equipo | terminada | Orchestrator | feature/docs-base | #1 | 2026-12-13 | CLAUDE.md, GLOSSARY, DECISIONS (D-001 a D-028), ledger, handoff, READMEs, .gitignore, .gitattributes |
+| Equipo de agentes (agentes y skills) | en revisión | Orchestrator | feature/equipo-agentes | #2 | 2026-12-13 | Mergeado. Falta instanciar al Context manager: los agentes se cargan al reiniciar la sesión. El bloqueo de Gmail ya está activo |
+| Spike del cerebro: SDK o CLI, conectores, bloqueo y cuota | en curso | Orchestrator | feature/spike-cerebro | — | 2026-12-13 | — |
 | Lectura de cuota en la statusline | pendiente | Coder | feature/lectura-cuota | — | — | — |
 | Comprobación de entorno | pendiente | Coder | feature/env-check | — | — | — |
 | Esqueleto del backend (uv, Python 3.12, linters) | pendiente | Coder | feature/backend-base | — | — | — |
@@ -21,4 +21,4 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 
 ## Bloqueos y dudas abiertas
 
-- (ninguno)
+- Reiniciar la sesión de Claude Code para que carguen los agentes `coder`, `context-manager` y `reviewer` (necesario antes de la feature de lectura de cuota).
