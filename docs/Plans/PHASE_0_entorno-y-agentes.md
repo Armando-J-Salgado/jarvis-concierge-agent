@@ -359,7 +359,7 @@ export function sessionSummary(q, handoffText, now) /* -> string; marks data old
 - Datos viejos (más de 15 min).
 - `HANDOFF` vacío frente a `HANDOFF` con contenido.
 
-**Verificación:** `node --test .claude/statusline/` en verde. En una sesión real, la statusline muestra la cuota y `quota.json` se actualiza. El formato real del payload se confirma en ese momento; si difiere del supuesto, se ajusta `parseQuota` y se registra en `DECISIONS.md`.
+**Verificación:** `node --test ".claude/statusline/*.test.mjs"` en verde (en Node 24, pasar la carpeta no descubre los tests). En una sesión real, la statusline muestra la cuota y `quota.json` se actualiza. El formato real del payload se confirma en ese momento; si difiere del supuesto, se ajusta `parseQuota` y se registra en `DECISIONS.md`.
 
 ---
 
@@ -466,7 +466,7 @@ jobs:
       - checkout
       - setup-uv (python 3.12)
       - backend: uv sync --locked; ruff check; ruff format --check; pyright; pytest
-      - statusline: node --test .claude/statusline/
+      - statusline: node --test ".claude/statusline/*.test.mjs"
       - frontend (only if hashFiles('frontend/package.json') != ''): npm ci; eslint; tsc --noEmit; vitest run; npm run build
   gitleaks:                  # stage 2
     needs: tests-and-lint

@@ -196,11 +196,12 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
   El fallback por CLI (`claude -p --output-format stream-json`) no se probó porque no hace falta; queda como contingencia documentada. El paquete pesa ~144 MB porque incluye el CLI.
 
 ### D-030 · Aislamiento del runtime: sin fuentes de configuración y skills como plugin local
-2026-12-13 · Decidió: resultado de spike (pendiente de visto bueno del usuario) · Estado: vigente · Reemplaza a D-019
+2026-12-13 · Decidió: resultado de spike (aprobado por el usuario) · Estado: vigente · Reemplaza a D-019
 - Contexto: con `cwd` dentro del repo y `setting_sources=["project"]`, Claude Code sube por los directorios y carga los agentes y skills de desarrollo. Con la fuente `user` carga los plugins personales (superpowers y otros). Un `cwd` fuera del repo carga la configuración de un proyecto no confiable.
 - Decisión: el cerebro corre con **`setting_sources=[]`** y los skills de runtime van **empaquetados como plugin local** en `backend/runtime/plugin/` (`.claude-plugin/plugin.json` + `skills/<nombre>/SKILL.md`), cargados con `plugins=[{"type": "local", "path": ...}]`.
   - Resultado verificado: no carga agentes ni skills de desarrollo ni plugins personales. Los conectores de claude.ai siguen funcionando. Los skills de runtime quedan con prefijo (`<plugin>:<skill>`).
   - Siguen visibles los skills y agentes integrados de Claude Code. En la fase 1 se limitan las herramientas con la opción `tools` (debe incluir `ToolSearch`; ver D-033).
+  - **Alcance del aislamiento:** aísla la *configuración* (lo que se carga como skills, agentes y plugins), no el *sistema de archivos*. Si el cerebro tiene herramientas de archivos, puede leer las carpetas de desarrollo del repo. Se acepta así: no es un riesgo hoy, y la no-meta "Presets de proyectos con Claude Code" (diseño §3) podría convertirlo en una funcionalidad (copiar o usar los skills de desarrollo como base de blueprints). Si hiciera falta cerrarlo, se restringen rutas en el hook `PreToolUse` (D-031).
 
 ### D-031 · Filtro de herramientas con un hook PreToolUse
 2026-12-13 · Decidió: resultado de spike · Estado: vigente
@@ -237,6 +238,11 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
   - el runtime debe permitir `ToolSearch`;
   - la lista de herramientas del `init` no sirve para saber qué conectores hay;
   - los nombres de las herramientas son los mismos que en Claude Code (por ejemplo `mcp__claude_ai_Google_Calendar__list_events`).
+
+### D-034 · Payload de cuota de la statusline confirmado
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: el plan de la fase 0 (§5) pedía confirmar en una sesión real el formato que Claude Code le pasa a la statusline.
+- Decisión: el payload trae `rate_limits.five_hour` y `rate_limits.seven_day`, y `parseQuota` lo lee sin ajustes. En la primera lectura real dio 22 % de la ventana de 5 h y 5 % semanal, con `resetsAt` en epoch segundos y `level: normal`. `parseQuota` acepta tanto `used_percentage` (0–100) como `utilization` (0–1, igual que el SDK en D-032), así que el dashboard y la statusline pueden compartir esa normalización.
 
 ### Lista candidata de prohibiciones globales (entrada para la fase 1)
 
