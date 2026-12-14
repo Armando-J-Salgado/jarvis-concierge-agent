@@ -1,0 +1,253 @@
+"""ActionsRegistry: what Jarvis executed and what it proposes (D-037, D-049, D-050).
+
+Synchronous and stateless apart from the exact-result slot, so it can sit on the hook path
+(``record_executed``) and inside the tool filter (``is_jarvis_event``) without an event loop.
+Nothing here writes content to logs, events or descriptions (D-050).
+
+State machine (``ALLOWED_TRANSITIONS``): see ``actions/README.md``.
+"""
+
+import json
+import logging
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionStatus
+from jarvis.tools.catalog import CATALOG, ToolSpec
+from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
+from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT
+
+Clock = Callable[[], datetime]
+
+PROPOSAL_TTL = timedelta(hours=24)
+ACTIONS_LOGGER = "jarvis.actions"
+_OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
+
+# Every legal change of status. Anything else is refused without touching the store.
+ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
+    {
+        ("done", "undone"),
+        ("done", "undo_failed"),
+        ("accepted", "undone"),
+        ("accepted", "undo_failed"),
+        ("undo_failed", "undone"),
+        ("undo_failed", "undo_failed"),
+        ("pending", "accepted"),
+        ("pending", "rejected"),
+        ("pending", "expired"),
+        ("pending", "failed"),
+    }
+)
+
+# Fixed English phrases, one per tool, without any input value (D-050, D-051).
+DESCRIPTIONS: Mapping[str, str] = {
+    "mcp__claude_ai_Gmail__label_message": "Added a label to a message",
+    "mcp__claude_ai_Gmail__unlabel_message": "Removed a label from a message",
+    "mcp__claude_ai_Gmail__label_thread": "Added a label to a thread",
+    "mcp__claude_ai_Gmail__unlabel_thread": "Removed a label from a thread",
+    "mcp__claude_ai_Gmail__update_message_labels": "Changed the labels of a message",
+    "mcp__claude_ai_Gmail__trash_message": "Moved a message to the trash",
+    "mcp__claude_ai_Gmail__untrash_message": "Restored a message from the trash",
+    "mcp__claude_ai_Gmail__trash_thread": "Moved a thread to the trash",
+    "mcp__claude_ai_Gmail__untrash_thread": "Restored a thread from the trash",
+    "mcp__claude_ai_Gmail__create_label": "Created a mail label",
+    "mcp__claude_ai_Google_Calendar__create_event": "Created a calendar event",
+    "mcp__claude_ai_Google_Calendar__update_event": "Updated a calendar event",
+    "mcp__claude_ai_Google_Calendar__delete_event": "Deleted a calendar event",
+    "mcp__claude_ai_Notion__notion-create-pages": "Created Notion pages",
+    "mcp__claude_ai_Notion__notion-update-page": "Updated a Notion page",
+    "mcp__claude_ai_Notion__notion-create-database": "Created a Notion database",
+    "mcp__claude_ai_Notion__notion-update-data-source": "Updated a Notion data source",
+    "mcp__claude_ai_Notion__notion-move-pages": "Moved Notion pages",
+    "mcp__claude_ai_Notion__notion-delete-pages": "Deleted Notion pages",
+    "mcp__claude_ai_Notion__notion-delete-databases": "Deleted Notion databases",
+    "mcp__claude_ai_Notion__notion-restore-pages": "Restored Notion pages",
+}
+_DEFAULT_DESCRIPTIONS: Mapping[Kind, str] = {
+    Kind.WRITE: "Changed something in a connected service",
+    Kind.DELETE: "Deleted something in a connected service",
+}
+
+
+@dataclass(frozen=True)
+class ExactResult:
+    """The call an exact order ran and the response it got (kept for accept and undo)."""
+
+    call: ToolCall
+    response: Any
+
+
+def canonical_call_json(call: ToolCall) -> str:
+    """Canonical JSON of name and input: the same call always gives the same text.
+
+    Raises ``ValueError`` if the input is not JSON-serializable.
+    """
+    try:
+        return json.dumps(
+            {"name": call.name, "input": dict(call.input)},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ValueError("the call input is not JSON-serializable") from exc
+
+
+def parse_call_json(raw: str) -> ToolCall:
+    """Inverse of ``canonical_call_json``. Raises ``ValueError`` on a malformed text."""
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("stored call is malformed")
+    name = data.get("name")
+    tool_input = data.get("input")
+    if not isinstance(name, str) or not isinstance(tool_input, dict):
+        raise ValueError("stored call is malformed")
+    return ToolCall(name=name, input=tool_input)
+
+
+def is_connector_error(response: Any) -> bool:
+    """True if a connector response reports a failure: MCP ``isError`` or a dict ``error``."""
+    if not isinstance(response, Mapping):
+        return False
+    if response.get("isError") is True:
+        return True
+    error = response.get("error")
+    return error is not None and error is not False
+
+
+class ActionsRegistry:
+    def __init__(
+        self,
+        repo: ActionsRepository,
+        *,
+        clock: Clock,
+        catalog: Mapping[str, ToolSpec] = CATALOG,
+    ) -> None:
+        self._repo = repo
+        self._clock = clock
+        self._catalog = catalog
+        self._exact: ExactResult | None = None
+        self._logger = logging.getLogger(ACTIONS_LOGGER)
+
+    # ---- hook: PostToolUse (called by ToolGate for every allowed call) -----
+
+    def record_executed(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
+        """Register an allowed write or delete. Never raises: errors are logged without content."""
+        try:
+            self._record(call, response, ctx)
+        except Exception as exc:
+            self._logger.error(
+                "could not record an executed action",
+                extra={"event": "action", "error": type(exc).__name__},
+            )
+
+    def _record(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
+        spec = self._catalog.get(call.name)
+        if spec is None or spec.kind is Kind.READ:
+            return
+        if ctx.context is Context.EXACT:
+            # The service owns this action; it only needs the response for the inverse.
+            if not is_connector_error(response):
+                self._exact = ExactResult(call=call, response=response)
+            return
+        if is_connector_error(response):
+            return
+        inverse = _inverse_of(spec, call, response)
+        self._repo.add(
+            action_type="executed",
+            capability=str(spec.capability),
+            description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+            call_json=canonical_call_json(call),
+            inverse_json=canonical_call_json(inverse) if inverse is not None else None,
+            status="done",
+        )
+
+    # ---- exact-order slot (used by the service, under its lock) ------------
+
+    def start_exact(self) -> None:
+        self._exact = None
+
+    def take_exact(self) -> ExactResult | None:
+        result = self._exact
+        self._exact = None
+        return result
+
+    def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
+        spec = self._catalog.get(call.name)
+        if spec is None:
+            return None
+        return _inverse_of(spec, call, response)
+
+    # ---- filter: ownership of events (D-037) -------------------------------
+
+    def is_jarvis_event(self, event_id: str) -> bool:
+        """True if a done or accepted create_event has this id as its delete inverse.
+
+        Fails closed: any error reading the store answers False.
+        """
+        try:
+            return any(
+                _created_event(record, event_id)
+                for status in _OWNING_STATUSES
+                for record in self._repo.list_by_status(status)
+            )
+        except Exception:
+            return False
+
+    # ---- proposals ---------------------------------------------------------
+
+    def propose(self, call: ToolCall, description: str) -> ActionRecord:
+        spec = self._catalog.get(call.name)
+        if spec is None or spec.kind is Kind.READ:
+            raise ValueError("only catalogued writes or deletes can be proposed")
+        return self._repo.add(
+            action_type="proposed",
+            capability=str(spec.capability),
+            description=description,
+            call_json=canonical_call_json(call),
+            inverse_json=None,
+            status="pending",
+            expires_at=self._clock() + PROPOSAL_TTL,
+        )
+
+    def is_expired(self, record: ActionRecord) -> bool:
+        return record.expires_at is not None and self._clock() >= record.expires_at
+
+    def pending_expired(self) -> list[ActionRecord]:
+        return [
+            record for record in self._repo.list_by_status("pending") if self.is_expired(record)
+        ]
+
+    # ---- state -------------------------------------------------------------
+
+    def get(self, action_id: int) -> ActionRecord | None:
+        return self._repo.get(action_id)
+
+    def transition(self, action_id: int, expected: ActionStatus, new: ActionStatus) -> bool:
+        """Compare-and-set from ``expected`` to ``new``, if the state machine allows the change."""
+        if (expected, new) not in ALLOWED_TRANSITIONS:
+            return False
+        return self._repo.transition(action_id, expected, new)
+
+    def set_inverse(self, action_id: int, inverse_json: str) -> bool:
+        return self._repo.set_inverse(action_id, inverse_json)
+
+
+def _inverse_of(spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:
+    if spec.inverse is None:
+        return None
+    return spec.inverse(call.input, response)
+
+
+def _created_event(record: ActionRecord, event_id: str) -> bool:
+    try:
+        created = parse_call_json(record.call_json)
+        if created.name != CALENDAR_CREATE_EVENT or record.inverse_json is None:
+            return False
+        inverse = parse_call_json(record.inverse_json)
+    except ValueError:
+        return False
+    return inverse.name == CALENDAR_DELETE_EVENT and inverse.input.get("eventId") == event_id
