@@ -15,5 +15,21 @@
       "Bash(git show:*)",
       "Bash(node --test:*)"
     ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "node .claude/statusline/quota.mjs"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node .claude/statusline/session-start.mjs"
+          }
+        ]
+      }
+    ]
   }
 }
