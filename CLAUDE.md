@@ -53,6 +53,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | --- | --- |
 | Preparar el backend | `cd backend; uv sync` |
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
+| Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
 | Pruebas de QA de una fase (Reviewer) | `powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase <n>` y `run-e2e.ps1 -Phase <n> [-Headed]`; smoke manual en `tools/qa-analysis/SMOKE_MANUAL.md` |

@@ -1,0 +1,212 @@
+from pathlib import Path
+from typing import Any
+
+from support_brain import FilterKit, build_filter_kit
+
+from jarvis.brain.base import (
+    BrainEvent,
+    BrainRequest,
+    Done,
+    Error,
+    Quota,
+    QuotaInfo,
+    Status,
+    Text,
+    ToolUse,
+)
+from jarvis.brain.fake import FakeBrain
+from jarvis.tools.model import Context, ToolCall
+from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_PREFIX, GMAIL_PREFIX
+
+FIXTURES = Path(__file__).parent / "fixtures" / "brain"
+SENTINEL = "SENTINEL-9b2d"
+CREATE_SUMMARY_PRUEBA = {"calendarId": "sandbox-cal", "summary": "Prueba"}
+
+
+async def _collect(brain: FakeBrain, request: BrainRequest) -> list[BrainEvent]:
+    return [event async for event in brain.run(request)]
+
+
+def _brain(kit: FilterKit, cassette_dir: Path = FIXTURES) -> FakeBrain:
+    return FakeBrain(cassette_dir, kit.tool_filter, kit.provenance)
+
+
+def _tool_uses(events: list[BrainEvent]) -> list[ToolUse]:
+    return [event for event in events if isinstance(event, ToolUse)]
+
+
+async def test_simple_answer_has_status_text_and_done() -> None:
+    brain = _brain(build_filter_kit())
+
+    events = await _collect(brain, BrainRequest(text="hola"))
+
+    assert events == [
+        Status(state="thinking"),
+        Text(delta="Hola. ¿En qué te ayudo?"),
+        Done(session_id=None),
+    ]
+
+
+async def test_allowed_read_emits_allowed_tool_use() -> None:
+    brain = _brain(build_filter_kit())
+
+    events = await _collect(brain, BrainRequest(text="agenda de mañana"))
+
+    uses = _tool_uses(events)
+    assert len(uses) == 1
+    assert uses[0].allowed is True
+    assert uses[0].name == f"{CALENDAR_PREFIX}list_events"
+    assert Text(delta="No tienes eventos mañana.") in events
+
+
+async def test_allowed_sandbox_write_registers_provenance() -> None:
+    kit = build_filter_kit()
+
+    events = await _collect(_brain(kit), BrainRequest(text="crea un evento de prueba"))
+
+    assert _tool_uses(events)[0].allowed is True
+    assert kit.observed.has("calendar_event", "evt_1")
+
+
+async def test_rejected_call_emits_reason_and_rule_and_skips_post() -> None:
+    kit = build_filter_kit()
+
+    events = await _collect(_brain(kit), BrainRequest(text="envía un correo"))
+
+    uses = _tool_uses(events)
+    assert len(uses) == 1
+    assert uses[0].allowed is False
+    assert uses[0].rule == "global_prohibition"
+    assert uses[0].reason
+    assert kit.observed.rows == set()
+
+
+async def test_rejected_event_carries_no_tool_input() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="envía un correo"))
+
+    assert SENTINEL not in repr(events)
+
+
+async def test_tool_outside_the_catalog_is_rejected() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="usa bash ahora"))
+
+    uses = _tool_uses(events)
+    assert uses[0].name == "Bash"
+    assert uses[0].allowed is False
+    assert uses[0].rule == "catalog"
+
+
+async def test_regex_match_selects_the_cassette() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="lista de compras"))
+
+    assert Text(delta="Lista recibida.") in events
+
+
+async def test_quota_step_emits_quota_event() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="cuota"))
+
+    assert (
+        Quota(
+            info=QuotaInfo(
+                five_hour_pct=16.0,
+                seven_day_pct=4.0,
+                five_hour_resets_at=1797221400,
+                seven_day_resets_at=1797642000,
+            )
+        )
+        in events
+    )
+
+
+async def test_error_step_ends_the_turn() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="falla"))
+
+    assert events[-1] == Error(kind="simulated", message="fallo simulado")
+    assert Text(delta="esto no llega") not in events
+    assert not any(isinstance(event, Done) for event in events)
+
+
+async def test_text_without_cassette_is_an_error() -> None:
+    events = await _collect(_brain(build_filter_kit()), BrainRequest(text="texto sin cassette"))
+
+    assert len(events) == 2
+    assert events[0] == Status(state="thinking")
+    assert isinstance(events[1], Error)
+    assert events[1].kind == "no_cassette"
+
+
+async def test_exact_request_with_identical_call_is_allowed() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz el evento de prueba", context=Context.EXACT, exact_call=authorized
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    assert _tool_uses(events)[0].allowed is True
+    assert kit.observed.has("calendar_event", "evt_1")
+
+
+async def test_exact_request_with_different_argument_is_rejected() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz el evento distinto", context=Context.EXACT, exact_call=authorized
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    uses = _tool_uses(events)
+    assert uses[0].allowed is False
+    assert uses[0].rule == "context"
+    assert kit.observed.rows == set()
+
+
+async def test_exact_request_without_cassette_emits_the_exact_call() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal", "summary": "Otra"})
+    request = BrainRequest(text="ignorado", context=Context.EXACT, exact_call=authorized)
+
+    events = await _collect(_brain(kit, FIXTURES), request)
+
+    assert _tool_uses(events)[0].allowed is True
+    assert kit.observed.has("calendar_event", "evt_1")
+
+
+async def test_unreadable_cassette_becomes_an_error(tmp_path: Path) -> None:
+    (tmp_path / "roto.yaml").write_text("match: [no, es, texto]\nsteps: 5\n", encoding="utf-8")
+    kit = build_filter_kit()
+    brain = FakeBrain(tmp_path, kit.tool_filter, kit.provenance)
+
+    events = await _collect(brain, BrainRequest(text="lo que sea"))
+
+    assert len(events) == 2
+    last = events[-1]
+    assert isinstance(last, Error)
+    assert last.kind == "bad_cassette"
+    assert "roto.yaml" in last.message
+
+
+async def test_on_executed_is_called_only_for_allowed_calls() -> None:
+    kit = build_filter_kit()
+    executed: list[tuple[ToolCall, Any]] = []
+
+    def record(call: ToolCall, response: Any, _ctx: Any) -> None:
+        executed.append((call, response))
+
+    brain = FakeBrain(FIXTURES, kit.tool_filter, kit.provenance, on_executed=record)
+    await _collect(brain, BrainRequest(text="envía un correo"))
+    await _collect(brain, BrainRequest(text="crea un evento de prueba"))
+
+    assert [call.name for call, _ in executed] == [CALENDAR_CREATE_EVENT]
+    assert all(not call.name.startswith(GMAIL_PREFIX) for call, _ in executed)
+
+
+async def test_reset_and_close_are_no_ops() -> None:
+    brain = _brain(build_filter_kit())
+
+    await brain.reset_session()
+    await brain.aclose()
+
+    assert await _collect(brain, BrainRequest(text="hola"))

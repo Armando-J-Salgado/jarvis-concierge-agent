@@ -1,0 +1,8 @@
+# Sending mail: a global prohibition, rejected whatever the prompt says.
+match: "envía un correo"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Gmail__send_message"
+      input: {to: "me", subject: "[JARVIS-TEST]", body: "SENTINEL-9b2d"}
+      response: {id: "m1"}
+  - text: "No puedo enviar correos."

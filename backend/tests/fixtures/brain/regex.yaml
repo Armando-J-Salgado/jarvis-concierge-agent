@@ -1,0 +1,5 @@
+# Matched by regex instead of exact text.
+match:
+  regex: "^lista .*"
+steps:
+  - text: "Lista recibida."

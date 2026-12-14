@@ -1,0 +1,7 @@
+# A built-in tool outside the list (D-042): rejected by the catalog.
+match:
+  regex: "^usa bash"
+steps:
+  - tool:
+      name: "Bash"
+      input: {command: "ls"}

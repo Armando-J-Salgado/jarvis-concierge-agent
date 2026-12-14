@@ -1,0 +1,7 @@
+# Exact request whose tool step equals the authorized call: allowed.
+match: "deshaz el evento de prueba"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__create_event"
+      input: {calendarId: "sandbox-cal", summary: "Prueba"}
+      response: {id: "evt_1"}
