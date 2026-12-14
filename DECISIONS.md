@@ -244,6 +244,23 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
 - Contexto: el plan de la fase 0 (§5) pedía confirmar en una sesión real el formato que Claude Code le pasa a la statusline.
 - Decisión: el payload trae `rate_limits.five_hour` y `rate_limits.seven_day`, y `parseQuota` lo lee sin ajustes. En la primera lectura real dio 22 % de la ventana de 5 h y 5 % semanal, con `resetsAt` en epoch segundos y `level: normal`. `parseQuota` acepta tanto `used_percentage` (0–100) como `utilization` (0–1, igual que el SDK en D-032), así que el dashboard y la statusline pueden compartir esa normalización.
 
+### D-035 · La voz local funciona en Windows sin PyTorch
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: el plan de la fase 0 (§8) pedía confirmar que Whisper y Kokoro corren en esta PC con Python 3.12, sin PyTorch, con latencia y disco razonables.
+- Decisión: se mantiene el stack del diseño: **faster-whisper `small` (int8, CPU)** para oír y **kokoro-onnx con `ef_dora`** para hablar. Medido con la frase de prueba (3.9 s de audio):
+
+  | Métrica | Resultado | Criterio |
+  | --- | --- | --- |
+  | Síntesis | 1.5–1.9 s (0.48× tiempo real) | más rápida que tiempo real ✓ |
+  | Transcripción | 2.3–2.9 s; texto idéntico | < 3 s para 5 s de audio ✓ (justo) |
+  | Carga de modelos | Kokoro ~1.8 s, Whisper ~1.6 s | se cargan una vez al arrancar |
+  | Disco | modelos 0.84 GB + entorno 0.31 GB | ≤ ~3 GB ✓ |
+  | PyTorch | no se instala | ✓ |
+
+  - **Fijar `av<19`** mientras `faster-whisper` siga en 1.2.1: PyAV 19 quitó el argumento `metadata_errors` que faster-whisper usa. Las versiones 14.3 y 14.4 de PyAV no tienen wheel para Windows y Python 3.12.
+  - Whisper procesa ventanas fijas de 30 s, así que la latencia de órdenes cortas es casi constante (~2.3 s con `beam_size=1`, ~2.5 s con 5). En la fase 6 se usa `beam_size=1`. Si hiciera falta más velocidad, el siguiente paso es el modelo `base`.
+  - Los modelos viven en `models/whisper-small/` y `models/kokoro/` (D-025). Las fuentes y versiones están en `tools/spikes/README.md`.
+
 ### Lista candidata de prohibiciones globales (entrada para la fase 1)
 
 Se armó con los nombres reales de las herramientas de los conectores de la cuenta personal. La decisión final se toma en el plan de la fase 1.
