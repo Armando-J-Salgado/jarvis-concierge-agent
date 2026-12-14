@@ -51,5 +51,6 @@ _(Se completan a medida que cada feature los agrega.)_
 
 | Para qué | Comando |
 | --- | --- |
+| Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `tools/ci/gitleaks.ps1` (llega con la feature de CI) |
 | Comprobar el entorno | `tools/env-check.ps1` (llega con la feature de comprobación de entorno) |
