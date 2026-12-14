@@ -1,0 +1,6 @@
+# Error step: the turn ends with this Error.
+match: "falla"
+steps:
+  - text: "Voy."
+  - error: {kind: "simulated", message: "fallo simulado"}
+  - text: "esto no llega"

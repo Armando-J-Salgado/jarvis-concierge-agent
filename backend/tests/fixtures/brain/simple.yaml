@@ -1,0 +1,4 @@
+# Plain answer, no tools.
+match: "hola"
+steps:
+  - text: "Hola. ¿En qué te ayudo?"

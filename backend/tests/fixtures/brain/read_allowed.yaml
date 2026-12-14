@@ -1,0 +1,8 @@
+# A read on the calendar: allowed in any profile.
+match: "agenda de mañana"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__list_events"
+      input: {calendarId: "primary"}
+      response: {items: []}
+  - text: "No tienes eventos mañana."

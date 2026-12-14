@@ -1,0 +1,7 @@
+# Exact request whose tool step differs from the authorized call: rejected by the context layer.
+match: "deshaz el evento distinto"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__create_event"
+      input: {calendarId: "sandbox-cal", summary: "Otra"}
+      response: {id: "evt_2"}
