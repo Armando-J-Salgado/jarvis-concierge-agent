@@ -158,6 +158,14 @@ class ObservedResourcesRepository:
         )
         return cursor.rowcount == 1
 
+    def has(self, resource_type: str, resource_id: str) -> bool:
+        """True if the id was recorded as observed inside the sandbox."""
+        row = self._conn.execute(
+            "SELECT 1 FROM observed_resources WHERE resource_type = ? AND resource_id = ?",
+            (resource_type, resource_id),
+        ).fetchone()
+        return row is not None
+
     def list_by_type(self, resource_type: str) -> list[ObservedResource]:
         rows = self._conn.execute(
             "SELECT id, resource_type, resource_id, source_tool, observed_at "
