@@ -1,0 +1,284 @@
+# Decisiones
+
+Este archivo registra las decisiones importantes que guían el desarrollo de Jarvis. Una decisión nueva toma el siguiente ID libre. Una decisión no se borra: si cambia, se marca `reemplazada por D-xxx` y se agrega la nueva.
+
+**Formato de cada entrada**
+
+```
+### D-xxx · Título corto
+Fecha · Decidió: usuario | Claude (aprobado por el usuario) | resultado de spike · Estado: vigente | reemplazada por D-xxx
+- Contexto: por qué hizo falta decidir (1–2 líneas).
+- Decisión: qué se decidió.
+```
+
+Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v1.md) · [plan general](docs/Plans/GENERAL_PLAN.md).
+
+---
+
+## Producto
+
+### D-001 · Decisiones pendientes del diseño, aceptadas
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: la sección 13 del diseño dejó siete decisiones de Claude por confirmar.
+- Decisión: se aceptan seis de las siete: fallback al CLI si el Agent SDK no ve los conectores; órdenes libres con **prohibiciones globales** (en ningún contexto se envía, reenvía ni responde correo, ni se borra de forma definitiva); limpieza inicial de correo con simulacro y lotes; Haiku para clasificar; los vencidos y los `in progress` sin fecha aparecen en "Hoy"; el panel de fechas muestra 7 días de todos los calendarios. La séptima (la propiedad de fecha en `fuentes-notion`) la reemplaza D-002.
+
+### D-002 · Fechas de los TO-DOs
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: la frase del diseño sobre "la propiedad de fecha" mezclaba los eventos del calendario con las fechas de Notion.
+- Decisión: los eventos del panel "Fechas" vienen **solo de Google Calendar**. En Notion, cada TO-DO tiene **4 fechas**: inicio estimado, inicio real, fin estimado y fin real. `fuentes-notion` mapea esas 4 propiedades por cada base. La UI muestra solo la **fecha de entrega (fin estimado)**, y con ella se calcula Hoy, Mañana y atrasado.
+
+### D-003 · Jarvis llena las fechas reales
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: hacía falta definir quién escribe el inicio real y el fin real.
+- Decisión: Jarvis escribe el inicio real al pasar un TO-DO a `in progress` y el fin real al pasar a `finished`, en el mismo lote de la cola local.
+
+### D-021 · Barra de órdenes por texto
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: la voz llega en la fase 6, pero el dashboard se usa desde la fase 2.
+- Decisión: el dashboard tiene una barra de órdenes por texto. Cuando llega la voz se queda como alternativa discreta, porque recorre la misma ruta que la voz.
+
+## Arquitectura y entorno
+
+### D-004 · uv y Python 3.12
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el Python global es 3.14 y el stack de voz (onnxruntime, ctranslate2) puede no tener wheels para esa versión.
+- Decisión: el backend usa **uv** con **Python 3.12** en un venv del proyecto. El Python 3.14 global no se toca.
+
+### D-016 · Spike del cerebro en la fase 0
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: la elección entre Agent SDK y CLI define la arquitectura del cerebro.
+- Decisión: el spike (SDK frente a CLI, conectores, cuota y voz en Windows) va en la fase 0, antes de escribir código real.
+
+### D-019 · Skills de runtime aislados
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: reemplazada por D-030
+- Contexto: si Jarvis compartiera el `.claude/` de la raíz, cargaría los agentes y skills del equipo de desarrollo.
+- Decisión: los skills de Jarvis en ejecución (`correo`, `todos`, `calendario`, `noticias`, `resumen-diario`) viven en `backend/runtime/.claude/skills/`. El cerebro se ejecuta con ese directorio como `cwd`.
+
+### D-025 · Ubicación de los modelos de voz
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: Whisper (~0.5 GB) y Kokoro (~0.35 GB) se descargan una vez.
+- Decisión: viven en `models/` dentro del repo, ignorada por Git.
+
+### D-027 · Perfiles staging y production
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: probar features reales contra los datos del usuario es riesgoso, y los conectores están ligados a la cuenta personal.
+- Decisión: existen los perfiles `staging` y `production`, que se eligen con la variable `JARVIS_ENV`. Staging es un **sandbox dentro de las mismas cuentas**:
+  - Notion: la página "Jarvis Sandbox" con bases de prueba.
+  - Calendar: el calendario secundario "Jarvis Test".
+  - Gmail: la etiqueta `jarvis-test`, que un filtro aplica a los correos con `[JARVIS-TEST]` en el asunto enviados desde otra cuenta.
+
+  Cada perfil tiene sus propios archivos de configuración. El perfil se aplica **en código**: en staging, el filtro de herramientas rechaza cualquier escritura cuyo destino no sea un recurso del sandbox.
+
+### D-028 · Autonomía progresiva
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el cerebro debe ganarse la libertad de escribir sobre los datos reales.
+- Decisión: el cerebro empieza actuando solo sobre staging. En `production`, las escrituras de cada capacidad (TO-DOs y Notion, calendario, correo, resumen diario) están **bloqueadas en código** hasta que el usuario libera esa capacidad, después de que pasó sus pruebas en staging. Las liberaciones viven en el archivo de configuración `liberaciones`, que solo cambia con aprobación del usuario, y cada una se registra aquí. Las prohibiciones globales (D-001) no se liberan nunca.
+
+## Proceso y equipo de agentes
+
+### D-005 · Flujo de Git
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: `feature/<nombre>` → `development` → `master`.
+
+### D-006 · Alcance del Reviewer
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: la cuota del plan Pro es limitada.
+- Decisión: el Reviewer corre al cerrar cada fase y prueba **solo el alcance de esa fase**. La regresión completa la cubre el CI.
+
+### D-007 · CI en GitHub Actions
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: `.github/workflows/ci.yaml` corre solo en los PR a `development` y a `master`. Las etapas son secuenciales y cada una se ejecuta solo si la anterior pasa:
+  1. tests unitarios completos, linters y builds;
+  2. gitleaks;
+  3. Trivy, SBOM CycloneDX y security gate.
+
+  La branch protection exige PR con los tres checks en verde, así que los push directos quedan bloqueados, también para el administrador. En local solo corre gitleaks (`tools/ci/gitleaks.ps1`), que el Orchestrator ejecuta antes de abrir cada PR. No hay hooks de Git.
+
+### D-008 · Security gate
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: el gate bloquea **cualquier** vulnerabilidad CRITICAL o HIGH (tenga o no fix) y cualquier hallazgo de gitleaks. Las excepciones van en `.trivyignore` con motivo, fecha y revisión, y se registran aquí.
+
+### D-009 · Lectura de cuota
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: un script de statusline del proyecto muestra el uso y lo escribe en `.claude/state/quota.json`. El Orchestrator lee ese archivo al empezar cada paso del plan.
+
+### D-010 · Umbrales de cuota
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: sobre la ventana de 5 h:
+
+  | Uso | Qué hace el Orchestrator |
+  | --- | --- |
+  | Menos de 70 % | Opera con normalidad. |
+  | De 70 % a 90 % | No lanza el Reviewer ni el Context manager en modo limpieza. El smoke lo hace el usuario a mano con el markdown de `qa-analysis`. Solo toma tareas pequeñas. |
+  | Más de 90 % | Termina la tarea en curso, escribe `HANDOFF.md` y propone pausar hasta el reinicio. |
+
+  Si la cuota semanal pasa de 80 %, el Orchestrator avisa y prioriza.
+
+### D-011 · Agente y skill por rol
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: cada rol tiene dos archivos:
+  - `.claude/agents/<rol>.md` fija el modelo, las herramientas y las capacidades permanentes.
+  - `.claude/skills/<rol>/SKILL.md` dice cuándo instanciar el rol y trae la plantilla de su prompt.
+
+  El Orchestrator es la sesión principal, con Opus.
+
+### D-012 · Estrategia de pruebas
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: las pruebas unitarias, de integración y e2e (Playwright) corren contra un **FakeBrain** con respuestas grabadas. Las pruebas con conectores reales son smoke, que corre el Reviewer o hace el usuario a mano:
+  - con el perfil `staging` se prueban lecturas y escrituras sobre el sandbox;
+  - con el perfil `production`, solo lecturas, hasta que la capacidad sea liberada (D-028).
+
+### D-013 · TDD del Coder
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: el Coder trabaja con TDD y solo entrega con todo en verde:
+  - backend: `pytest`, `ruff check`, `ruff format --check` y `pyright`;
+  - frontend: `vitest`, `eslint` y `tsc --noEmit`.
+
+  Los scripts PowerShell de herramientas se validan ejecutándolos.
+
+### D-014 · Idioma
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: en español van la documentación, los planes, `DECISIONS.md`, `GLOSSARY.md`, la UI y la voz. En inglés van el código, los identificadores, los comentarios y los commits.
+
+### D-015 · Fases en rebanadas verticales
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: cada fase deja algo usable y probado en la UI. Orden: núcleo del backend → dashboard y TO-DOs → calendario y noticias → correo → resumen diario → voz y esfera → pulido.
+
+### D-017 · Rutas de documentos
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión:
+  - planes en `docs/Plans/`;
+  - reportes del Reviewer en `tools/qa-analysis/reports/<fase>-<fecha>.md`;
+  - `CLAUDE.md`, `GLOSSARY.md`, `DECISIONS.md`, `IMPLEMENTATION_LEDGER.md` y `HANDOFF.md` en la raíz.
+
+### D-018 · CLAUDE.md como reglas para agentes
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: las reglas generales para agentes viven en `CLAUDE.md`, en la raíz, que Claude Code carga solo. No existe `AGENTS.md`.
+
+### D-020 · README por carpeta
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Decisión: toda carpeta con código tiene un `README.md` breve con su propósito, sus archivos clave y cómo probarla. Quien cambia una carpeta actualiza su README.
+
+### D-022 · Ledger de implementación
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: `IMPLEMENTATION_LEDGER.md` es el único registro del avance real por feature de la fase en curso. Usa cuatro estados: `pendiente`, `en curso`, `en revisión` y `terminada`. Se reescribe al iniciar cada fase y se limpia al cerrarla. Solo lo escribe el Orchestrator.
+
+### D-023 · Handoff
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: `HANDOFF.md` guarda el contexto para retomar el trabajo si se agota la cuota de 5 h o la semanal. Es un solo archivo, que se sobrescribe cada vez.
+  - **Cuándo se escribe:** al pasar el 90 % de la cuota, al pausar o al terminar una sesión con trabajo pendiente.
+  - **Cuándo se lee:** al iniciar cada sesión.
+  - **Cuándo se limpia:** cuando el trabajo se retoma y el ledger ya refleja el estado.
+
+### D-024 · Autoridad de Git del Orchestrator
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: el Orchestrator hace commits, push de ramas `feature/*`, abre PRs y mergea a `development` cuando el CI está en verde. El PR de `development` a `master` siempre espera el OK explícito del usuario.
+
+### D-026 · Ramas permanentes
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Decisión: solo existen dos ramas permanentes:
+  - `development`: staging del código (integración y pruebas reales);
+  - `master`: la versión estable que el usuario usa a diario.
+
+  No hay rama `staging`. Las ramas `feature/*` se borran al mergearse.
+
+---
+
+## Resultados de spikes
+
+### D-029 · El cerebro usa el Agent SDK de Python
+2026-12-13 · Decidió: resultado de spike (spike del cerebro) · Estado: vigente
+- Contexto: había que confirmar que el Agent SDK usa la suscripción y ve los conectores de claude.ai (D-016).
+- Decisión: el cerebro usa **`claude-agent-sdk`** (Python, probado con 0.2.193) y `CLAUDE_CONFIG_DIR=%USERPROFILE%\.claude-personal`.
+  - Usa la suscripción: el `init` reporta `apiKeySource: none`.
+  - Llamó de verdad a Google Calendar, Gmail y Notion.
+
+  El fallback por CLI (`claude -p --output-format stream-json`) no se probó porque no hace falta; queda como contingencia documentada. El paquete pesa ~144 MB porque incluye el CLI.
+
+### D-030 · Aislamiento del runtime: sin fuentes de configuración y skills como plugin local
+2026-12-13 · Decidió: resultado de spike (aprobado por el usuario) · Estado: vigente · Reemplaza a D-019
+- Contexto: con `cwd` dentro del repo y `setting_sources=["project"]`, Claude Code sube por los directorios y carga los agentes y skills de desarrollo. Con la fuente `user` carga los plugins personales (superpowers y otros). Un `cwd` fuera del repo carga la configuración de un proyecto no confiable.
+- Decisión: el cerebro corre con **`setting_sources=[]`** y los skills de runtime van **empaquetados como plugin local** en `backend/runtime/plugin/` (`.claude-plugin/plugin.json` + `skills/<nombre>/SKILL.md`), cargados con `plugins=[{"type": "local", "path": ...}]`.
+  - Resultado verificado: no carga agentes ni skills de desarrollo ni plugins personales. Los conectores de claude.ai siguen funcionando. Los skills de runtime quedan con prefijo (`<plugin>:<skill>`).
+  - Siguen visibles los skills y agentes integrados de Claude Code. En la fase 1 se limitan las herramientas con la opción `tools` (debe incluir `ToolSearch`; ver D-033).
+  - **Alcance del aislamiento:** aísla la *configuración* (lo que se carga como skills, agentes y plugins), no el *sistema de archivos*. Si el cerebro tiene herramientas de archivos, puede leer las carpetas de desarrollo del repo. Se acepta así: no es un riesgo hoy, y la no-meta "Presets de proyectos con Claude Code" (diseño §3) podría convertirlo en una funcionalidad (copiar o usar los skills de desarrollo como base de blueprints). Si hiciera falta cerrarlo, se restringen rutas en el hook `PreToolUse` (D-031).
+
+### D-031 · Filtro de herramientas con un hook PreToolUse
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: había que bloquear herramientas en código, no solo en el prompt. Se probó con una herramienta de lectura inofensiva (Calendar `list_events`).
+- Decisión: resultado de cada mecanismo:
+
+  | Mecanismo | Resultado |
+  | --- | --- |
+  | Callback `can_use_tool` que niega | Bloquea |
+  | `disallowed_tools` | Bloquea |
+  | **Hook `PreToolUse`** que niega | Bloquea **aunque la herramienta esté en `allowed_tools`** |
+  | `can_use_tool` con la herramienta en `allowed_tools` | **No se consulta** y la herramienta se ejecuta (el SDK lo advierte con `CanUseToolShadowedWarning`) |
+
+  Por eso:
+  - **El filtro de herramientas de Jarvis es un hook `PreToolUse`** que evalúa cada llamada (prohibiciones globales, perfil de datos D-027, liberaciones D-028, perfil de contexto).
+  - **Segunda capa:** las prohibiciones globales van además en `disallowed_tools`.
+  - **No se usa `allowed_tools` como compuerta.**
+
+### D-032 · Cuota leída del RateLimitEvent del SDK
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Decisión: cada consulta del SDK emite un `RateLimitEvent` con `rate_limit_info.raw.unifiedWindows`:
+
+  | Ventana | Campos |
+  | --- | --- |
+  | `five_hour` | `utilization` (0–1), `resetsAt` (epoch en segundos), `status` |
+  | `seven_day` | `utilization` (0–1), `resetsAt` (epoch en segundos), `status` |
+
+  La barra de cuota del dashboard se actualiza con ese evento tras cada llamada al cerebro.
+
+### D-033 · Las herramientas de los conectores son diferidas
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: los conectores aparecen en el `init` de forma intermitente (en estado `pending`) o no aparecen, pero funcionan igual.
+- Decisión: las herramientas de los conectores se cargan bajo demanda con **`ToolSearch`**. Consecuencias:
+  - el runtime debe permitir `ToolSearch`;
+  - la lista de herramientas del `init` no sirve para saber qué conectores hay;
+  - los nombres de las herramientas son los mismos que en Claude Code (por ejemplo `mcp__claude_ai_Google_Calendar__list_events`).
+
+### D-034 · Payload de cuota de la statusline confirmado
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: el plan de la fase 0 (§5) pedía confirmar en una sesión real el formato que Claude Code le pasa a la statusline.
+- Decisión: el payload trae `rate_limits.five_hour` y `rate_limits.seven_day`, y `parseQuota` lo lee sin ajustes. En la primera lectura real dio 22 % de la ventana de 5 h y 5 % semanal, con `resetsAt` en epoch segundos y `level: normal`. `parseQuota` acepta tanto `used_percentage` (0–100) como `utilization` (0–1, igual que el SDK en D-032), así que el dashboard y la statusline pueden compartir esa normalización.
+
+### D-035 · La voz local funciona en Windows sin PyTorch
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: el plan de la fase 0 (§8) pedía confirmar que Whisper y Kokoro corren en esta PC con Python 3.12, sin PyTorch, con latencia y disco razonables.
+- Decisión: se mantiene el stack del diseño: **faster-whisper `small` (int8, CPU)** para oír y **kokoro-onnx con `ef_dora`** para hablar. Medido con la frase de prueba (3.9 s de audio):
+
+  | Métrica | Resultado | Criterio |
+  | --- | --- | --- |
+  | Síntesis | 1.5–1.9 s (0.48× tiempo real) | más rápida que tiempo real ✓ |
+  | Transcripción | 2.3–2.9 s; texto idéntico | < 3 s para 5 s de audio ✓ (justo) |
+  | Carga de modelos | Kokoro ~1.8 s, Whisper ~1.6 s | se cargan una vez al arrancar |
+  | Disco | modelos 0.84 GB + entorno 0.31 GB | ≤ ~3 GB ✓ |
+  | PyTorch | no se instala | ✓ |
+
+  - **Fijar `av<19`** mientras `faster-whisper` siga en 1.2.1: PyAV 19 quitó el argumento `metadata_errors` que faster-whisper usa. Las versiones 14.3 y 14.4 de PyAV no tienen wheel para Windows y Python 3.12.
+  - Whisper procesa ventanas fijas de 30 s, así que la latencia de órdenes cortas es casi constante (~2.3 s con `beam_size=1`, ~2.5 s con 5). En la fase 6 se usa `beam_size=1`. Si hiciera falta más velocidad, el siguiente paso es el modelo `base`.
+  - Los modelos viven en `models/whisper-small/` y `models/kokoro/` (D-025). Las fuentes y versiones están en `tools/spikes/README.md`.
+
+### D-036 · La protección de ramas la aplica el usuario
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el plan de la fase 0 (§9.3) preveía que el Orchestrator ejecutara `tools/ci/protect-branches.ps1` una vez mergeado el CI.
+- Decisión: el usuario define a mano la regla de protección de `development` y `master` en GitHub. El script queda como referencia de la configuración esperada (y su `-WhatIf` la imprime); el Orchestrator no lo ejecuta. Cuando el usuario avisa que la regla está activa, el Orchestrator abre el PR de prueba del gate (§9.4).
+  - **Un solo check requerido: `security-gate`.** Es el último job del CI: depende de `tests-and-lint`, `gitleaks` y `trivy-sbom`, corre siempre (`if: always()`) y pasa solo si los tres terminaron en `success`. Si alguno falla, se salta o se cancela, falla. Así la regla no cambia cuando se agregan o renombran jobs.
+
+### Lista candidata de prohibiciones globales (entrada para la fase 1)
+
+Se armó con los nombres reales de las herramientas de los conectores de la cuenta personal. La decisión final se toma en el plan de la fase 1.
+
+| Herramienta | Propuesta | Motivo |
+| --- | --- | --- |
+| Gmail `send_message`, `reply`, `forward` | **Prohibir siempre** | Anti-meta: enviar, responder o reenviar |
+| Gmail `create_draft`, `update_draft`, `delete_draft` | **Prohibir siempre** | Un borrador es un paso previo al envío; Jarvis no los necesita |
+| Gmail `mark_*_spam`, `delete_label`, `update_label` | Prohibir en v1 | No están entre los permisos de correo del diseño (leer, etiquetar, marcar leído/no leído, papelera y restaurar) |
+| Gmail `download_gmail_attachment` | Prohibir en v1 | Sin uso previsto; reduce la superficie de inyección |
+| Calendar `respond_to_event` | Prohibir en v1 | Envía una respuesta a otras personas (comunicación saliente) |
+| Calendar `delete_event` | Permitir solo para deshacer un evento creado por Jarvis | El diseño pide deshacer al crear eventos |
+| Notion `notion-delete-pages`, `notion-delete-databases` | Permitir solo con acción propuesta (confirmación) | Diseño §9.5: va a la papelera de Notion |
+| Notion de comentarios, calendario de Notion, skills y memoria de Notion | Prohibir en v1 | Fuera del alcance del diseño |
+| Google Docs, Sheets, Drive y Claude Docs | Prohibir | No son fuentes de Jarvis |
