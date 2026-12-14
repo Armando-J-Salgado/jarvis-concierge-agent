@@ -233,6 +233,15 @@ def test_observed_resource_add_is_idempotent(conn: sqlite3.Connection) -> None:
     assert items[0].source_tool == "notion-search"
 
 
+def test_observed_has_reports_known_ids_only(conn: sqlite3.Connection) -> None:
+    repo = ObservedResourcesRepository(conn)
+    repo.add("notion", "a" * 32, "notion-create-pages")
+
+    assert repo.has("notion", "a" * 32) is True
+    assert repo.has("notion", "b" * 32) is False
+    assert repo.has("gmail_thread", "a" * 32) is False
+
+
 # ---- cache -------------------------------------------------------------------
 
 

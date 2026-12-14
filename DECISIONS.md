@@ -338,7 +338,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 
 ### D-049 · Deshacer y aceptar con llamada exacta
 2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
-- Decisión: cada acción ejecutada guarda su llamada inversa y cada propuesta, su llamada. Deshacer o aceptar corre el cerebro en contexto `exact`, donde el filtro solo permite esa herramienta con esos argumentos idénticos.
+- Decisión: cada acción ejecutada guarda su llamada inversa y cada propuesta, su llamada. Deshacer o aceptar corre el cerebro en contexto `exact`, donde el filtro solo permite esa herramienta con esos argumentos idénticos. La llamada exacta **no se salta** las reglas de "rechazo siempre" ni el perfil de datos: en staging debe apuntar al sandbox y en production la capacidad debe estar liberada (corrección hecha al implementar el filtro).
 
 ### D-050 · Los logs nunca guardan contenido
 2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
@@ -349,3 +349,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Contexto: las voces en español de Kokoro no convencieron al usuario, y encontrar voces personalizadas es complicado por ahora.
 - Decisión: el **producto** Jarvis trabaja en inglés: voz, respuestas habladas y escritas, textos de la UI y `backend/runtime/` (system prompt y skills). Voz por defecto de Kokoro: **`am_liam`** (`lang="en-us"`), configurable. El reconocimiento de voz usa Whisper `small` con `language="en"` (sin descarga nueva; en la fase 6 se evalúa `small.en`). La documentación del proyecto sigue en español (D-014).
   - La personalidad de Jarvis se define en `backend/runtime/SYSTEM.md` (D-047); el Orchestrator la redacta en la fase 1 y el usuario la aprueba.
+### D-052 · Eventos con invitados solo con confirmación
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: crear o editar un evento con invitados les envía invitaciones por correo (comunicación saliente), igual que responder una invitación, que D-037 prohíbe.
+- Decisión: un evento con `attendees`/`attendeeEmails` (al crear) o `addedAttendees`/`addedAttendeeEmails` (al editar) solo se ejecuta como **acción propuesta que el usuario acepta** (contexto `exact`, D-049). Los eventos sin invitados se crean directo y con deshacer. Las reuniones con Google Meet del diseño (§9.6) siguen siendo posibles con esa autorización.

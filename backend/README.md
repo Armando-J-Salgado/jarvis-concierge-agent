@@ -2,7 +2,7 @@
 
 El servidor de Jarvis en Python 3.12 (uv): FastAPI, el cerebro (Claude Agent SDK o CLI con la cuenta personal), el filtro de herramientas, la caché y la cola local, y la voz (faster-whisper y kokoro-onnx).
 
-**Estado:** feature 1 de la fase 1 (configuración, logging y almacén). Están la configuración por entorno, los archivos YAML validados por perfil, el logging sin contenido y el almacén SQLite con migraciones. Todavía no hay filtro, cerebro ni API (features 2 a 5).
+**Estado:** features 1 y 2 de la fase 1. Están la configuración por entorno, los archivos YAML validados por perfil, el logging sin contenido, el almacén SQLite con migraciones y el filtro de herramientas (`tools/`). Todavía no hay cerebro, acciones ni API (features 3 a 5).
 
 Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan como plugin local, con `setting_sources=[]` (D-030).
 
@@ -15,6 +15,7 @@ Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan
 - `src/jarvis/config/`: esquemas pydantic (`schemas.py`) y cargador de los cinco YAML por perfil (`loader.py`). Ver `config/README.md` en la raíz.
 - `src/jarvis/logging_setup.py`: JSON lines en `data/logs/jarvis.log` con rotación por tamaño (5 MB, 5 copias). `log_tool_event` registra solo identificadores y la decisión (D-050).
 - `src/jarvis/store/`: SQLite en `data/jarvis.db` (`db.py`, `migrations.py`, `repositories.py`).
+- `src/jarvis/tools/`: filtro de herramientas (D-037, D-041 a D-043, D-049): catálogo, prohibiciones, destinos, guards, inversas, procedencia de staging y `ToolFilter.decide`. Ver `tools/README.md`.
 - `src/jarvis/__init__.py`: paquete `jarvis`, con `__version__ = "0.0.1"`.
 - `tests/`: pruebas con `tmp_path` y `monkeypatch`. Nunca tocan `data/`, `config/` real ni la cuenta personal.
 
@@ -55,6 +56,8 @@ uv run pytest tests/test_settings.py tests/test_config_loader.py   # configuraci
 uv run pytest tests/test_config_examples.py                         # plantillas de config/examples
 uv run pytest tests/test_logging_setup.py                           # logs sin contenido
 uv run pytest tests/test_store.py                                   # SQLite y migraciones
+uv run pytest tests/test_tools_*.py                                # filtro de herramientas (sin conectores reales)
+uv run --with pytest-cov pytest --cov=jarvis.tools                   # cobertura del filtro (evidencia)
 ```
 
 `.venv/` no se commitea (cubierto por el `.gitignore` de la raíz).

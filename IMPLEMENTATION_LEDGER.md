@@ -10,7 +10,7 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan de la fase 1 y decisiones D-037 a D-051 | terminada | Orchestrator | feature/plan-fase-1 | #14 | 2026-12-13 | Aprobado por el usuario; Jarvis pasa a inglés con `am_liam` (D-051) |
 | Configuración, logging y almacén local | terminada | Coder | feature/config-almacen | #15 | 2026-12-13 | 86 tests; 5 esquemas YAML con ejemplos, SQLite con migración 1, logs sin contenido; mensajes de error pasados a inglés (D-051) |
-| Filtro de herramientas: prohibiciones, perfiles y liberaciones | pendiente | Coder | feature/filtro-herramientas | — | — | — |
+| Filtro de herramientas: prohibiciones, perfiles y liberaciones | terminada | Coder | feature/filtro-herramientas | #16 | 2026-12-13 | 842 tests, 99 % de cobertura del filtro. Revisado por el Orchestrator: el modo exacto ya no se salta reglas ni perfil (D-049 corregida); eventos con invitados con confirmación (D-052); noticias sin conectores |
 | Cerebro: interfaz, FakeBrain y Agent SDK | pendiente | Coder | feature/cerebro | — | — | — |
 | Acciones con deshacer y propuestas con aceptar/rechazar | pendiente | Coder | feature/acciones | — | — | — |
 | API, WebSocket de eventos y cuota | pendiente | Coder | feature/api-eventos | — | — | — |

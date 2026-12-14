@@ -1,0 +1,368 @@
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jarvis.config.schemas import Sandbox
+from jarvis.store.db import connect
+from jarvis.store.migrations import migrate
+from jarvis.store.repositories import ObservedResourcesRepository
+from jarvis.tools.model import Context, FilterContext, Target, ToolCall
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    GMAIL_SEARCH_THREADS,
+    NOTION_CREATE_DATABASE,
+    NOTION_CREATE_PAGES,
+    NOTION_FETCH,
+    NOTION_QUERY_DATA_SOURCES,
+)
+from jarvis.tools.provenance import Provenance
+
+# Response shapes are assumed (see responses.py). Confirm in phase 2.
+
+ROOT = "01234567-89ab-cdef-0123-456789abcdef"
+ROOT_HEX = "0123456789abcdef0123456789abcdef"
+OUTSIDE = "fedcba9876543210fedcba9876543210"
+OBSERVED_DB = "aaaaaaaabbbbccccddddeeeeeeeeeeee"
+CHILD = "11111111222233334444555555555555"
+CHILD_2 = "66666666777788889999aaaaaaaaaaaa"
+MENTION = "bbbbbbbbccccddddeeeeeeeeeeeeeeee"
+LINKED = "cccccccc1111222233334444dddddddd"
+SANDBOX = Sandbox(notion_root=ROOT, calendar_id="sandbox-cal", gmail_label="jarvis-test")
+
+STAGING = FilterContext(Context.CHAT, "staging", None)
+PRODUCTION = FilterContext(Context.CHAT, "production", None)
+
+
+class InMemoryObserved:
+    """Test double for the observed-resources store."""
+
+    def __init__(self, seeded: tuple[tuple[str, str], ...] = ()) -> None:
+        self.rows: list[tuple[str, str, str]] = []
+        self._known: set[tuple[str, str]] = set(seeded)
+
+    def add(self, resource_type: str, resource_id: str, source_tool: str) -> bool:
+        if (resource_type, resource_id) in self._known:
+            return False
+        self._known.add((resource_type, resource_id))
+        self.rows.append((resource_type, resource_id, source_tool))
+        return True
+
+    def has(self, resource_type: str, resource_id: str) -> bool:
+        return (resource_type, resource_id) in self._known
+
+
+def _provenance(
+    observed: InMemoryObserved | None = None, sandbox: Sandbox | None = SANDBOX
+) -> tuple[Provenance, InMemoryObserved]:
+    store = observed if observed is not None else InMemoryObserved()
+    return Provenance(sandbox, store), store
+
+
+# ---- is_sandbox ---------------------------------------------------------------
+
+
+def test_fixed_notion_root_is_sandbox_in_any_written_form() -> None:
+    provenance, _ = _provenance()
+
+    assert provenance.is_sandbox(Target("notion", ROOT_HEX)) is True
+
+
+def test_fixed_calendar_is_sandbox_and_others_are_not() -> None:
+    provenance, _ = _provenance()
+
+    assert provenance.is_sandbox(Target("calendar", "sandbox-cal")) is True
+    assert provenance.is_sandbox(Target("calendar", "primary")) is False
+
+
+def test_observed_ids_are_sandbox() -> None:
+    provenance, _ = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+
+    assert provenance.is_sandbox(Target("notion", OBSERVED_DB)) is True
+    assert provenance.is_sandbox(Target("notion", OUTSIDE)) is False
+
+
+def test_gmail_messages_are_sandbox_only_when_observed() -> None:
+    provenance, _ = _provenance(InMemoryObserved((("gmail_message", "m-1"),)))
+
+    assert provenance.is_sandbox(Target("gmail_message", "m-1")) is True
+    assert provenance.is_sandbox(Target("gmail_message", "m-2")) is False
+    assert provenance.is_sandbox(Target("gmail_thread", "m-1")) is False
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("jarvis-test/proyecto", True),
+        ("jarvis-test/a/b", True),
+        ("jarvis-test/", False),
+        ("jarvis-test", False),
+        ("jarvis-test-2/x", False),
+        ("Personal", False),
+    ],
+)
+def test_label_names_are_sandbox_only_under_the_sandbox_prefix(label: str, expected: bool) -> None:
+    provenance, _ = _provenance()
+
+    assert provenance.is_sandbox(Target("gmail_label_name", label)) is expected
+
+
+def test_workspace_is_never_sandbox() -> None:
+    provenance, _ = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+
+    assert provenance.is_sandbox(Target("workspace", "workspace")) is False
+
+
+def test_without_a_sandbox_only_observed_ids_count() -> None:
+    provenance, _ = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)), sandbox=None)
+
+    assert provenance.is_sandbox(Target("notion", ROOT_HEX)) is False
+    assert provenance.is_sandbox(Target("notion", OBSERVED_DB)) is True
+    assert provenance.is_sandbox(Target("gmail_label_name", "jarvis-test/x")) is False
+
+
+# ---- creations in staging -----------------------------------------------------
+
+
+def test_created_page_under_the_sandbox_is_registered() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_PAGES, {"parent": {"page_id": ROOT}, "pages": []})
+
+    provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
+
+    assert store.rows == [("notion", CHILD, NOTION_CREATE_PAGES)]
+
+
+def test_created_database_under_an_observed_parent_is_registered() -> None:
+    provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+    call = ToolCall(NOTION_CREATE_DATABASE, {"parent": {"page_id": OBSERVED_DB}})
+
+    provenance.observe(call, {"results": [{"id": CHILD}]}, STAGING)
+
+    assert store.rows == [("notion", CHILD, NOTION_CREATE_DATABASE)]
+
+
+def test_created_page_outside_the_sandbox_is_not_registered() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_PAGES, {"parent": {"page_id": OUTSIDE}})
+
+    provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
+
+    assert store.rows == []
+
+
+def test_created_page_in_draft_mode_is_not_registered() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_PAGES, {"creation_mode": "draft", "parent": {"page_id": ROOT}})
+
+    provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
+
+    assert store.rows == []
+
+
+def test_created_event_in_the_sandbox_calendar_is_registered() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"})
+
+    provenance.observe(call, {"id": "evt_1"}, STAGING)
+
+    assert store.rows == [("calendar_event", "evt_1", CALENDAR_CREATE_EVENT)]
+
+
+def test_created_event_in_primary_calendar_is_not_registered() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(CALENDAR_CREATE_EVENT, {"summary": "x"})
+
+    provenance.observe(call, {"id": "evt_1"}, STAGING)
+
+    assert store.rows == []
+
+
+@pytest.mark.parametrize("response", [None, "text", {"pages": "x"}, {"pages": [{"url": "u"}]}])
+def test_malformed_creation_response_registers_nothing(response: Any) -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_PAGES, {"parent": {"page_id": ROOT}})
+
+    provenance.observe(call, response, STAGING)
+
+    assert store.rows == []
+
+
+# ---- reads inside the sandbox -------------------------------------------------
+
+
+def test_fetch_of_the_sandbox_registers_structural_children_only() -> None:
+    provenance, store = _provenance()
+    text = (
+        f'<page url="https://www.notion.so/Hijo-{CHILD}">x</page>\n'
+        f'<mention-page url="https://www.notion.so/Mencion-{MENTION}"></mention-page>\n'
+        f"[enlace](https://www.notion.so/Link-{LINKED})\n"
+        f'<database url="https://www.notion.so/Base-{CHILD_2}"></database>'
+    )
+
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": ROOT}), {"text": text}, STAGING)
+
+    assert {row[1] for row in store.rows} == {CHILD, CHILD_2}
+    assert all(row[2] == NOTION_FETCH for row in store.rows)
+
+
+def test_fetch_outside_the_sandbox_registers_nothing() -> None:
+    provenance, store = _provenance()
+    text = f'<page url="https://www.notion.so/Hijo-{CHILD}">x</page>'
+
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": OUTSIDE}), {"text": text}, STAGING)
+
+    assert store.rows == []
+
+
+def test_query_of_an_observed_database_registers_result_rows() -> None:
+    provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OBSERVED_DB}"})
+
+    provenance.observe(call, {"results": [{"id": CHILD}, {"id": CHILD_2}]}, STAGING)
+
+    assert [row[1] for row in store.rows] == [CHILD, CHILD_2]
+
+
+def test_malformed_fetch_response_registers_nothing() -> None:
+    provenance, store = _provenance()
+    text = f'<page url="https://www.notion.so/Hijo-{CHILD}">\n<page url="no es un id">'
+
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": ROOT}), {"text": text}, STAGING)
+
+    assert store.rows == []
+
+
+# ---- Gmail search scoped to the sandbox label ----------------------------------
+
+
+GMAIL_RESPONSE: dict[str, Any] = {
+    "threads": [{"id": "thr-1", "messages": [{"id": "msg-1"}, {"id": "msg-2"}]}]
+}
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "label:jarvis-test",
+        "in:inbox label:jarvis-test newer_than:7d",
+        "label:JARVIS-TEST",
+    ],
+)
+def test_search_scoped_to_the_sandbox_label_registers_threads_and_messages(query: str) -> None:
+    provenance, store = _provenance()
+
+    provenance.observe(ToolCall(GMAIL_SEARCH_THREADS, {"query": query}), GMAIL_RESPONSE, STAGING)
+
+    assert store.rows == [
+        ("gmail_thread", "thr-1", GMAIL_SEARCH_THREADS),
+        ("gmail_message", "msg-1", GMAIL_SEARCH_THREADS),
+        ("gmail_message", "msg-2", GMAIL_SEARCH_THREADS),
+    ]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "from:someone",
+        "-label:jarvis-test",
+        "label:jarvis-test-2",
+        "label:jarvis-test OR from:someone",
+        "label:jarvis-test NOT is:read",
+        "(label:jarvis-test)",
+        "label:Personal",
+    ],
+)
+def test_search_without_the_sandbox_label_registers_nothing(query: str) -> None:
+    provenance, store = _provenance()
+
+    provenance.observe(ToolCall(GMAIL_SEARCH_THREADS, {"query": query}), GMAIL_RESPONSE, STAGING)
+
+    assert store.rows == []
+
+
+def test_search_with_a_malformed_response_registers_nothing() -> None:
+    provenance, store = _provenance()
+
+    provenance.observe(
+        ToolCall(GMAIL_SEARCH_THREADS, {"query": "label:jarvis-test"}),
+        {"threads": [{"messages": []}]},
+        STAGING,
+    )
+
+    assert store.rows == []
+
+
+def test_search_without_a_sandbox_registers_nothing() -> None:
+    provenance, store = _provenance(sandbox=None)
+
+    provenance.observe(
+        ToolCall(GMAIL_SEARCH_THREADS, {"query": "label:jarvis-test"}), GMAIL_RESPONSE, STAGING
+    )
+
+    assert store.rows == []
+
+
+# ---- production and unknown tools -------------------------------------------
+
+
+def test_production_never_observes_anything() -> None:
+    provenance, store = _provenance()
+
+    provenance.observe(
+        ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"}), {"id": "evt_1"}, PRODUCTION
+    )
+    provenance.observe(
+        ToolCall(GMAIL_SEARCH_THREADS, {"query": "label:jarvis-test"}), GMAIL_RESPONSE, PRODUCTION
+    )
+
+    assert store.rows == []
+
+
+def test_unknown_tools_observe_nothing() -> None:
+    provenance, store = _provenance()
+
+    provenance.observe(ToolCall("Bash", {"command": "ls"}), {"id": "x"}, STAGING)
+
+    assert store.rows == []
+
+
+# ---- real SQLite store --------------------------------------------------------
+
+
+@pytest.fixture
+def sqlite_store(tmp_path: Path) -> Iterator[ObservedResourcesRepository]:
+    connection = connect(tmp_path / "jarvis.db")
+    migrate(connection)
+    yield ObservedResourcesRepository(connection)
+    connection.close()
+
+
+def test_provenance_records_into_sqlite_and_reads_back(
+    sqlite_store: ObservedResourcesRepository,
+) -> None:
+    provenance = Provenance(SANDBOX, sqlite_store)
+    call = ToolCall(NOTION_CREATE_PAGES, {"parent": {"page_id": ROOT}})
+
+    provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
+
+    assert sqlite_store.has("notion", CHILD) is True
+    assert provenance.is_sandbox(Target("notion", CHILD)) is True
+    assert provenance.is_sandbox(Target("notion", CHILD_2)) is False
+
+
+def test_a_malformed_sandbox_root_matches_nothing_fixed() -> None:
+    broken = Sandbox(notion_root="not-an-id", calendar_id=None, gmail_label="jarvis-test")
+    provenance, _ = _provenance(sandbox=broken)
+
+    assert provenance.is_sandbox(Target("notion", ROOT_HEX)) is False
+
+
+def test_creation_with_an_unreadable_destination_registers_nothing() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_PAGES, {"parent": {"page_id": "not-an-id"}})
+
+    provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
+
+    assert store.rows == []
