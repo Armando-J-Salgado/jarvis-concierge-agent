@@ -43,7 +43,7 @@ class Settings(BaseSettings):
         return value
 
 
-def _personal_profile_dir() -> Path:
+def personal_profile_dir() -> Path:
     override = os.environ.get("CLAUDE_CONFIG_DIR")
     if override:
         return Path(override)
@@ -66,7 +66,7 @@ def load_settings() -> Settings:
         raise ConfigError(f"invalid setting '{field}': {first['msg']}") from exc
 
     if settings.brain == "sdk":
-        profile = _personal_profile_dir()
+        profile = personal_profile_dir()
         if not profile.is_dir():
             raise ConfigError(
                 f"the personal Claude config folder does not exist: {profile}. "

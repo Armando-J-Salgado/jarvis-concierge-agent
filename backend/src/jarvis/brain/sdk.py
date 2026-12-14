@@ -15,7 +15,6 @@ own short-lived client, so they do not touch the conversation thread.
 import asyncio
 import json
 import logging
-import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
@@ -56,7 +55,7 @@ from jarvis.brain.quota import quota_from_raw
 from jarvis.brain.session import ClientLike, SdkSession
 from jarvis.config.loader import ProfileConfig
 from jarvis.logging_setup import log_tool_event
-from jarvis.settings import Settings
+from jarvis.settings import Settings, personal_profile_dir
 from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Context, Decision, FilterContext, ToolCall, deny
 from jarvis.tools.prohibitions import PROHIBITED_TOOL_NAMES
@@ -78,7 +77,6 @@ _FAILED_TURN = "the brain session was restarted; the order was not completed"
 _FAILED_EXACT = "the exact action could not run"
 _START_FAILED = "the brain could not start a session"
 
-_PERSONAL_DIRNAME = ".claude-personal"
 
 BrainClientFactory = Callable[[ClaudeAgentOptions], ClientLike]
 
@@ -120,7 +118,7 @@ class SdkBrain:
         self._profile_config = profile_config
         self._gate = ToolGate(tool_filter, provenance)
         self._factory = client_factory
-        self._personal_dir = _personal_profile_dir()
+        self._personal_dir = personal_profile_dir()
         self._system_append = _system_append(settings.env)
         self._logger = logging.getLogger(BRAIN_LOGGER)
         self._main = _Channel()
@@ -361,13 +359,6 @@ def _exact_instruction(call: ToolCall) -> str:
 def _system_append(env: str) -> str:
     rules = SYSTEM_PROMPT_FILE.read_text(encoding="utf-8").strip()
     return f"{rules}\n\nActive profile: {env}."
-
-
-def _personal_profile_dir() -> Path:
-    override = os.environ.get("CLAUDE_CONFIG_DIR")
-    if override:
-        return Path(override)
-    return Path.home() / _PERSONAL_DIRNAME
 
 
 async def _disconnect_quietly(client: ClientLike) -> None:
