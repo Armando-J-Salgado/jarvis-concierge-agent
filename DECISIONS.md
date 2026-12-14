@@ -239,6 +239,11 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
   - la lista de herramientas del `init` no sirve para saber qué conectores hay;
   - los nombres de las herramientas son los mismos que en Claude Code (por ejemplo `mcp__claude_ai_Google_Calendar__list_events`).
 
+### D-034 · Payload de cuota de la statusline confirmado
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: el plan de la fase 0 (§5) pedía confirmar en una sesión real el formato que Claude Code le pasa a la statusline.
+- Decisión: el payload trae `rate_limits.five_hour` y `rate_limits.seven_day`, y `parseQuota` lo lee sin ajustes. En la primera lectura real dio 22 % de la ventana de 5 h y 5 % semanal, con `resetsAt` en epoch segundos y `level: normal`. `parseQuota` acepta tanto `used_percentage` (0–100) como `utilization` (0–1, igual que el SDK en D-032), así que el dashboard y la statusline pueden compartir esa normalización.
+
 ### Lista candidata de prohibiciones globales (entrada para la fase 1)
 
 Se armó con los nombres reales de las herramientas de los conectores de la cuenta personal. La decisión final se toma en el plan de la fase 1.
