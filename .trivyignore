@@ -1,0 +1,13 @@
+# .trivyignore — vulnerability exceptions for the Trivy security gate (D-008).
+#
+# The gate blocks every CRITICAL and HIGH finding, whether or not a fix exists.
+# An exception is added only when there is no other way out. It goes in this format,
+# one line of comment followed by the CVE id alone on the next line:
+#
+#   # <CVE> — motivo — fecha — revisar antes de <fecha>
+#   <CVE>
+#
+# Dates use YYYY-MM-DD. Each exception is also recorded in DECISIONS.md.
+# When the review date passes, the exception is removed or renewed with a new reason.
+#
+# Current exceptions: none.
