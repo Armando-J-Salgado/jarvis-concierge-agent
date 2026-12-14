@@ -1,0 +1,13 @@
+# jarvis.store
+
+Almacén local en SQLite (D-044): `data/jarvis.db`, modo WAL, `foreign_keys=ON`.
+
+## Archivos clave
+
+- `db.py`: `connect(path)` abre la base con los pragmas y crea la carpeta si falta. Autocommit activo; las transacciones son explícitas.
+- `migrations.py`: `MIGRATIONS` (versión 1 con las tablas `meta`, `actions`, `observed_resources`, `cache`, `queue` y `progress`) y `migrate(conn)`. Aplica lo pendiente en una sola transacción, registra `schema_version` en `meta` y es idempotente.
+- `repositories.py`: un repositorio por tabla con dataclasses tipadas. Todas las consultas van parametrizadas.
+
+## Cómo probar
+
+Desde `backend/`: `uv run pytest tests/test_store.py`. Los tests usan `tmp_path`; nunca tocan `data/` real.

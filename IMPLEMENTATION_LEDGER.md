@@ -8,8 +8,8 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| Plan de la fase 1 y decisiones D-037 a D-051 | terminada | Orchestrator | feature/plan-fase-1 | — | 2026-12-13 | Aprobado por el usuario; Jarvis pasa a inglés con `am_liam` (D-051) |
-| Configuración, logging y almacén local | pendiente | Coder | feature/config-almacen | — | — | — |
+| Plan de la fase 1 y decisiones D-037 a D-051 | terminada | Orchestrator | feature/plan-fase-1 | #14 | 2026-12-13 | Aprobado por el usuario; Jarvis pasa a inglés con `am_liam` (D-051) |
+| Configuración, logging y almacén local | terminada | Coder | feature/config-almacen | #15 | 2026-12-13 | 86 tests; 5 esquemas YAML con ejemplos, SQLite con migración 1, logs sin contenido; mensajes de error pasados a inglés (D-051) |
 | Filtro de herramientas: prohibiciones, perfiles y liberaciones | pendiente | Coder | feature/filtro-herramientas | — | — | — |
 | Cerebro: interfaz, FakeBrain y Agent SDK | pendiente | Coder | feature/cerebro | — | — | — |
 | Acciones con deshacer y propuestas con aceptar/rechazar | pendiente | Coder | feature/acciones | — | — | — |

@@ -1,0 +1,16 @@
+# Example for config/<profile>/fuentes-notion.yaml. Copy it into the profile folder and
+# replace the placeholders. Keys are in English; the status and property names must
+# match what Notion shows exactly (they are case-sensitive).
+
+databases:
+  - id: "REPLACE_WITH_NOTION_DATABASE_ID"   # the ID in the database URL
+    name: "Tasks"                           # friendly name Jarvis uses when speaking
+    status_map:                             # Notion status names grouped in three states
+      pending: ["Not started"]
+      in_progress: ["In progress"]
+      finished: ["Done"]
+    dates:                                  # names of the four date properties (D-002)
+      start_estimated: "Start (estimated)"
+      start_actual: "Start (actual)"
+      end_estimated: "End (estimated)"
+      end_actual: "End (actual)"

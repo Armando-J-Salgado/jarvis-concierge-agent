@@ -1,0 +1,330 @@
+"""One repository per table. Every query is parametrized; values never enter SQL text.
+
+Timestamps are stored as ISO 8601 strings in UTC and returned as aware ``datetime``.
+"""
+
+import sqlite3
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+ActionType = Literal["executed", "proposed"]
+ActionStatus = Literal[
+    "pending",
+    "done",
+    "undone",
+    "undo_failed",
+    "accepted",
+    "rejected",
+    "expired",
+    "failed",
+]
+QueueStatus = Literal["pending", "done", "failed"]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _iso(value: datetime) -> str:
+    return value.isoformat()
+
+
+def _parse(value: str) -> datetime:
+    return datetime.fromisoformat(value)
+
+
+# ---- actions -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ActionRecord:
+    id: int
+    action_type: ActionType
+    capability: str
+    description: str
+    call_json: str
+    inverse_json: str | None
+    status: ActionStatus
+    created_at: datetime
+    updated_at: datetime
+    expires_at: datetime | None
+
+
+_INSERT_ACTION = (
+    "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
+    "created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+_SELECT_ACTION = (
+    "SELECT id, type, capability, description, call_json, inverse_json, status, "
+    "created_at, updated_at, expires_at FROM actions WHERE id = ?"
+)
+_SELECT_ACTIONS_BY_STATUS = (
+    "SELECT id, type, capability, description, call_json, inverse_json, status, "
+    "created_at, updated_at, expires_at FROM actions WHERE status = ? ORDER BY id"
+)
+_UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
+
+
+class ActionsRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def add(
+        self,
+        *,
+        action_type: ActionType,
+        capability: str,
+        description: str,
+        call_json: str,
+        inverse_json: str | None,
+        status: ActionStatus,
+        expires_at: datetime | None = None,
+    ) -> ActionRecord:
+        now = _now()
+        cursor = self._conn.execute(
+            _INSERT_ACTION,
+            (
+                action_type,
+                capability,
+                description,
+                call_json,
+                inverse_json,
+                status,
+                _iso(now),
+                _iso(now),
+                _iso(expires_at) if expires_at is not None else None,
+            ),
+        )
+        action_id = cursor.lastrowid
+        if action_id is None:
+            raise RuntimeError("SQLite did not return the id of the new action")
+        added = self.get(action_id)
+        if added is None:
+            raise RuntimeError("action disappeared right after insert")
+        return added
+
+    def get(self, action_id: int) -> ActionRecord | None:
+        row = self._conn.execute(_SELECT_ACTION, (action_id,)).fetchone()
+        return _to_action(row) if row is not None else None
+
+    def list_by_status(self, status: ActionStatus) -> list[ActionRecord]:
+        rows = self._conn.execute(_SELECT_ACTIONS_BY_STATUS, (status,)).fetchall()
+        return [_to_action(row) for row in rows]
+
+    def set_status(self, action_id: int, status: ActionStatus) -> bool:
+        cursor = self._conn.execute(_UPDATE_ACTION_STATUS, (status, _iso(_now()), action_id))
+        return cursor.rowcount == 1
+
+
+def _to_action(row: sqlite3.Row) -> ActionRecord:
+    expires_at = row["expires_at"]
+    return ActionRecord(
+        id=int(row["id"]),
+        action_type=row["type"],
+        capability=str(row["capability"]),
+        description=str(row["description"]),
+        call_json=str(row["call_json"]),
+        inverse_json=row["inverse_json"],
+        status=row["status"],
+        created_at=_parse(str(row["created_at"])),
+        updated_at=_parse(str(row["updated_at"])),
+        expires_at=_parse(expires_at) if expires_at is not None else None,
+    )
+
+
+# ---- observed resources (staging provenance, D-043) --------------------------
+
+
+@dataclass(frozen=True)
+class ObservedResource:
+    id: int
+    resource_type: str
+    resource_id: str
+    source_tool: str
+    observed_at: datetime
+
+
+class ObservedResourcesRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def add(self, resource_type: str, resource_id: str, source_tool: str) -> bool:
+        """Record an observed id. Returns False if it was already known."""
+        cursor = self._conn.execute(
+            "INSERT OR IGNORE INTO observed_resources "
+            "(resource_type, resource_id, source_tool, observed_at) VALUES (?, ?, ?, ?)",
+            (resource_type, resource_id, source_tool, _iso(_now())),
+        )
+        return cursor.rowcount == 1
+
+    def list_by_type(self, resource_type: str) -> list[ObservedResource]:
+        rows = self._conn.execute(
+            "SELECT id, resource_type, resource_id, source_tool, observed_at "
+            "FROM observed_resources WHERE resource_type = ? ORDER BY id",
+            (resource_type,),
+        ).fetchall()
+        return [
+            ObservedResource(
+                id=int(row["id"]),
+                resource_type=str(row["resource_type"]),
+                resource_id=str(row["resource_id"]),
+                source_tool=str(row["source_tool"]),
+                observed_at=_parse(str(row["observed_at"])),
+            )
+            for row in rows
+        ]
+
+
+# ---- cache -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CacheEntry:
+    key: str
+    value_json: str
+    updated_at: datetime
+
+
+class CacheRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def put(self, key: str, value_json: str) -> None:
+        self._conn.execute(
+            "INSERT INTO cache (key, value_json, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value_json = excluded.value_json, "
+            "updated_at = excluded.updated_at",
+            (key, value_json, _iso(_now())),
+        )
+
+    def get(self, key: str) -> CacheEntry | None:
+        row = self._conn.execute(
+            "SELECT key, value_json, updated_at FROM cache WHERE key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            return None
+        return CacheEntry(
+            key=str(row["key"]),
+            value_json=str(row["value_json"]),
+            updated_at=_parse(str(row["updated_at"])),
+        )
+
+
+# ---- queue (changes pending to sync; used from phase 2) ----------------------
+
+
+@dataclass(frozen=True)
+class QueueItem:
+    id: int
+    kind: str
+    payload_json: str
+    status: QueueStatus
+    created_at: datetime
+    updated_at: datetime
+
+
+class QueueRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def enqueue(self, kind: str, payload_json: str) -> QueueItem:
+        now = _iso(_now())
+        cursor = self._conn.execute(
+            "INSERT INTO queue (kind, payload_json, status, created_at, updated_at) "
+            "VALUES (?, ?, 'pending', ?, ?)",
+            (kind, payload_json, now, now),
+        )
+        if cursor.lastrowid is None:
+            raise RuntimeError("SQLite did not return the id of the queue item")
+        item = self.get(cursor.lastrowid)
+        if item is None:
+            raise RuntimeError("queue item disappeared right after insert")
+        return item
+
+    def get(self, item_id: int) -> QueueItem | None:
+        row = self._conn.execute(
+            "SELECT id, kind, payload_json, status, created_at, updated_at FROM queue WHERE id = ?",
+            (item_id,),
+        ).fetchone()
+        return _to_queue_item(row) if row is not None else None
+
+    def list_by_status(self, status: QueueStatus) -> list[QueueItem]:
+        rows = self._conn.execute(
+            "SELECT id, kind, payload_json, status, created_at, updated_at "
+            "FROM queue WHERE status = ? ORDER BY id",
+            (status,),
+        ).fetchall()
+        return [_to_queue_item(row) for row in rows]
+
+    def set_status(self, item_id: int, status: QueueStatus) -> bool:
+        cursor = self._conn.execute(
+            "UPDATE queue SET status = ?, updated_at = ? WHERE id = ?",
+            (status, _iso(_now()), item_id),
+        )
+        return cursor.rowcount == 1
+
+
+def _to_queue_item(row: sqlite3.Row) -> QueueItem:
+    return QueueItem(
+        id=int(row["id"]),
+        kind=str(row["kind"]),
+        payload_json=str(row["payload_json"]),
+        status=row["status"],
+        created_at=_parse(str(row["created_at"])),
+        updated_at=_parse(str(row["updated_at"])),
+    )
+
+
+# ---- progress (key/value for batch jobs) -------------------------------------
+
+
+@dataclass(frozen=True)
+class ProgressEntry:
+    key: str
+    value: str
+    updated_at: datetime
+
+
+class ProgressRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def set(self, key: str, value: str) -> None:
+        self._conn.execute(
+            "INSERT INTO progress (key, value, updated_at) VALUES (?, ?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value, "
+            "updated_at = excluded.updated_at",
+            (key, value, _iso(_now())),
+        )
+
+    def get(self, key: str) -> ProgressEntry | None:
+        row = self._conn.execute(
+            "SELECT key, value, updated_at FROM progress WHERE key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            return None
+        return ProgressEntry(
+            key=str(row["key"]),
+            value=str(row["value"]),
+            updated_at=_parse(str(row["updated_at"])),
+        )
+
+
+# ---- meta (schema version and small flags) -----------------------------------
+
+
+class MetaRepository:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def set(self, key: str, value: str) -> None:
+        self._conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+    def get(self, key: str) -> str | None:
+        row = self._conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return str(row["value"]) if row is not None else None

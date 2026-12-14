@@ -1,0 +1,163 @@
+from pathlib import Path
+
+import pytest
+
+from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.settings import ConfigError
+
+VALID_FILES: dict[str, str] = {
+    "fuentes-notion.yaml": """
+databases:
+  - id: abc123
+    name: Tasks
+    status_map:
+      pending: ["Not started"]
+      in_progress: ["In progress"]
+      finished: ["Done"]
+    dates:
+      start_estimated: "Start (estimated)"
+      start_actual: "Start (actual)"
+      end_estimated: "End (estimated)"
+      end_actual: "End (actual)"
+""",
+    "reglas-correo.yaml": """
+junk:
+  - pattern: unsubscribe
+""",
+    "intereses-noticias.yaml": """
+topics:
+  - name: AI
+    max_headlines: 3
+""",
+    "liberaciones.yaml": """
+capabilities:
+  calendar:
+    released: false
+""",
+    "sandbox.yaml": """
+notion_root: page-root-id
+""",
+}
+
+
+def _write_profile(config_dir: Path, env: str, files: dict[str, str]) -> Path:
+    profile = config_dir / env
+    profile.mkdir(parents=True)
+    for name, body in files.items():
+        (profile / name).write_text(body, encoding="utf-8")
+    return profile
+
+
+def test_valid_profile_loads_all_five_files(tmp_path: Path) -> None:
+    _write_profile(tmp_path, "staging", VALID_FILES)
+
+    config = load_profile_config(tmp_path / "staging", "staging")
+
+    assert isinstance(config, ProfileConfig)
+    assert config.notion_sources.databases[0].name == "Tasks"
+    assert config.mail_rules.junk[0].pattern == "unsubscribe"
+    assert config.news_interests.topics[0].max_headlines == 3
+    assert config.releases.capabilities.calendar.released is False
+    assert config.sandbox is not None
+    assert config.sandbox.notion_root == "page-root-id"
+
+
+def test_sandbox_is_none_in_production(tmp_path: Path) -> None:
+    _write_profile(tmp_path, "production", VALID_FILES)
+
+    config = load_profile_config(tmp_path / "production", "production")
+
+    assert config.sandbox is None
+
+
+def test_production_does_not_validate_sandbox_file(tmp_path: Path) -> None:
+    files = {**VALID_FILES, "sandbox.yaml": "owner: me\n"}
+    _write_profile(tmp_path, "production", files)
+
+    assert load_profile_config(tmp_path / "production", "production").sandbox is None
+
+
+def test_missing_files_give_empty_defaults(tmp_path: Path) -> None:
+    profile = tmp_path / "staging"
+    profile.mkdir()
+
+    config = load_profile_config(profile, "staging")
+
+    assert config.notion_sources.databases == ()
+    assert config.mail_rules.junk == ()
+    assert config.news_interests.topics == ()
+    assert config.releases.capabilities.todos_notion.released is False
+    assert config.sandbox is not None
+    assert config.sandbox.gmail_label == "jarvis-test"
+
+
+def test_missing_profile_directory_is_all_defaults(tmp_path: Path) -> None:
+    config = load_profile_config(tmp_path / "does-not-exist", "production")
+
+    assert config.notion_sources.databases == ()
+    assert config.sandbox is None
+
+
+def test_empty_yaml_file_is_treated_as_defaults(tmp_path: Path) -> None:
+    _write_profile(tmp_path, "staging", {"reglas-correo.yaml": ""})
+
+    config = load_profile_config(tmp_path / "staging", "staging")
+
+    assert config.mail_rules.junk == ()
+
+
+@pytest.mark.parametrize(
+    ("file_name", "body", "field"),
+    [
+        ("fuentes-notion.yaml", "databases: [\n", "fuentes-notion.yaml"),
+        ("reglas-correo.yaml", "- just\n- a list\n", "reglas-correo.yaml"),
+    ],
+)
+def test_invalid_yaml_or_not_a_mapping_raises_with_path(
+    tmp_path: Path, file_name: str, body: str, field: str
+) -> None:
+    _write_profile(tmp_path, "staging", {file_name: body})
+
+    with pytest.raises(ConfigError, match=file_name):
+        load_profile_config(tmp_path / "staging", "staging")
+
+
+def test_schema_error_names_file_and_field(tmp_path: Path) -> None:
+    bad_notion = VALID_FILES["fuentes-notion.yaml"].replace(
+        "name: Tasks", "name: Tasks\n    colour: red"
+    )
+    _write_profile(tmp_path, "staging", {"fuentes-notion.yaml": bad_notion})
+
+    with pytest.raises(ConfigError) as info:
+        load_profile_config(tmp_path / "staging", "staging")
+
+    message = str(info.value)
+    assert "fuentes-notion.yaml" in message
+    assert "colour" in message
+
+
+def test_wrong_type_error_names_the_field(tmp_path: Path) -> None:
+    bad_news = "topics:\n  - name: AI\n    max_headlines: four\n"
+    _write_profile(tmp_path, "staging", {"intereses-noticias.yaml": bad_news})
+
+    with pytest.raises(ConfigError) as info:
+        load_profile_config(tmp_path / "staging", "staging")
+
+    assert "intereses-noticias.yaml" in str(info.value)
+    assert "topics.0.max_headlines" in str(info.value)
+
+
+def test_released_capability_without_decision_fails_to_load(tmp_path: Path) -> None:
+    bad_releases = "capabilities:\n  mail:\n    released: true\n    date: 2026-12-13\n"
+    _write_profile(tmp_path, "production", {"liberaciones.yaml": bad_releases})
+
+    with pytest.raises(ConfigError, match=r"liberaciones\.yaml"):
+        load_profile_config(tmp_path / "production", "production")
+
+
+def test_yaml_safe_load_rejects_python_tags(tmp_path: Path) -> None:
+    unsafe = "junk: !!python/object/apply:os.system ['echo hi']\n"
+    _write_profile(tmp_path, "staging", {"reglas-correo.yaml": unsafe})
+
+    with pytest.raises(ConfigError):
+        load_profile_config(tmp_path / "staging", "staging")

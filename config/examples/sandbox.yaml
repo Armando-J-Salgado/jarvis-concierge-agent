@@ -1,0 +1,6 @@
+# Example for config/staging/sandbox.yaml. Staging only: production never reads this file.
+# Writes are allowed only inside these IDs (D-043). Leave null until the sandbox exists.
+
+notion_root: null                  # ID of the Notion page that is the sandbox root
+calendar_id: null                  # ID of the test calendar
+gmail_label: "jarvis-test"         # Gmail label used for the test messages

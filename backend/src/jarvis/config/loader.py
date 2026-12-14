@@ -1,0 +1,85 @@
+"""Loads the YAML files of one profile (``config/<env>/``) into validated models.
+
+A missing file means an empty, safe default (everything blocked, no sources). A file
+that is not valid YAML or does not match its schema raises ``ConfigError`` with the
+file path and the field (D-040). Files are read with ``yaml.safe_load`` only.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, ValidationError
+
+from jarvis.config.schemas import (
+    MailRules,
+    NewsInterests,
+    NotionSources,
+    Releases,
+    Sandbox,
+)
+from jarvis.settings import ConfigError
+
+NOTION_SOURCES_FILE = "fuentes-notion.yaml"
+MAIL_RULES_FILE = "reglas-correo.yaml"
+NEWS_INTERESTS_FILE = "intereses-noticias.yaml"
+RELEASES_FILE = "liberaciones.yaml"
+SANDBOX_FILE = "sandbox.yaml"
+
+
+@dataclass(frozen=True)
+class ProfileConfig:
+    """Everything the backend knows about one profile. ``sandbox`` exists only in staging."""
+
+    notion_sources: NotionSources
+    mail_rules: MailRules
+    news_interests: NewsInterests
+    releases: Releases
+    sandbox: Sandbox | None
+
+
+def _format_validation_error(path: Path, exc: ValidationError) -> str:
+    parts: list[str] = []
+    for error in exc.errors():
+        field = ".".join(str(part) for part in error["loc"]) or "(root)"
+        message = str(error["msg"]).removeprefix("Value error, ")
+        parts.append(f"field '{field}': {message}")
+    return f"{path}: " + "; ".join(parts)
+
+
+def _load_model[ModelT: BaseModel](config_dir: Path, file_name: str, model: type[ModelT]) -> ModelT:
+    path = config_dir / file_name
+    if not path.is_file():
+        return model()
+
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"{path}: could not read ({exc.strerror})") from exc
+
+    try:
+        raw: object = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML ({exc})") from exc
+
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: the file must be a mapping of keys to values")
+
+    try:
+        return model.model_validate(raw)
+    except ValidationError as exc:
+        raise ConfigError(_format_validation_error(path, exc)) from exc
+
+
+def load_profile_config(config_dir: Path, env: Literal["staging", "production"]) -> ProfileConfig:
+    """Load the profile in ``config_dir``. ``sandbox.yaml`` is read only for staging."""
+    return ProfileConfig(
+        notion_sources=_load_model(config_dir, NOTION_SOURCES_FILE, NotionSources),
+        mail_rules=_load_model(config_dir, MAIL_RULES_FILE, MailRules),
+        news_interests=_load_model(config_dir, NEWS_INTERESTS_FILE, NewsInterests),
+        releases=_load_model(config_dir, RELEASES_FILE, Releases),
+        sandbox=(_load_model(config_dir, SANDBOX_FILE, Sandbox) if env == "staging" else None),
+    )
