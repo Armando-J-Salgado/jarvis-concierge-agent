@@ -82,7 +82,7 @@ Todos estos archivos solo cambian con aprobación del usuario.
 | Filtro de herramientas | El código que decide si el cerebro puede usar una herramienta en un contexto dado | Las instrucciones del prompt |
 | Prohibición global | Lo que el filtro bloquea siempre: enviar, reenviar o responder correo, crear borradores y borrar de forma definitiva | Restricción de perfil |
 | Perfil de contexto | El conjunto de herramientas permitidas para una pasada (por ejemplo, noticias en solo lectura) | Perfil de datos |
-| Skill de runtime | Un skill que usa Jarvis en ejecución (`correo`, `todos`…). Vive en `backend/runtime/.claude/skills/` | Skill del equipo |
+| Skill de runtime | Un skill que usa Jarvis en ejecución (`correo`, `todos`…). Vive en `backend/runtime/plugin/skills/` y se carga como plugin local (D-030) | Skill del equipo |
 | Skill del equipo | Un skill del equipo de desarrollo (`orchestrator`, `coder`…). Vive en `.claude/skills/` | Skill de runtime |
 
 ### Ambientes

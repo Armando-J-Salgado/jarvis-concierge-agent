@@ -1,6 +1,6 @@
 # .claude — equipo de agentes de desarrollo
 
-Configuración de Claude Code para **desarrollar** Jarvis. No es la configuración de Jarvis en ejecución, que vive en `backend/runtime/.claude/` (D-019).
+Configuración de Claude Code para **desarrollar** Jarvis. No es la configuración de Jarvis en ejecución, que vive en `backend/runtime/` y carga sus skills como plugin local (D-030).
 
 | Ruta | Qué es |
 | --- | --- |

@@ -50,7 +50,7 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
 - Decisión: el spike (SDK frente a CLI, conectores, cuota y voz en Windows) va en la fase 0, antes de escribir código real.
 
 ### D-019 · Skills de runtime aislados
-2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente (pendiente de verificar en el spike del cerebro)
+2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: reemplazada por D-030
 - Contexto: si Jarvis compartiera el `.claude/` de la raíz, cargaría los agentes y skills del equipo de desarrollo.
 - Decisión: los skills de Jarvis en ejecución (`correo`, `todos`, `calendario`, `noticias`, `resumen-diario`) viven en `backend/runtime/.claude/skills/`. El cerebro se ejecuta con ese directorio como `cwd`.
 
@@ -186,4 +186,70 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
 
 ## Resultados de spikes
 
-_(Los llenan el spike del cerebro y el spike de voz de la fase 0.)_
+### D-029 · El cerebro usa el Agent SDK de Python
+2026-12-13 · Decidió: resultado de spike (spike del cerebro) · Estado: vigente
+- Contexto: había que confirmar que el Agent SDK usa la suscripción y ve los conectores de claude.ai (D-016).
+- Decisión: el cerebro usa **`claude-agent-sdk`** (Python, probado con 0.2.193) y `CLAUDE_CONFIG_DIR=%USERPROFILE%\.claude-personal`.
+  - Usa la suscripción: el `init` reporta `apiKeySource: none`.
+  - Llamó de verdad a Google Calendar, Gmail y Notion.
+
+  El fallback por CLI (`claude -p --output-format stream-json`) no se probó porque no hace falta; queda como contingencia documentada. El paquete pesa ~144 MB porque incluye el CLI.
+
+### D-030 · Aislamiento del runtime: sin fuentes de configuración y skills como plugin local
+2026-12-13 · Decidió: resultado de spike (pendiente de visto bueno del usuario) · Estado: vigente · Reemplaza a D-019
+- Contexto: con `cwd` dentro del repo y `setting_sources=["project"]`, Claude Code sube por los directorios y carga los agentes y skills de desarrollo. Con la fuente `user` carga los plugins personales (superpowers y otros). Un `cwd` fuera del repo carga la configuración de un proyecto no confiable.
+- Decisión: el cerebro corre con **`setting_sources=[]`** y los skills de runtime van **empaquetados como plugin local** en `backend/runtime/plugin/` (`.claude-plugin/plugin.json` + `skills/<nombre>/SKILL.md`), cargados con `plugins=[{"type": "local", "path": ...}]`.
+  - Resultado verificado: no carga agentes ni skills de desarrollo ni plugins personales. Los conectores de claude.ai siguen funcionando. Los skills de runtime quedan con prefijo (`<plugin>:<skill>`).
+  - Siguen visibles los skills y agentes integrados de Claude Code. En la fase 1 se limitan las herramientas con la opción `tools` (debe incluir `ToolSearch`; ver D-033).
+
+### D-031 · Filtro de herramientas con un hook PreToolUse
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: había que bloquear herramientas en código, no solo en el prompt. Se probó con una herramienta de lectura inofensiva (Calendar `list_events`).
+- Decisión: resultado de cada mecanismo:
+
+  | Mecanismo | Resultado |
+  | --- | --- |
+  | Callback `can_use_tool` que niega | Bloquea |
+  | `disallowed_tools` | Bloquea |
+  | **Hook `PreToolUse`** que niega | Bloquea **aunque la herramienta esté en `allowed_tools`** |
+  | `can_use_tool` con la herramienta en `allowed_tools` | **No se consulta** y la herramienta se ejecuta (el SDK lo advierte con `CanUseToolShadowedWarning`) |
+
+  Por eso:
+  - **El filtro de herramientas de Jarvis es un hook `PreToolUse`** que evalúa cada llamada (prohibiciones globales, perfil de datos D-027, liberaciones D-028, perfil de contexto).
+  - **Segunda capa:** las prohibiciones globales van además en `disallowed_tools`.
+  - **No se usa `allowed_tools` como compuerta.**
+
+### D-032 · Cuota leída del RateLimitEvent del SDK
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Decisión: cada consulta del SDK emite un `RateLimitEvent` con `rate_limit_info.raw.unifiedWindows`:
+
+  | Ventana | Campos |
+  | --- | --- |
+  | `five_hour` | `utilization` (0–1), `resetsAt` (epoch en segundos), `status` |
+  | `seven_day` | `utilization` (0–1), `resetsAt` (epoch en segundos), `status` |
+
+  La barra de cuota del dashboard se actualiza con ese evento tras cada llamada al cerebro.
+
+### D-033 · Las herramientas de los conectores son diferidas
+2026-12-13 · Decidió: resultado de spike · Estado: vigente
+- Contexto: los conectores aparecen en el `init` de forma intermitente (en estado `pending`) o no aparecen, pero funcionan igual.
+- Decisión: las herramientas de los conectores se cargan bajo demanda con **`ToolSearch`**. Consecuencias:
+  - el runtime debe permitir `ToolSearch`;
+  - la lista de herramientas del `init` no sirve para saber qué conectores hay;
+  - los nombres de las herramientas son los mismos que en Claude Code (por ejemplo `mcp__claude_ai_Google_Calendar__list_events`).
+
+### Lista candidata de prohibiciones globales (entrada para la fase 1)
+
+Se armó con los nombres reales de las herramientas de los conectores de la cuenta personal. La decisión final se toma en el plan de la fase 1.
+
+| Herramienta | Propuesta | Motivo |
+| --- | --- | --- |
+| Gmail `send_message`, `reply`, `forward` | **Prohibir siempre** | Anti-meta: enviar, responder o reenviar |
+| Gmail `create_draft`, `update_draft`, `delete_draft` | **Prohibir siempre** | Un borrador es un paso previo al envío; Jarvis no los necesita |
+| Gmail `mark_*_spam`, `delete_label`, `update_label` | Prohibir en v1 | No están entre los permisos de correo del diseño (leer, etiquetar, marcar leído/no leído, papelera y restaurar) |
+| Gmail `download_gmail_attachment` | Prohibir en v1 | Sin uso previsto; reduce la superficie de inyección |
+| Calendar `respond_to_event` | Prohibir en v1 | Envía una respuesta a otras personas (comunicación saliente) |
+| Calendar `delete_event` | Permitir solo para deshacer un evento creado por Jarvis | El diseño pide deshacer al crear eventos |
+| Notion `notion-delete-pages`, `notion-delete-databases` | Permitir solo con acción propuesta (confirmación) | Diseño §9.5: va a la papelera de Notion |
+| Notion de comentarios, calendario de Notion, skills y memoria de Notion | Prohibir en v1 | Fuera del alcance del diseño |
+| Google Docs, Sheets, Drive y Claude Docs | Prohibir | No son fuentes de Jarvis |
