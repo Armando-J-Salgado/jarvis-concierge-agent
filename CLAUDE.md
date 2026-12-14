@@ -55,4 +55,5 @@ _(Se completan a medida que cada feature los agrega.)_
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
+| Pruebas de QA de una fase (Reviewer) | `powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase <n>` y `run-e2e.ps1 -Phase <n> [-Headed]`; smoke manual en `tools/qa-analysis/SMOKE_MANUAL.md` |
 | Comprobar el entorno | `powershell -NoProfile -File tools/env-check.ps1` (`-Json` para salida legible por máquina; exit 1 si hay errores) |
