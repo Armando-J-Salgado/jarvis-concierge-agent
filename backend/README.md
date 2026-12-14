@@ -2,13 +2,13 @@
 
 El servidor de Jarvis en Python 3.12 (uv): FastAPI, el cerebro (Claude Agent SDK o CLI con la cuenta personal), el filtro de herramientas, la caché y la cola local, y la voz (faster-whisper y kokoro-onnx).
 
-**Estado:** features 1 y 2 de la fase 1. Están la configuración por entorno, los archivos YAML validados por perfil, el logging sin contenido, el almacén SQLite con migraciones y el filtro de herramientas (`tools/`). Todavía no hay cerebro, acciones ni API (features 3 a 5).
+**Estado:** features 1 a 3 de la fase 1. Están la configuración por entorno, los YAML validados por perfil, el logging sin contenido, el almacén SQLite, el filtro de herramientas (`tools/`) y el cerebro (`brain/`: `FakeBrain` y `SdkBrain`, con sesión y cuota). Todavía no hay acciones ni API (features 4 y 5).
 
 Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan como plugin local, con `setting_sources=[]` (D-030).
 
 ## Archivos clave
 
-- `pyproject.toml`: metadatos del paquete (`requires-python >=3.12,<3.13`), dependencias de runtime (`pydantic`, `pydantic-settings`, `pyyaml`), grupo `dev` (pytest, ruff, pyright, `types-PyYAML`) y configuración de ruff, pyright y pytest.
+- `pyproject.toml`: metadatos del paquete (`requires-python >=3.12,<3.13`), dependencias de runtime (`claude-agent-sdk` fijado en `uv.lock`, `pydantic`, `pydantic-settings`, `pyyaml`), grupo `dev` (pytest, pytest-asyncio, ruff, pyright, `types-PyYAML`) y configuración de ruff, pyright y pytest (`asyncio_mode = "auto"`).
 - `.python-version`: `3.12`. El Python 3.14 global no se usa (D-004).
 - `uv.lock`: versiones fijadas de todas las dependencias.
 - `src/jarvis/settings.py`: `Settings` (variables `JARVIS_*`), `load_settings()` y `ConfigError`. Aborta si `ANTHROPIC_API_KEY` está definida o, con `JARVIS_BRAIN=sdk`, si falta la carpeta de la cuenta personal.
@@ -17,6 +17,9 @@ Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan
 - `src/jarvis/store/`: SQLite en `data/jarvis.db` (`db.py`, `migrations.py`, `repositories.py`).
 - `src/jarvis/tools/`: filtro de herramientas (D-037, D-041 a D-043, D-049): catálogo, prohibiciones, destinos, guards, inversas, procedencia de staging y `ToolFilter.decide`. Ver `tools/README.md`.
 - `src/jarvis/__init__.py`: paquete `jarvis`, con `__version__ = "0.0.1"`.
+- `src/jarvis/brain/`: el cerebro (D-029). `base.py` (contrato y eventos), `hooks.py` (filtro y procedencia compartidos), `fake.py` (`FakeBrain` con cassettes), `sdk.py` (`SdkBrain` sobre `ClaudeSDKClient`), `session.py` (reinicio por inactividad, D-039) y `quota.py`. Ver `src/jarvis/brain/README.md`.
+- `runtime/`: lo que carga el SDK. `SYSTEM.md` (marcador hasta la feature 6, D-047) y `plugin/.claude-plugin/plugin.json` (plugin local sin skills todavía, D-030).
+- `scripts/brain_smoke.py`: smoke manual del cerebro con la cuenta personal. No corre en CI. Ver `scripts/README.md`.
 - `tests/`: pruebas con `tmp_path` y `monkeypatch`. Nunca tocan `data/`, `config/` real ni la cuenta personal.
 
 ## Variables de entorno
@@ -57,6 +60,8 @@ uv run pytest tests/test_config_examples.py                         # plantillas
 uv run pytest tests/test_logging_setup.py                           # logs sin contenido
 uv run pytest tests/test_store.py                                   # SQLite y migraciones
 uv run pytest tests/test_tools_*.py                                # filtro de herramientas (sin conectores reales)
+uv run pytest -k brain                                             # cerebro: FakeBrain, SdkBrain con cliente simulado, cuota (sin cuenta)
+uv run python scripts/brain_smoke.py                                  # smoke manual del cerebro con la cuenta personal (no es CI)
 uv run --with pytest-cov pytest --cov=jarvis.tools                   # cobertura del filtro (evidencia)
 ```
 
