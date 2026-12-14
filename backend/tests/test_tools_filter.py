@@ -83,7 +83,6 @@ def _filter(
     return ToolFilter(
         catalog=catalog,
         releases=releases or Releases(),
-        sandbox=sandbox,
         provenance=Provenance(sandbox, observed),
         jarvis_created_events=_owned,
     )
@@ -182,10 +181,10 @@ def test_exact_call_with_identical_name_and_input_is_allowed() -> None:
 
 
 def test_exact_call_ignores_key_order_but_not_values() -> None:
-    authorized = ToolCall(GMAIL_PREFIX + "trash_message", {"messageId": "a", "x": 1})
+    authorized = ToolCall(GMAIL_PREFIX + "trash_message", {"messageId": "obs-msg", "x": 1})
 
-    same = ToolCall(GMAIL_PREFIX + "trash_message", {"x": 1, "messageId": "a"})
-    different = ToolCall(GMAIL_PREFIX + "trash_message", {"x": 2, "messageId": "a"})
+    same = ToolCall(GMAIL_PREFIX + "trash_message", {"x": 1, "messageId": "obs-msg"})
+    different = ToolCall(GMAIL_PREFIX + "trash_message", {"x": 2, "messageId": "obs-msg"})
 
     assert _filter().decide(same, _exact(authorized)).allow is True
     assert _filter().decide(different, _exact(authorized)).rule == "context"
@@ -226,15 +225,85 @@ def test_exact_input_that_cannot_be_compared_is_rejected() -> None:
     assert decision.rule == "context"
 
 
-def test_exact_call_skips_the_profile_layer_as_specified_in_d049() -> None:
-    # Only layers 1, 2 and 3 run for an exact call (plan §5 and the D-049 contract).
-    call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "x", "labelIds": ["Label_1"]})
+def test_exact_identical_call_in_production_without_release_is_rejected() -> None:
+    # D-049 + revision: exact runs layers 4 and 5 too, so the release still applies.
+    call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=Releases()).decide(
         call, FilterContext(Context.EXACT, "production", call)
     )
 
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_exact_identical_call_in_production_with_release_is_allowed() -> None:
+    call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
+
+    decision = _filter(releases=_releases(Capability.MAIL)).decide(
+        call, FilterContext(Context.EXACT, "production", call)
+    )
+
     assert decision.allow is True
+
+
+def test_exact_identical_write_outside_the_staging_sandbox_is_rejected() -> None:
+    call = ToolCall(GMAIL_PREFIX + "trash_message", {"messageId": "out-msg"})
+
+    decision = _filter().decide(call, _exact(call))
+
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_exact_identical_trashed_data_source_update_is_rejected_by_the_guard() -> None:
+    call = ToolCall(
+        NOTION_PREFIX + "notion-update-data-source",
+        {"data_source_id": OBS_NOTION, "in_trash": True},
+    )
+
+    decision = _filter().decide(call, _exact(call))
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_exact_delete_of_notion_pages_inside_the_sandbox_is_allowed() -> None:
+    for page in (OBS_NOTION, ROOT):
+        call = ToolCall(NOTION_DELETE_PAGES, {"page_ids": [page]})
+
+        assert _filter().decide(call, _exact(call)).allow is True, page
+
+
+def test_exact_create_event_with_attendees_on_the_sandbox_calendar_is_allowed() -> None:
+    call = ToolCall(
+        CALENDAR_CREATE_EVENT,
+        {"calendarId": "sandbox-cal", "attendees": ["a@example.com"]},
+    )
+
+    assert _filter().decide(call, _exact(call)).allow is True
+
+
+def test_exact_delete_of_an_event_jarvis_did_not_create_is_rejected_by_the_guard() -> None:
+    call = ToolCall(CALENDAR_DELETE_EVENT, {"calendarId": "sandbox-cal", "eventId": "evt-other"})
+
+    decision = _filter().decide(call, _exact(call))
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "ToolSearch",
+        "Skill",
+        "WebSearch",
+        "WebFetch",
+    ],
+)
+def test_news_context_allows_only_web_and_system_tools(name: str) -> None:
+    assert _filter().decide(ToolCall(name, {}), _news()).allow is True
 
 
 @pytest.mark.parametrize(
@@ -245,12 +314,13 @@ def test_exact_call_skips_the_profile_layer_as_specified_in_d049() -> None:
         GMAIL_PREFIX + "search_threads",
         GMAIL_PREFIX + "get_message",
         "mcp__claude_ai_Google_Calendar__list_events",
-        "ToolSearch",
-        "Skill",
     ],
 )
-def test_news_context_allows_reads(name: str) -> None:
-    assert _filter().decide(ToolCall(name, {}), _news()).allow is True
+def test_news_context_rejects_connector_reads(name: str) -> None:
+    decision = _filter().decide(ToolCall(name, {}), _news())
+
+    assert decision.allow is False
+    assert decision.rule == "context"
 
 
 @pytest.mark.parametrize(
@@ -704,7 +774,6 @@ def test_an_ownership_failure_rejects_with_internal_error() -> None:
     tool_filter = ToolFilter(
         catalog=CATALOG,
         releases=Releases(),
-        sandbox=SANDBOX,
         provenance=Provenance(SANDBOX, FakeObserved(())),
         jarvis_created_events=broken_owned,
     )

@@ -4,12 +4,13 @@ The first layer that rejects wins; its ``rule`` names it:
 
 1. ``global_prohibition``: the tool is prohibited (D-037). Always rejected.
 2. ``catalog``: the tool is not catalogued (D-041). Rejected.
-3. ``context``: ``exact`` allows only the authorized call and skips layers 4 and 5 (D-049).
-   ``news`` allows reads only; web tools exist only in ``news``.
-4. ``guard``: the tool's conditional rule (see ``guards.py``).
+3. ``context``: ``exact`` allows only the authorized call (D-049); that call still runs layers
+   4 and 5. ``news`` allows only the web and system tools; web tools exist only in ``news``.
+4. ``guard``: the tool's conditional rule (see ``guards.py``); the always-reject rules also
+   apply in exact, and the "exact only" rules pass there.
 5. ``profile``: reads pass. A write needs readable destinations (both profiles), then
    sandbox membership in staging (D-027, D-043) or a released capability in production
-   (D-028).
+   (D-028). Applies in exact too.
 
 Any unexpected error rejects the call with ``rule="internal_error"`` (fail closed).
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
@@ -19,7 +20,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from jarvis.config.schemas import CapabilityRelease, Releases, Sandbox
+from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
 from jarvis.tools.guards import EventOwnership
 from jarvis.tools.model import (
@@ -36,6 +37,9 @@ from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
 from jarvis.tools.targets import TargetError
 
+# News handles untrusted web content: only web and system tools run in that context.
+_NEWS_CAPABILITIES = frozenset({Capability.NEWS, Capability.SYSTEM})
+
 _RELEASE_OF: Mapping[Capability, Callable[[Releases], CapabilityRelease]] = {
     Capability.TODOS_NOTION: lambda releases: releases.capabilities.todos_notion,
     Capability.CALENDAR: lambda releases: releases.capabilities.calendar,
@@ -48,14 +52,11 @@ class ToolFilter:
         self,
         catalog: Mapping[str, ToolSpec],
         releases: Releases,
-        sandbox: Sandbox | None,
         provenance: Provenance,
         jarvis_created_events: EventOwnership,
     ) -> None:
         self._catalog = catalog
         self._releases = releases
-        # Staging matching goes through `provenance`, which holds the same sandbox.
-        self._sandbox = sandbox
         self._provenance = provenance
         self._owned = jarvis_created_events
 
@@ -75,9 +76,9 @@ class ToolFilter:
             return deny("tool is not in the catalog", "catalog")
 
         if context.context is Context.EXACT:
-            return _check_exact(call, context)
-
-        rejection = _check_context(spec, context)
+            rejection = _check_exact(call, context)
+        else:
+            rejection = _check_context(spec, context)
         if rejection is not None:
             return rejection
 
@@ -110,18 +111,19 @@ class ToolFilter:
         return deny("capability is not released for production", "profile")
 
 
-def _check_exact(call: ToolCall, context: FilterContext) -> Decision:
+def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
+    """Layer 3 for exact: only the authorized call passes; it still goes through layers 4 and 5."""
     authorized = context.exact_call
     if authorized is None:
         return deny("exact context has no authorized call", "context")
     if authorized.name != call.name or not _same_input(call.input, authorized.input):
         return deny("exact context allows only the authorized call", "context")
-    return allow("call matches the authorized exact call")
+    return None
 
 
 def _check_context(spec: ToolSpec, context: FilterContext) -> Decision | None:
-    if context.context is Context.NEWS and spec.kind is not Kind.READ:
-        return deny("news context allows reads only", "context")
+    if context.context is Context.NEWS and spec.capability not in _NEWS_CAPABILITIES:
+        return deny("news context allows web and system tools only", "context")
     if spec.capability is Capability.NEWS and context.context is not Context.NEWS:
         return deny("web tools run only in the news context", "context")
     return None
