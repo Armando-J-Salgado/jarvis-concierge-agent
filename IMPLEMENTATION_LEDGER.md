@@ -13,7 +13,7 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 | Spike del cerebro: SDK o CLI, conectores, bloqueo y cuota | terminada | Orchestrator | feature/spike-cerebro | #3 | 2026-12-13 | Agent SDK con suscripción; conectores OK (Notion = workspace personal); filtro con hook PreToolUse; cuota vía RateLimitEvent. D-029 a D-033 |
 | Lectura de cuota en la statusline | terminada | Coder | feature/lectura-cuota | #4 | 2026-12-13 | 21 tests en verde; confirmada con el payload real (D-034). Cuota visible en la statusline y en `.claude/state/quota.json` |
 | Comprobación de entorno | terminada | Coder | feature/env-check | #5 | 2026-12-13 | 11 ✓ en esta PC, exit 0, JSON válido; errores y advertencias probados con shims |
-| Esqueleto del backend (uv, Python 3.12, linters) | pendiente | Coder | feature/backend-base | — | — | — |
+| Esqueleto del backend (uv, Python 3.12, linters) | terminada | Coder | feature/backend-base | #6 | 2026-12-13 | uv + hatchling (layout src); ruff, pyright y pytest en verde; Python 3.12.10 |
 | Spike de voz: Whisper y Kokoro en Windows | pendiente | Coder + Orchestrator | feature/spike-voz | — | — | — |
 | CI con security gate, gitleaks local y protección de ramas | pendiente | Coder + Orchestrator | feature/ci-seguridad | — | — | — |
 | Carpeta de QA (tools/qa-analysis) | pendiente | Coder | feature/qa-analysis | — | — | — |
