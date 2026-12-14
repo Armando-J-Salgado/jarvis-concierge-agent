@@ -42,9 +42,9 @@ class ProfileConfig:
 def _format_validation_error(path: Path, exc: ValidationError) -> str:
     parts: list[str] = []
     for error in exc.errors():
-        field = ".".join(str(part) for part in error["loc"]) or "(raíz)"
+        field = ".".join(str(part) for part in error["loc"]) or "(root)"
         message = str(error["msg"]).removeprefix("Value error, ")
-        parts.append(f"campo '{field}': {message}")
+        parts.append(f"field '{field}': {message}")
     return f"{path}: " + "; ".join(parts)
 
 
@@ -56,17 +56,17 @@ def _load_model[ModelT: BaseModel](config_dir: Path, file_name: str, model: type
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as exc:
-        raise ConfigError(f"{path}: no se pudo leer ({exc.strerror})") from exc
+        raise ConfigError(f"{path}: could not read ({exc.strerror})") from exc
 
     try:
         raw: object = yaml.safe_load(text)
     except yaml.YAMLError as exc:
-        raise ConfigError(f"{path}: YAML inválido ({exc})") from exc
+        raise ConfigError(f"{path}: invalid YAML ({exc})") from exc
 
     if raw is None:
         raw = {}
     if not isinstance(raw, dict):
-        raise ConfigError(f"{path}: el archivo debe ser un mapa de claves y valores")
+        raise ConfigError(f"{path}: the file must be a mapping of keys to values")
 
     try:
         return model.model_validate(raw)

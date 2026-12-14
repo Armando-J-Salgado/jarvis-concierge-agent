@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     @classmethod
     def _only_local_host(cls, value: str) -> str:
         if value not in LOCAL_HOSTS:
-            raise ValueError("solo se permite escuchar en 127.0.0.1 o localhost (D-046)")
+            raise ValueError("the server may only listen on 127.0.0.1 or localhost (D-046)")
         return value
 
 
@@ -54,8 +54,8 @@ def load_settings() -> Settings:
     """Load and check the settings. Raises ``ConfigError`` if the server must not start."""
     if "ANTHROPIC_API_KEY" in os.environ:
         raise ConfigError(
-            "ANTHROPIC_API_KEY está definida en el entorno. Jarvis usa la suscripción de la "
-            "cuenta personal; quita la variable para arrancar."
+            "ANTHROPIC_API_KEY is set in the environment. Jarvis uses the personal "
+            "subscription; unset the variable to start."
         )
 
     try:
@@ -63,14 +63,14 @@ def load_settings() -> Settings:
     except ValidationError as exc:
         first = exc.errors()[0]
         field = ".".join(str(part) for part in first["loc"])
-        raise ConfigError(f"configuración inválida en '{field}': {first['msg']}") from exc
+        raise ConfigError(f"invalid setting '{field}': {first['msg']}") from exc
 
     if settings.brain == "sdk":
         profile = _personal_profile_dir()
         if not profile.is_dir():
             raise ConfigError(
-                f"no existe la carpeta de la cuenta personal de Claude: {profile}. "
-                f"Crea {PERSONAL_PROFILE_DIRNAME} o ajusta CLAUDE_CONFIG_DIR."
+                f"the personal Claude config folder does not exist: {profile}. "
+                f"Create {PERSONAL_PROFILE_DIRNAME} or set CLAUDE_CONFIG_DIR."
             )
 
     return settings

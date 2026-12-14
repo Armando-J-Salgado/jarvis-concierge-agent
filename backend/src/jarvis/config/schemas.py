@@ -60,7 +60,7 @@ class MailRule(_Schema):
     @model_validator(mode="after")
     def _needs_a_criterion(self) -> Self:
         if self.sender is None and self.subject is None and self.pattern is None:
-            raise ValueError("la regla necesita al menos sender, subject o pattern")
+            raise ValueError("a rule needs at least one of sender, subject or pattern")
         return self
 
 
@@ -99,11 +99,11 @@ class CapabilityRelease(_Schema):
         if not self.released:
             return self
         if self.date is None:
-            raise ValueError("date es obligatoria cuando released es true")
+            raise ValueError("date is required when released is true")
         if self.decision is None:
-            raise ValueError("decision es obligatoria cuando released es true")
+            raise ValueError("decision is required when released is true")
         if DECISION_ID_PATTERN.fullmatch(self.decision) is None:
-            raise ValueError("decision debe tener el formato D-NNN (por ejemplo D-028)")
+            raise ValueError("decision must look like D-NNN (for example D-028)")
         return self
 
 
