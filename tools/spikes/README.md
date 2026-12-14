@@ -18,6 +18,24 @@ Cada script es un script de uv con dependencias inline. Se corre desde `tools/sp
 
 **Seguridad:** solo se usan herramientas de lectura. El bloqueo se prueba con Calendar `list_events`, nunca con herramientas de envío.
 
-## voice/ — spike de voz
+## voice/ — spike de voz (Whisper para oír, Kokoro para hablar)
 
-Llega con la feature "Spike de voz".
+`voice_probe.py` es un script de uv (Python 3.12, sin PyTorch). Descarga a `models/` lo que falte, sintetiza la frase de prueba con la voz `ef_dora` (`lang="es"`), la transcribe con faster-whisper (`small`, int8, CPU) y escribe `tools/spikes/results/tts.wav` y `tools/spikes/results/voice.json`.
+
+**Cómo correrlo** (desde `tools/spikes/voice/`):
+
+```
+uv run --python 3.12 voice_probe.py
+```
+
+**Origen de los modelos (verificado al escribir el spike):**
+
+| Archivo | Destino | Fuente |
+| --- | --- | --- |
+| Whisper `small` (CTranslate2) | `models/whisper-small/` | Hugging Face `Systran/faster-whisper-small` (`snapshot_download`) |
+| `kokoro-v1.0.onnx` | `models/kokoro/` | `https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx` (tamaño 325 505 369 bytes) |
+| `voices-v1.0.bin` | `models/kokoro/` | `https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin` (tamaño 28 214 398 bytes; contiene `ef_dora`) |
+
+Paquetes: `kokoro-onnx` 0.6.1 (README del paquete: modelos v1.0), `faster-whisper` 1.2.1, `soundfile` 0.14.0.
+
+**Estado:** bloqueado. La síntesis corre; la transcripción falla porque `faster-whisper` 1.2.1 llama `av.open(..., metadata_errors=...)` y la versión resuelta de `av` (19.1.0) ya no acepta ese argumento. Pendiente de decisión del Orchestrator (fijar `av` o usar otro stack).
