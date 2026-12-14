@@ -261,6 +261,12 @@ Fuentes: [documento de diseño](docs/Jarvis%20—%20Documento%20de%20diseño%20v
   - Whisper procesa ventanas fijas de 30 s, así que la latencia de órdenes cortas es casi constante (~2.3 s con `beam_size=1`, ~2.5 s con 5). En la fase 6 se usa `beam_size=1`. Si hiciera falta más velocidad, el siguiente paso es el modelo `base`.
   - Los modelos viven en `models/whisper-small/` y `models/kokoro/` (D-025). Las fuentes y versiones están en `tools/spikes/README.md`.
 
+### D-036 · La protección de ramas la aplica el usuario
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el plan de la fase 0 (§9.3) preveía que el Orchestrator ejecutara `tools/ci/protect-branches.ps1` una vez mergeado el CI.
+- Decisión: el usuario define a mano la regla de protección de `development` y `master` en GitHub. El script queda como referencia de la configuración esperada (y su `-WhatIf` la imprime); el Orchestrator no lo ejecuta. Cuando el usuario avisa que la regla está activa, el Orchestrator abre el PR de prueba del gate (§9.4).
+  - **Un solo check requerido: `security-gate`.** Es el último job del CI: depende de `tests-and-lint`, `gitleaks` y `trivy-sbom`, corre siempre (`if: always()`) y pasa solo si los tres terminaron en `success`. Si alguno falla, se salta o se cancela, falla. Así la regla no cambia cuando se agregan o renombran jobs.
+
 ### Lista candidata de prohibiciones globales (entrada para la fase 1)
 
 Se armó con los nombres reales de las herramientas de los conectores de la cuenta personal. La decisión final se toma en el plan de la fase 1.

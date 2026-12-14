@@ -1,7 +1,7 @@
 ﻿# Applies branch protection to "development" and "master" (plan 9.3).
 #
-# The Orchestrator runs this ONCE, after the CI feature is merged and with the user's OK.
-# It requires the three CI checks to pass, blocks direct pushes (also for admins),
+# Reference only (D-036): the user applies the rule manually in GitHub; the Orchestrator does not run it.
+# It requires the single aggregated check "security-gate", blocks direct pushes (also for admins),
 # and blocks force pushes and branch deletion. It requires a PR but no approvals,
 # because the owner cannot approve their own PRs.
 #
@@ -27,7 +27,7 @@ $ProtectionJson = @'
 {
   "required_status_checks": {
     "strict": true,
-    "contexts": ["tests-and-lint", "gitleaks", "trivy-sbom"]
+    "contexts": ["security-gate"]
   },
   "enforce_admins": true,
   "required_pull_request_reviews": {

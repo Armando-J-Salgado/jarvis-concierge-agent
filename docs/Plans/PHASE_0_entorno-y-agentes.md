@@ -480,6 +480,11 @@ jobs:
       - trivy fs --format cyclonedx --output sbom.cdx.json .
       - upload-artifact sbom.cdx.json (if: always())
       - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore .
+  security-gate:             # single required check (D-036)
+    needs: [tests-and-lint, gitleaks, trivy-sbom]
+    if: always()
+    steps:
+      - fail unless all three needs results are "success"
 ```
 
 **Reglas del workflow**
@@ -499,7 +504,7 @@ Corre `docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:<misma versión> d
 ### 9.3 `tools/ci/protect-branches.ps1`
 
 Lo ejecuta el Orchestrator **una sola vez**, después de mergear esta feature. Con `gh api -X PUT repos/{owner}/{repo}/branches/<rama>/protection` aplica, a `development` y a `master`:
-- `required_status_checks`: `strict: true` y los contextos `tests-and-lint`, `gitleaks` y `trivy-sbom`;
+- `required_status_checks`: `strict: true` y el contexto único `security-gate` (D-036);
 - `enforce_admins: true` (bloquea también los push directos del dueño);
 - `required_pull_request_reviews` con `required_approving_review_count: 0` (exige PR sin aprobación, porque el dueño no puede aprobar sus propios PR);
 - `allow_force_pushes: false` y `allow_deletions: false`.

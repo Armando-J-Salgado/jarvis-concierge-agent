@@ -54,5 +54,5 @@ _(Se completan a medida que cada feature los agrega.)_
 | Preparar el backend | `cd backend; uv sync` |
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
-| Revisar secretos antes de un PR | `tools/ci/gitleaks.ps1` (llega con la feature de CI) |
+| Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
 | Comprobar el entorno | `powershell -NoProfile -File tools/env-check.ps1` (`-Json` para salida legible por máquina; exit 1 si hay errores) |

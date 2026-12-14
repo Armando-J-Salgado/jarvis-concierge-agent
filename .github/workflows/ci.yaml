@@ -1,6 +1,7 @@
 name: ci
 
 # Three sequential stages (D-007). Each stage runs only if the previous one passed.
+# `security-gate` aggregates them into the single check required by branch protection (D-036).
 # Third-party actions are pinned by commit SHA; Docker images by version (see tools/ci/README.md).
 on:
   pull_request:
@@ -135,3 +136,24 @@ jobs:
           aquasec/trivy:0.77.0
           fs --scanners vuln,misconfig --severity HIGH,CRITICAL
           --exit-code 1 --ignorefile .trivyignore .
+
+  security-gate:
+    # Single required status check for branch protection (D-036).
+    # Always runs; passes only if every stage succeeded (failed, skipped or cancelled -> fail).
+    needs: [tests-and-lint, gitleaks, trivy-sbom]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all stages to succeed
+        env:
+          TESTS_AND_LINT: ${{ needs.tests-and-lint.result }}
+          GITLEAKS: ${{ needs.gitleaks.result }}
+          TRIVY_SBOM: ${{ needs.trivy-sbom.result }}
+        run: |
+          echo "tests-and-lint=$TESTS_AND_LINT gitleaks=$GITLEAKS trivy-sbom=$TRIVY_SBOM"
+          for result in "$TESTS_AND_LINT" "$GITLEAKS" "$TRIVY_SBOM"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::security gate failed: a stage did not succeed"
+              exit 1
+            fi
+          done

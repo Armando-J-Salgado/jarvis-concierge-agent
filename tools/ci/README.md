@@ -7,8 +7,8 @@ Scripts de seguridad del flujo de PRs (D-007, D-008). El workflow de GitHub Acti
 | Archivo | Para qué | Quién lo corre |
 | --- | --- | --- |
 | `gitleaks.ps1` | Busca secretos en el repo y su historial (`-Staged`: solo lo preparado). Misma versión de gitleaks que el CI | El Orchestrator, antes de abrir cada PR |
-| `protect-branches.ps1` | Aplica la protección de `development` y `master` con la API de GitHub. `-WhatIf` solo imprime el JSON | El Orchestrator, **una sola vez**, tras mergear esta feature y con OK del usuario |
-| `../../.github/workflows/ci.yaml` | CI en tres etapas: `tests-and-lint` → `gitleaks` → `trivy-sbom` (cada una depende de la anterior) | GitHub, en cada PR a `development` y `master` |
+| `protect-branches.ps1` | Referencia de la protección esperada de `development` y `master`. `-WhatIf` imprime el JSON | Nadie por defecto: la regla la aplica el usuario a mano (D-036) |
+| `../../.github/workflows/ci.yaml` | CI en tres etapas: `tests-and-lint` → `gitleaks` → `trivy-sbom` (cada una depende de la anterior), más el job `security-gate` que las agrega | GitHub, en cada PR a `development` y `master` |
 | `../../.trivyignore` | Excepciones del security gate. Hoy no tiene ninguna | Trivy, en la etapa `trivy-sbom` |
 
 ## Uso
@@ -19,10 +19,9 @@ Desde la raíz del repo, con Windows PowerShell 5.1 y Docker activo:
 powershell -NoProfile -File tools/ci/gitleaks.ps1           # repo completo con historial
 powershell -NoProfile -File tools/ci/gitleaks.ps1 -Staged   # solo cambios preparados
 powershell -NoProfile -File tools/ci/protect-branches.ps1 -WhatIf   # muestra el JSON; no llama a la API
-powershell -NoProfile -File tools/ci/protect-branches.ps1           # aplica (solo el Orchestrator, con OK del usuario)
 ```
 
-`protect-branches.ps1` requiere `gh` autenticado con una cuenta que administre el repo. Al aplicar, imprime la configuración que GitHub guardó (`gh api .../protection`) como evidencia.
+La protección de ramas la define el usuario en GitHub (D-036). El único check que exige es `security-gate`. Sin `-WhatIf`, `protect-branches.ps1` la aplicaría con `gh api` (requiere una cuenta que administre el repo), pero no forma parte del flujo.
 
 ## Códigos de salida
 
@@ -39,6 +38,7 @@ powershell -NoProfile -File tools/ci/protect-branches.ps1           # aplica (so
 - **`tests-and-lint`:** tests, linters y type checks del backend, tests de la statusline y, cuando exista `frontend/package.json`, eslint, tsc, vitest y build. Si falla, no corren las etapas siguientes.
 - **`gitleaks`:** cualquier secreto en el historial. Imagen `zricethezav/gitleaks:v8.30.1`.
 - **`trivy-sbom`:** genera `sbom.cdx.json` (CycloneDX) y lo sube como artefacto siempre (`if: always()`). Luego el gate bloquea **cualquier** CRITICAL o HIGH, tenga o no fix (D-008). Imagen `aquasec/trivy:0.77.0`.
+- **`security-gate`:** el único check requerido por la protección de ramas (D-036). Corre siempre (`if: always()`) y pasa solo si las tres etapas terminaron en `success`. Si alguna falla, se salta o se cancela, falla.
 
 ## Política de `.trivyignore`
 
