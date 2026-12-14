@@ -2,17 +2,38 @@
 
 El servidor de Jarvis en Python 3.12 (uv): FastAPI, el cerebro (Claude Agent SDK o CLI con la cuenta personal), el filtro de herramientas, la caché y la cola local, y la voz (faster-whisper y kokoro-onnx).
 
-**Estado:** esqueleto. El proyecto ya tiene uv, ruff, pyright y pytest configurados, y el paquete `jarvis` con su versión (`0.0.1`). El código real (FastAPI, cerebro, voz) llega en la fase 1.
+**Estado:** feature 1 de la fase 1 (configuración, logging y almacén). Están la configuración por entorno, los archivos YAML validados por perfil, el logging sin contenido y el almacén SQLite con migraciones. Todavía no hay filtro, cerebro ni API (features 2 a 5).
 
 Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan como plugin local, con `setting_sources=[]` (D-030).
 
 ## Archivos clave
 
-- `pyproject.toml`: metadatos del paquete (`requires-python >=3.12,<3.13`), sin dependencias de runtime, grupo `dev` (pytest, ruff, pyright) y configuración de ruff, pyright y pytest.
+- `pyproject.toml`: metadatos del paquete (`requires-python >=3.12,<3.13`), dependencias de runtime (`pydantic`, `pydantic-settings`, `pyyaml`), grupo `dev` (pytest, ruff, pyright, `types-PyYAML`) y configuración de ruff, pyright y pytest.
 - `.python-version`: `3.12`. El Python 3.14 global no se usa (D-004).
-- `uv.lock`: versiones fijadas de las dependencias de desarrollo.
+- `uv.lock`: versiones fijadas de todas las dependencias.
+- `src/jarvis/settings.py`: `Settings` (variables `JARVIS_*`), `load_settings()` y `ConfigError`. Aborta si `ANTHROPIC_API_KEY` está definida o, con `JARVIS_BRAIN=sdk`, si falta la carpeta de la cuenta personal.
+- `src/jarvis/config/`: esquemas pydantic (`schemas.py`) y cargador de los cinco YAML por perfil (`loader.py`). Ver `config/README.md` en la raíz.
+- `src/jarvis/logging_setup.py`: JSON lines en `data/logs/jarvis.log` con rotación por tamaño (5 MB, 5 copias). `log_tool_event` registra solo identificadores y la decisión (D-050).
+- `src/jarvis/store/`: SQLite en `data/jarvis.db` (`db.py`, `migrations.py`, `repositories.py`).
 - `src/jarvis/__init__.py`: paquete `jarvis`, con `__version__ = "0.0.1"`.
-- `tests/test_package.py`: comprueba la cadena de versión (`__version__` y metadatos instalados).
+- `tests/`: pruebas con `tmp_path` y `monkeypatch`. Nunca tocan `data/`, `config/` real ni la cuenta personal.
+
+## Variables de entorno
+
+Todas empiezan con `JARVIS_`. Sin variables, Jarvis arranca en staging con el cerebro falso.
+
+| Variable | Valor por defecto | Qué hace |
+| --- | --- | --- |
+| `JARVIS_ENV` | `staging` | Perfil: `staging` o `production` (D-027). |
+| `JARVIS_BRAIN` | `fake` | Cerebro: `fake` (pruebas) o `sdk` (cuenta personal). |
+| `JARVIS_HOST` | `127.0.0.1` | Solo `127.0.0.1` o `localhost`; otro valor se rechaza (D-046). |
+| `JARVIS_PORT` | `8765` | Puerto del servidor local. |
+| `JARVIS_DATA_DIR` | `<repo>/data` | Base, logs y token. Ignorada por Git. |
+| `JARVIS_CONFIG_DIR` | `<repo>/config` | Carpeta de los perfiles (`staging/`, `production/`). |
+| `JARVIS_SESSION_IDLE_MINUTES` | `30` | Minutos sin órdenes antes de reiniciar la sesión (D-039). |
+| `CLAUDE_CONFIG_DIR` | `%USERPROFILE%\.claude-personal` | Carpeta de la cuenta personal, usada si `JARVIS_BRAIN=sdk`. |
+
+`ANTHROPIC_API_KEY` **no debe estar definida**: Jarvis usa la suscripción de la cuenta personal.
 
 ## Cómo trabajar
 
@@ -25,6 +46,15 @@ uv run ruff format --check
 uv run pyright           # tipado
 uv run pytest            # tests
 uv run python -c "import jarvis; print(jarvis.__version__)"   # imprime 0.0.1
+```
+
+Pruebas por módulo:
+
+```powershell
+uv run pytest tests/test_settings.py tests/test_config_loader.py   # configuración
+uv run pytest tests/test_config_examples.py                         # plantillas de config/examples
+uv run pytest tests/test_logging_setup.py                           # logs sin contenido
+uv run pytest tests/test_store.py                                   # SQLite y migraciones
 ```
 
 `.venv/` no se commitea (cubierto por el `.gitignore` de la raíz).
