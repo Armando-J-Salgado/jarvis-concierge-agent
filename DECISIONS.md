@@ -282,3 +282,25 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 | Notion `notion-delete-pages`, `notion-delete-databases` | Permitir solo con acción propuesta (confirmación) | Diseño §9.5: va a la papelera de Notion |
 | Notion de comentarios, calendario de Notion, skills y memoria de Notion | Prohibir en v1 | Fuera del alcance del diseño |
 | Google Docs, Sheets, Drive y Claude Docs | Prohibir | No son fuentes de Jarvis |
+
+## Fase 1 — Núcleo del backend
+
+### D-037 · Prohibiciones globales aprobadas
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: el spike dejó una lista candidata con los nombres reales de las herramientas (sección anterior); faltaba cerrarla para el filtro de la fase 1.
+- Decisión: se aprueba **tal cual**. "Prohibir siempre" y "Prohibir" no se liberan nunca (D-028). "Prohibir en v1" solo se abre con una decisión nueva. Los permisos condicionales (borrar un evento creado por Jarvis para deshacer; borrar páginas o bases de Notion con confirmación, a la papelera) se aplican en el filtro.
+
+### D-038 · Sonnet como modelo principal del cerebro
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: con el plan Pro, el modelo del cerebro compite por la cuota con las sesiones de desarrollo.
+- Decisión: el cerebro usa **Sonnet** para conversación, órdenes y resumen diario, y Haiku para clasificación y tareas mecánicas (D-001). El modelo es configurable por orden.
+
+### D-039 · Conversación con sesión y reinicio
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: la voz necesita entender referencias a lo dicho antes ("y el de mañana?").
+- Decisión: Jarvis mantiene una **sesión** que recuerda el hilo mientras se usa el dashboard. Se reinicia tras **30 minutos sin órdenes** (configurable) o a pedido del usuario.
+
+### D-040 · Configuración en YAML
+2026-12-13 · Decidió: usuario · Estado: vigente
+- Contexto: `fuentes-notion`, `reglas-correo`, `intereses-noticias` y `liberaciones` los edita el usuario, o Jarvis con su aprobación mostrando el cambio.
+- Decisión: todos son **YAML** con esquema validado, uno por perfil (`config/<perfil>/<nombre>.yaml`). `reglas-correo.md` del diseño pasa a `reglas-correo.yaml`.
