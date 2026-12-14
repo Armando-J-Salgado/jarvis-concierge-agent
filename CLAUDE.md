@@ -19,7 +19,7 @@ Jarvis es un concierge personal que corre en la PC del usuario (Windows). Junta 
 
 ## Reglas fijas
 
-- **Idioma (D-014):** la documentación, la UI y la voz van en español. El código, los identificadores, los comentarios y los commits van en inglés.
+- **Idioma (D-014, D-051):** la documentación del proyecto (planes, decisiones, READMEs, glosario) va en español. El producto Jarvis (voz, respuestas, UI y `backend/runtime/`) va en inglés. El código, los identificadores (incluidas las claves de los YAML de configuración), los comentarios y los commits van en inglés.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`, `refactor:`).
 - **Git (D-005, D-024, D-026):**
   - Se trabaja en `feature/<nombre>` desde `development`.

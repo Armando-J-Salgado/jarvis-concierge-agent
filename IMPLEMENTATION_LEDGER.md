@@ -3,10 +3,19 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: ninguna · Última fase cerrada: 0 — Entorno y equipo de agentes (PR #12 a `master`, 2026-12-13; reporte en `tools/qa-analysis/reports/fase-0_2026-12-13.md`)
+Fase activa: **1 — Núcleo del backend** · Plan: [docs/Plans/PHASE_1_nucleo-backend.md](docs/Plans/PHASE_1_nucleo-backend.md)
+Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal: 43 % / 7 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
+| Plan de la fase 1 y decisiones D-037 a D-051 | terminada | Orchestrator | feature/plan-fase-1 | — | 2026-12-13 | Aprobado por el usuario; Jarvis pasa a inglés con `am_liam` (D-051) |
+| Configuración, logging y almacén local | pendiente | Coder | feature/config-almacen | — | — | — |
+| Filtro de herramientas: prohibiciones, perfiles y liberaciones | pendiente | Coder | feature/filtro-herramientas | — | — | — |
+| Cerebro: interfaz, FakeBrain y Agent SDK | pendiente | Coder | feature/cerebro | — | — | — |
+| Acciones con deshacer y propuestas con aceptar/rechazar | pendiente | Coder | feature/acciones | — | — | — |
+| API, WebSocket de eventos y cuota | pendiente | Coder | feature/api-eventos | — | — | — |
+| Runtime de Jarvis y prueba de punta a punta | pendiente | Coder + Orchestrator | feature/runtime-e2e | — | — | — |
+| Cierre de la fase: Reviewer, smoke real y PR a master | pendiente | Orchestrator + Reviewer | — | — | — | — |
 
 ## Bloqueos y dudas abiertas
 

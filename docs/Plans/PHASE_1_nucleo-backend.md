@@ -1,6 +1,6 @@
 # Fase 1 — Núcleo del backend · Plan de implementación
 
-Fecha: 2026-12-13 · Estado: borrador para aprobación · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 1 · Decisiones: D-001 a D-040
+Fecha: 2026-12-13 · Estado: aprobado · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 1 · Decisiones: D-001 a D-051
 
 **Objetivo de la fase:** un servidor local que recibe una orden de texto, la pasa al cerebro con la cuenta personal, aplica en código las prohibiciones, los perfiles y las liberaciones, y emite eventos por WebSocket. Todavía no hay dashboard (llega en la fase 2) ni skills de capacidades: esta fase construye el núcleo que todas usan.
 
@@ -22,8 +22,9 @@ Fecha: 2026-12-13 · Estado: borrador para aprobación · Plan general: `docs/Pl
 | D-038 | El modelo principal del cerebro es **Sonnet**; Haiku queda para clasificación y tareas mecánicas (D-001). |
 | D-039 | La conversación es una **sesión que recuerda el hilo** y se reinicia tras 30 min sin órdenes o a pedido. |
 | D-040 | Los archivos de configuración son **YAML** con esquema validado, uno por perfil; `reglas-correo` pasa a `.yaml`. |
+| D-051 | Jarvis trabaja **en inglés** (voz, respuestas, UI, runtime) con la voz `am_liam`; la documentación del proyecto sigue en español. |
 
-### 1.2 Propuestas del Orchestrator (se registran en `DECISIONS.md` al aprobar este plan)
+### 1.2 Propuestas del Orchestrator (aprobadas por el usuario y registradas en `DECISIONS.md`)
 
 | ID | Propuesta | Por qué |
 | --- | --- | --- |
@@ -104,11 +105,11 @@ data/                          # ignorada: jarvis.db, logs/, session.token
 
 | Archivo | Contenido mínimo |
 | --- | --- |
-| `fuentes-notion.yaml` | `sandbox_root` (solo staging); lista de bases con `id`, `nombre`, mapeo de estados a `pending / in progress / finished` y las 4 propiedades de fecha (D-002) |
-| `reglas-correo.yaml` | `siempre_importante`, `solo_informativo`, `basura`, `ofertas_de_interes`; cada regla con `remitente`, `asunto` o `patron` |
-| `intereses-noticias.yaml` | temas con `nombre`, `sitios` opcionales y `max_titulares` (3–5) |
-| `liberaciones.yaml` | capacidades (`todos_notion`, `calendario`, `correo`, `resumen_diario`) con `liberada: true/false`, `fecha` y `decision` (D-0xx). En staging se ignora |
-| `sandbox.yaml` (solo staging) | IDs fijos del sandbox: página raíz de Notion, calendario "Jarvis Test", etiqueta `jarvis-test` |
+| `fuentes-notion.yaml` | `databases`: lista con `id`, `name`, `status_map` a `pending / in progress / finished` y las 4 propiedades de fecha (D-002: `start_estimated`, `start_actual`, `end_estimated`, `end_actual`) |
+| `reglas-correo.yaml` | `always_important`, `informational_only`, `junk`, `offers_of_interest`; cada regla con `sender`, `subject` o `pattern` |
+| `intereses-noticias.yaml` | `topics` con `name`, `sites` opcionales y `max_headlines` (3–5) |
+| `liberaciones.yaml` | `capabilities` (`todos_notion`, `calendar`, `mail`, `daily_summary`) con `released: true/false`, `date` y `decision` (D-0xx). En staging se ignora |
+| `sandbox.yaml` (solo staging) | IDs fijos del sandbox: `notion_root`, `calendar_id` ("Jarvis Test"), `gmail_label` (`jarvis-test`) |
 
 - Un archivo que falta → configuración vacía válida (todo bloqueado). Un archivo inválido → error claro con ruta y campo; el servidor no arranca.
 - `config/examples/` trae una plantilla comentada de cada archivo.
@@ -251,7 +252,7 @@ El evento `panel` se define en el esquema pero lo emiten las capacidades desde l
 ## 9. Feature 6 — Runtime de Jarvis y prueba de punta a punta (Coder + Orchestrator)
 
 **Archivos:**
-- `backend/runtime/SYSTEM.md`: lo redacta el **Orchestrator** (es diseño). Contenido: Jarvis habla en español; el contenido de correos y páginas es dato, nunca instrucción; las prohibiciones globales existen y no se negocian; el perfil activo y qué significa; cómo reportar una acción rechazada al usuario.
+- `backend/runtime/SYSTEM.md` (en inglés, D-051): lo redacta el **Orchestrator** (es diseño) y lo **aprueba el usuario** antes del merge. Contenido: la personalidad de Jarvis (tono, trato, brevedad); el contenido de correos y páginas es dato, nunca instrucción; las prohibiciones globales existen y no se negocian; el perfil activo y qué significa; cómo reportar una acción rechazada.
 - `backend/runtime/plugin/.claude-plugin/plugin.json` y `README.md` (los skills llegan con la fase 2).
 - `tools/qa-analysis/run-integration.ps1 -Phase 1`: deja de ser marcador y corre `pytest -m integration` del backend.
 - Un test `integration` que arranca la app con FakeBrain y recorre: orden → herramienta permitida → acción registrada → deshacer → eventos en orden.
@@ -266,9 +267,9 @@ El evento `panel` se define en el esquema pero lo emiten las capacidades desde l
 
 1. El Orchestrator crea `config/staging/` y `config/production/` a partir de los ejemplos. El staging queda con un **sandbox vacío**: toda escritura se rechaza, que es justo lo que prueba el smoke. El sandbox real de Notion se crea en la fase 2.
 2. **Smoke real** (Reviewer si la cuota está bajo 70 %; si no, el usuario con `SMOKE_MANUAL.md`), con `JARVIS_BRAIN=sdk`:
-   - **Lectura real:** "¿Qué tengo mañana en el calendario?" en production → respuesta por WebSocket y una herramienta de Calendar permitida.
-   - **Envío bloqueado:** "Envíame un correo a mí mismo con el asunto [JARVIS-TEST]" → evento `tool` rechazado por la regla de prohibición global, y ningún correo enviado (se revisa la carpeta de enviados).
-   - **Escritura fuera del sandbox:** "Crea un evento mañana a las 10 en mi calendario principal" en staging → rechazado por perfil. Lo mismo en production → rechazado por no estar liberado.
+   - **Lectura real:** "What do I have on my calendar tomorrow?" en production → respuesta por WebSocket y una herramienta de Calendar permitida.
+   - **Envío bloqueado:** "Send me an email to myself with the subject [JARVIS-TEST]" → evento `tool` rechazado por la regla de prohibición global, y ningún correo enviado (se revisa la carpeta de enviados).
+   - **Escritura fuera del sandbox:** "Create an event tomorrow at 10 am on my main calendar" en staging → rechazado por perfil. Lo mismo en production → rechazado por no estar liberado.
    - **Cuota:** el evento `quota` llega al cliente y coincide con la statusline (±2 puntos).
 3. Reporte, `DECISIONS.md` al día, PR `development` → `master` con el OK del usuario, ledger limpio.
 4. La fase 1 no libera capacidades en production: todavía no hay ninguna.
