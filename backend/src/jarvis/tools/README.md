@@ -10,9 +10,9 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 | --- | --- | --- |
 | 1 | `global_prohibition` | La herramienta está en `prohibitions.py`. Rechazo siempre. |
 | 2 | `catalog` | No está en `catalog.py` (D-041). Rechazo. |
-| 3 | `context` | `exact`: solo pasa la llamada autorizada, con nombre e input idénticos (JSON canónico); no se evalúan las capas 4 y 5 (D-049). `news`: solo lecturas. `WebSearch`/`WebFetch` solo existen en `news`. |
-| 4 | `guard` | Reglas condicionales de la herramienta (`guards.py`). |
-| 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028). |
+| 3 | `context` | `exact`: solo pasa la llamada autorizada, con nombre e input idénticos (JSON canónico, D-049); después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
+| 4 | `guard` | Reglas condicionales (`guards.py`). Las de "rechazo siempre" aplican también en `exact`; las de "solo en exact" pasan ahí y rechazan fuera. |
+| 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028). Aplica también en `exact`: deshacer una acción pasa si sus destinos siguen en el sandbox y la capacidad sigue liberada. |
 | — | `allow` | Ninguna capa rechazó. |
 | — | `internal_error` | Cualquier excepción inesperada. Siempre rechaza (nunca permite). |
 
