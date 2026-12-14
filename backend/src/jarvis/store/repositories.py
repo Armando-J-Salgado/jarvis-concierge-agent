@@ -64,6 +64,8 @@ _SELECT_ACTIONS_BY_STATUS = (
     "created_at, updated_at, expires_at FROM actions WHERE status = ? ORDER BY id"
 )
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
+_TRANSITION_ACTION = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ? AND status = ?"
+_SET_ACTION_INVERSE = "UPDATE actions SET inverse_json = ?, updated_at = ? WHERE id = ?"
 
 
 class ActionsRepository:
@@ -114,6 +116,19 @@ class ActionsRepository:
 
     def set_status(self, action_id: int, status: ActionStatus) -> bool:
         cursor = self._conn.execute(_UPDATE_ACTION_STATUS, (status, _iso(_now()), action_id))
+        return cursor.rowcount == 1
+
+    def transition(self, action_id: int, expected: ActionStatus, new: ActionStatus) -> bool:
+        """Compare-and-set: change the status only if it is still ``expected``.
+
+        One UPDATE with the condition in its WHERE clause, so the check and the change are
+        atomic. Returns False when the action is missing or its status differs.
+        """
+        cursor = self._conn.execute(_TRANSITION_ACTION, (new, _iso(_now()), action_id, expected))
+        return cursor.rowcount == 1
+
+    def set_inverse(self, action_id: int, inverse_json: str) -> bool:
+        cursor = self._conn.execute(_SET_ACTION_INVERSE, (inverse_json, _iso(_now()), action_id))
         return cursor.rowcount == 1
 
 
