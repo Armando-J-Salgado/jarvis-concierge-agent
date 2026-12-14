@@ -15,9 +15,9 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal:
 | Comprobación de entorno | terminada | Coder | feature/env-check | #5 | 2026-12-13 | 11 ✓ en esta PC, exit 0, JSON válido; errores y advertencias probados con shims |
 | Esqueleto del backend (uv, Python 3.12, linters) | terminada | Coder | feature/backend-base | #6 | 2026-12-13 | uv + hatchling (layout src); ruff, pyright y pytest en verde; Python 3.12.10 |
 | Spike de voz: Whisper y Kokoro en Windows | terminada | Coder + Orchestrator | feature/spike-voz | #7 | 2026-12-13 | Funciona sin PyTorch: síntesis 0.48× tiempo real, transcripción exacta en ~2.3–2.9 s, 1.15 GB en disco; `av<19` (D-035) |
-| CI con security gate, gitleaks local y protección de ramas | en revisión | Coder + Orchestrator | feature/ci-seguridad | #8 | 2026-12-13 | CI de 3 etapas + job `security-gate` (único check requerido, D-036); primer CI en verde y mergeado. Falta: regla de protección (usuario) y PR de prueba del gate |
+| CI con security gate, gitleaks local y protección de ramas | terminada | Coder + Orchestrator | feature/ci-seguridad | #8 | 2026-12-13 | CI de 3 etapas + `security-gate` (D-036). Ruleset del usuario sin bypass: push directo rechazado (GH013); PR de prueba #10 con secreto falso → gitleaks y security-gate en rojo, merge BLOCKED, cerrado sin merge |
 | Carpeta de QA (tools/qa-analysis) | terminada | Coder | feature/qa-analysis | #9 | 2026-12-13 | Smoke manual de la fase 0 (8 pasos), plantilla de reporte y runners e2e/integración con su interfaz (marcadores, exit 0) |
-| Cierre de la fase: Reviewer, decisiones y PR a master | pendiente | Orchestrator + Reviewer | — | — | — | — |
+| Cierre de la fase: Reviewer, decisiones y PR a master | en revisión | Orchestrator + Reviewer | feature/cierre-fase-0 | — | 2026-12-13 | Reviewer: apto con observaciones (F-01 resuelta, F-02 aceptada), reporte en `tools/qa-analysis/reports/fase-0_2026-12-13.md`. Falta el OK del usuario al PR `development` → `master` |
 
 ## Bloqueos y dudas abiertas
 
