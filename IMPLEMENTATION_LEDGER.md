@@ -4,7 +4,7 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **1 — Núcleo del backend** · Plan: [docs/Plans/PHASE_1_nucleo-backend.md](docs/Plans/PHASE_1_nucleo-backend.md)
-Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal: 43 % / 7 %
+Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal: 69 % / 11 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
