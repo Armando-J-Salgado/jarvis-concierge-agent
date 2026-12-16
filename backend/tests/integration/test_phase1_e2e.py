@@ -147,10 +147,10 @@ def test_write_in_the_sandbox_is_done_and_undone_in_order(server: Server) -> Non
 
     assert _outline(created) == [
         (created_id, "status", "queued"),
-        (created_id, "action", "done"),
         (created_id, "status", "thinking"),
         (created_id, "status", "acting"),
         (created_id, "tool", "allowed"),
+        (created_id, "action", "done"),
         (created_id, "text", None),
         (created_id, "done", None),
         (None, "status", "idle"),
