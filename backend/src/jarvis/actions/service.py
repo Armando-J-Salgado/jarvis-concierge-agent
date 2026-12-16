@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from jarvis.actions.changes import ActionChange
 from jarvis.actions.registry import (
     ACTIONS_LOGGER,
     ActionsRegistry,
@@ -22,25 +23,13 @@ from jarvis.actions.registry import (
     parse_call_json,
 )
 from jarvis.brain.base import Brain, BrainRequest, Error, ToolUse
-from jarvis.store.repositories import ActionRecord, ActionStatus, ActionType
+from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.tools.model import Context, ToolCall
 
 # Undo is allowed from these statuses (D-049; undo_failed may retry).
 _UNDOABLE: frozenset[ActionStatus] = frozenset({"done", "accepted", "undo_failed"})
 _BRAIN_ERROR = "brain_error"
 _NOT_EXECUTED = "not_executed"
-
-
-@dataclass(frozen=True)
-class ActionChange:
-    """What the bus receives on each transition: identifiers and status, never content (D-050)."""
-
-    action_id: int
-    action_type: ActionType
-    status: ActionStatus
-    capability: str
-    description: str
-    reason: str | None
 
 
 @dataclass(frozen=True)

@@ -53,6 +53,8 @@ _(Se completan a medida que cada feature los agrega.)_
 | --- | --- |
 | Preparar el backend | `cd backend; uv sync` |
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
+| Arrancar el servidor local (token en `data/session.token`) | desde `backend/`: `uv run python -m jarvis` (`JARVIS_BRAIN=fake` por defecto) |
+| Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |

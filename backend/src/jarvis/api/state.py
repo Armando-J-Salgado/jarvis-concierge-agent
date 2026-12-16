@@ -1,0 +1,29 @@
+"""What the application keeps for its routes: built once in the lifespan, read by every request."""
+
+from dataclasses import dataclass
+from typing import cast
+
+from starlette.requests import HTTPConnection
+
+from jarvis.actions.registry import ActionsRegistry
+from jarvis.actions.service import ActionsService
+from jarvis.api.command_queue import CommandQueue
+from jarvis.events.bus import EventBus
+from jarvis.settings import Settings
+from jarvis.store.repositories import ActionsRepository
+
+
+@dataclass(frozen=True)
+class Services:
+    settings: Settings
+    token: str
+    bus: EventBus
+    queue: CommandQueue
+    actions: ActionsService
+    registry: ActionsRegistry
+    actions_repo: ActionsRepository
+
+
+def get_services(connection: HTTPConnection) -> Services:
+    """The services of the running application (set by the lifespan in ``app.py``)."""
+    return cast(Services, connection.app.state.services)

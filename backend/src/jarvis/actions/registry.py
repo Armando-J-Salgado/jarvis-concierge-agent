@@ -14,12 +14,14 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from jarvis.actions.changes import ActionChange
 from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionStatus
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT
 
 Clock = Callable[[], datetime]
+Publisher = Callable[[ActionChange], object]
 
 PROPOSAL_TTL = timedelta(hours=24)
 ACTIONS_LOGGER = "jarvis.actions"
@@ -125,10 +127,12 @@ class ActionsRegistry:
         *,
         clock: Clock,
         catalog: Mapping[str, ToolSpec] = CATALOG,
+        publish: Publisher | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
+        self._publish = publish
         self._exact: ExactResult | None = None
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -141,7 +145,7 @@ class ActionsRegistry:
         except Exception as exc:
             self._logger.error(
                 "could not record an executed action",
-                extra={"event": "action", "error": type(exc).__name__},
+                extra={"event": "action", "reason": type(exc).__name__},
             )
 
     def _record(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
@@ -156,7 +160,7 @@ class ActionsRegistry:
         if is_connector_error(response):
             return
         inverse = _inverse_of(spec, call, response)
-        self._repo.add(
+        record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
             description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
@@ -164,6 +168,19 @@ class ActionsRegistry:
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
         )
+        self._announce(record)
+
+    def _announce(self, record: ActionRecord) -> None:
+        """Publish the creation of an action. The record already exists: a failure only logs."""
+        if self._publish is None:
+            return
+        try:
+            self._publish(_change_of(record))
+        except Exception as exc:
+            self._logger.error(
+                "could not publish an action change",
+                extra={"event": "action", "reason": type(exc).__name__},
+            )
 
     # ---- exact-order slot (used by the service, under its lock) ------------
 
@@ -203,7 +220,7 @@ class ActionsRegistry:
         spec = self._catalog.get(call.name)
         if spec is None or spec.kind is Kind.READ:
             raise ValueError("only catalogued writes or deletes can be proposed")
-        return self._repo.add(
+        record = self._repo.add(
             action_type="proposed",
             capability=str(spec.capability),
             description=description,
@@ -212,6 +229,8 @@ class ActionsRegistry:
             status="pending",
             expires_at=self._clock() + PROPOSAL_TTL,
         )
+        self._announce(record)
+        return record
 
     def is_expired(self, record: ActionRecord) -> bool:
         return record.expires_at is not None and self._clock() >= record.expires_at
@@ -234,6 +253,17 @@ class ActionsRegistry:
 
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
         return self._repo.set_inverse(action_id, inverse_json)
+
+
+def _change_of(record: ActionRecord) -> ActionChange:
+    return ActionChange(
+        action_id=record.id,
+        action_type=record.action_type,
+        status=record.status,
+        capability=record.capability,
+        description=record.description,
+        reason=None,
+    )
 
 
 def _inverse_of(spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:

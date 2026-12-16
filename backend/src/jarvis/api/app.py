@@ -1,0 +1,181 @@
+"""``create_app``: wires the store, the config, the filter, the registry, the brain, the service,
+the bus and the command queue in the lifespan (see ``actions/README.md``, "Piezas y cableado").
+
+Every start creates and writes a new token and opens the store. Shutdown cancels the worker,
+closes the brain and the store. ``brain_factory`` replaces the brain chosen by ``settings.brain``
+(tests use it to script failures); it receives the filter, the provenance and the registry's
+``record_executed``.
+"""
+
+import asyncio
+import sqlite3
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from jarvis import __version__
+from jarvis.actions.changes import ActionChange
+from jarvis.actions.registry import ActionsRegistry
+from jarvis.actions.service import ActionsService
+from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
+from jarvis.api.routes import protected, public
+from jarvis.api.security import (
+    AUTH_HEADER,
+    LOCAL_HOSTS,
+    OriginGuard,
+    allowed_origins,
+    generate_token,
+    token_path,
+    write_token_file,
+)
+from jarvis.api.state import Services
+from jarvis.api.ws import router as ws_router
+from jarvis.brain.base import Brain
+from jarvis.brain.fake import FakeBrain
+from jarvis.brain.hooks import OnExecuted
+from jarvis.brain.sdk import SdkBrain
+from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.events.bus import EventBus
+from jarvis.events.schema import Clock, utc_now
+from jarvis.settings import Settings
+from jarvis.store.db import connect
+from jarvis.store.migrations import migrate
+from jarvis.store.repositories import ActionsRepository, ObservedResourcesRepository
+from jarvis.tools.catalog import CATALOG
+from jarvis.tools.filter import ToolFilter
+from jarvis.tools.provenance import Provenance
+
+DB_FILE_NAME = "jarvis.db"
+INVALID_REQUEST = "the request is not valid"
+CORS_METHODS = ["GET", "POST"]
+CORS_HEADERS = [AUTH_HEADER, "Content-Type"]
+
+BrainFactory = Callable[[ToolFilter, Provenance, OnExecuted], Brain]
+LifespanFactory = Callable[[FastAPI], AbstractAsyncContextManager[None]]
+
+
+def create_app(
+    settings: Settings,
+    *,
+    brain_factory: BrainFactory | None = None,
+    clock: Clock | None = None,
+) -> FastAPI:
+    now: Clock = clock if clock is not None else utc_now
+    app = FastAPI(
+        title="Jarvis",
+        version=__version__,
+        lifespan=_lifespan(settings, brain_factory, now),
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    origins = list(allowed_origins(settings.port))
+    # Middleware added last runs first: Host, then Origin, then CORS, then the routes.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=CORS_METHODS,
+        allow_headers=CORS_HEADERS,
+    )
+    app.add_middleware(OriginGuard, allowed=frozenset(origins))
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
+    app.include_router(public)
+    app.include_router(protected)
+    app.include_router(ws_router)
+
+    @app.exception_handler(RequestValidationError)
+    async def _invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
+        # The default body echoes the rejected input; a fixed message does not (D-050).
+        return JSONResponse({"detail": INVALID_REQUEST}, status_code=422)
+
+    return app
+
+
+def _lifespan(
+    settings: Settings, brain_factory: BrainFactory | None, now: Clock
+) -> LifespanFactory:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        profile = load_profile_config(settings.config_dir / settings.env, settings.env)
+        conn = connect(settings.data_dir / DB_FILE_NAME)
+        try:
+            migrate(conn)
+            token = generate_token()
+            write_token_file(token_path(settings.data_dir), token)
+            services, brain = _build(settings, conn, profile, brain_factory, now, token)
+            app.state.services = services
+            worker = asyncio.create_task(services.queue.run())
+            try:
+                yield
+            finally:
+                worker.cancel()
+                with suppress(asyncio.CancelledError):
+                    await worker
+                await brain.aclose()
+        finally:
+            conn.close()
+
+    return lifespan
+
+
+def _build(
+    settings: Settings,
+    conn: sqlite3.Connection,
+    profile: ProfileConfig,
+    brain_factory: BrainFactory | None,
+    now: Clock,
+    token: str,
+) -> tuple[Services, Brain]:
+    bus = EventBus()
+    repo = ActionsRepository(conn)
+
+    def publish_change(change: ActionChange) -> None:
+        bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
+
+    registry = ActionsRegistry(repo, clock=now, publish=publish_change)
+    provenance = Provenance(profile.sandbox, ObservedResourcesRepository(conn))
+    tool_filter = ToolFilter(CATALOG, profile.releases, provenance, registry.is_jarvis_event)
+    brain = _make_brain(settings, tool_filter, provenance, profile, registry, brain_factory)
+    actions = ActionsService(registry, brain, publish_change, clock=now)
+    queue = CommandQueue(bus, brain, actions, maxsize=settings.queue_max, clock=now)
+    services = Services(
+        settings=settings,
+        token=token,
+        bus=bus,
+        queue=queue,
+        actions=actions,
+        registry=registry,
+        actions_repo=repo,
+    )
+    return services, brain
+
+
+def _make_brain(
+    settings: Settings,
+    tool_filter: ToolFilter,
+    provenance: Provenance,
+    profile: ProfileConfig,
+    registry: ActionsRegistry,
+    brain_factory: BrainFactory | None,
+) -> Brain:
+    if brain_factory is not None:
+        return brain_factory(tool_filter, provenance, registry.record_executed)
+    if settings.brain == "sdk":
+        return SdkBrain(
+            settings,
+            tool_filter,
+            provenance,
+            profile,
+            on_executed=registry.record_executed,
+        )
+    return FakeBrain(
+        settings.cassette_dir,
+        tool_filter,
+        provenance,
+        on_executed=registry.record_executed,
+    )

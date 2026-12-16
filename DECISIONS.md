@@ -327,6 +327,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-046 · API solo local y con token
 2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
 - Decisión: el servidor escucha en `127.0.0.1:8765`, valida `Host` y `Origin` (el propio servidor y Vite en `:5173`) y exige un token aleatorio por arranque (`X-Jarvis-Token` en HTTP y `?token=` en el WebSocket).
+- Implementación (2026-12-16, feature "API, WebSocket de eventos y cuota"): apagar el access log de uvicorn no basta, porque uvicorn escribe la URL del WebSocket (con `?token=`) por su logger `uvicorn.error`. Por eso el servidor arranca con `log_config=None` y un handler propio con `RedactTokenFilter` que muestra `token=***`. Todo cambio en el logging debe conservar esta redacción. Además, `/docs`, `/redoc` y `/openapi.json` quedan apagados, y los 422 responden un mensaje fijo, sin repetir el cuerpo de la petición.
 
 ### D-047 · Las reglas del runtime van en el system prompt
 2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
