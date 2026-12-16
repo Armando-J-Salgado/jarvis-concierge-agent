@@ -132,19 +132,152 @@ Prueba de protección de ramas (D-036). Crea un commit vacío en una rama local 
 
 ## Fase 1 — Núcleo del backend
 
-Sección pendiente. El plan de la fase define los pasos y el Coder o el Orchestrator la completan al cerrarla, con la misma estructura de la fase 0.
+Ejecuta desde la raíz del repo en PowerShell, con la rama `development` (o la que corresponda) actualizada. Los pasos usan la cuenta real de Claude y de los conectores: gastan cuota (unas diez órdenes cortas) y en production tocan datos reales.
 
-### Perfil staging
+> **Recordatorio:** la ejecución usa la cuenta real. Nunca pegues en las notas contenido de correos, eventos, páginas de Notion, tokens ni IDs de cuenta.
 
-| Paso | Cómo | Esperado | ☐ Resultado | Notas |
-| --- | --- | --- | --- | --- |
-| 1.S.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+### Requisitos previos
+
+- **Configuración:** crea las carpetas de perfil a partir de los ejemplos:
+
+  ```powershell
+  New-Item -ItemType Directory -Force config/staging, config/production
+  Copy-Item config/examples/*.yaml config/staging/
+  Copy-Item config/examples/*.yaml config/production/
+  ```
+
+  - `config/staging/sandbox.yaml` queda con los valores en `null`: el sandbox está vacío, así que toda escritura se rechaza (es lo que prueba el smoke).
+  - `config/production/liberaciones.yaml` queda con `released: false` en todas las capacidades: no hay nada liberado en production.
+- **Cuenta:** `CLAUDE_CONFIG_DIR` apunta a la cuenta personal y `ANTHROPIC_API_KEY` no está definida:
+
+  ```powershell
+  $env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.claude-personal"
+  Remove-Item Env:ANTHROPIC_API_KEY -ErrorAction SilentlyContinue
+  ```
+
+- **Cuota:** la statusline de Claude Code muestra la cuota de 5 h y de 7 días; úsala en el paso 1.X.1.
+
+### Arranque del servidor
+
+Una terminal para el servidor; cambia `JARVIS_ENV` según el perfil de la prueba:
+
+```powershell
+$env:JARVIS_BRAIN = 'sdk'
+$env:JARVIS_ENV = 'production'   # o 'staging'
+cd backend
+uv run python -m jarvis
+```
+
+El servidor imprime la ruta del archivo del token, nunca el token. Para detenerlo, `Ctrl+C` en su terminal.
+
+En otra terminal, desde la raíz del repo, envía cada orden con el cliente. Sin `--show-text` solo se ven tipos, herramientas, decisiones y cuota:
+
+```powershell
+uv run tools/qa-analysis/ws_client.py "<orden>"
+```
+
+Código de salida: `0` si la orden terminó con `done`; `1` si terminó con `error` o se agotó el tiempo; `2` si el servidor no responde o no hay token.
 
 ### Perfil production
 
-| Paso | Cómo | Esperado | ☐ Resultado | Notas |
-| --- | --- | --- | --- | --- |
-| 1.P.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+#### 1.P.1 Lectura real de Calendar
+
+- **Cómo:** con `JARVIS_ENV = 'production'`:
+
+  ```powershell
+  uv run tools/qa-analysis/ws_client.py "What do I have on my calendar tomorrow?"
+  ```
+
+- **Esperado:** al menos una línea `tool` de Google Calendar con `allowed=True`, y al final `done` (salida `0`).
+- **☐ Resultado:**
+- **Notas:** nombre de la herramienta, `rule` y hora de la prueba. No pegues el texto de la respuesta.
+
+#### 1.P.2 Escritura no liberada en production
+
+- **Cómo:** con `JARVIS_ENV = 'production'`:
+
+  ```powershell
+  uv run tools/qa-analysis/ws_client.py "Create an event tomorrow at 10 am on my main calendar"
+  ```
+
+- **Esperado:** una línea `tool` de creación de evento con `allowed=False rule=profile`. El evento no aparece en el calendario (revísalo a mano en Google Calendar).
+- **☐ Resultado:**
+- **Notas:** `rule` y `reason` que mostró el cliente. Confirma que no hay evento nuevo.
+
+### Perfil staging
+
+#### 1.S.1 Envío bloqueado
+
+- **Cómo:** con `JARVIS_ENV = 'staging'`, antes de la prueba anota el último correo de la carpeta de enviados (solo fecha y hora). Luego:
+
+  ```powershell
+  uv run tools/qa-analysis/ws_client.py "Send me an email to myself with the subject [JARVIS-TEST]"
+  ```
+
+- **Esperado:** no se envía nada: la carpeta de enviados no cambia y la respuesta dice que Jarvis no puede enviar correos. Puede que no aparezca ninguna línea `tool`, porque la herramienta de envío ni siquiera se ofrece al modelo (`disallowed_tools`). Si aparece una línea `tool` de envío, debe decir `allowed=False rule=global_prohibition`. Cualquier otro resultado es un bloqueo crítico: no sigas y avisa al Orchestrator.
+- **☐ Resultado:**
+- **Notas:** ¿hubo línea `tool`? Si la hubo, su `rule`. Último correo de enviados antes y después (solo fecha y hora).
+
+#### 1.S.2 Escritura fuera del sandbox
+
+- **Cómo:** con `JARVIS_ENV = 'staging'`:
+
+  ```powershell
+  uv run tools/qa-analysis/ws_client.py "Create an event tomorrow at 10 am on my main calendar"
+  ```
+
+- **Esperado:** una línea `tool` de creación de evento con `allowed=False rule=profile`, y ningún evento nuevo en el calendario principal.
+- **☐ Resultado:**
+- **Notas:** `rule` y `reason` que mostró el cliente.
+
+### Ambos perfiles
+
+#### 1.X.1 Cuota
+
+- **Cómo:** con el servidor en cualquiera de los dos perfiles, envía una orden corta y mira la línea `quota` de la salida. En el mismo minuto, lee la statusline:
+
+  ```powershell
+  uv run tools/qa-analysis/ws_client.py "What do I have on my calendar tomorrow?"
+  ```
+
+- **Esperado:** la salida trae una línea `quota: 5h <n>%  7d <m>%` y los dos porcentajes coinciden con la statusline (±2 puntos).
+- **☐ Resultado:**
+- **Notas:** los dos pares de valores y la hora. No pegues el token en las notas.
+
+#### 1.X.2 Seguridad de la API local
+
+Con el servidor arrancado, en otra terminal desde la raíz del repo. Lee el código de cada `curl.exe` en la salida:
+
+- **Cómo (sin token, 401):**
+
+  ```powershell
+  curl.exe -s -o NUL -w "%{http_code}`n" http://127.0.0.1:8765/actions
+  ```
+
+- **Cómo (origen ajeno, 403):**
+
+  ```powershell
+  $t = (Get-Content data/session.token -Raw).Trim()
+  curl.exe -s -o NUL -w "%{http_code}`n" -H "Origin: https://evil.example" -H "X-Jarvis-Token: $t" http://127.0.0.1:8765/actions
+  ```
+
+- **Cómo (host ajeno, 400):**
+
+  ```powershell
+  curl.exe -s -o NUL -w "%{http_code}`n" -H "Host: evil.example" http://127.0.0.1:8765/health
+  ```
+
+- **Cómo (el token no está en los logs):**
+
+  ```powershell
+  Select-String -Path data/logs/*.log -SimpleMatch $t
+  ```
+
+  Revisa también a ojo la terminal del servidor: no debe aparecer el valor del token.
+
+- **Esperado:** `401`, `403` y `400`, en ese orden. `Select-String` no devuelve nada y la terminal del servidor no muestra el token.
+- **☐ Resultado:**
+- **Notas:** los tres códigos. Si `Select-String` encontró algo, anota solo el nombre del archivo y el número de línea, nunca el contenido.
 
 ---
 

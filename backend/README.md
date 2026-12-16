@@ -61,6 +61,8 @@ uv run pytest tests/test_actions_registry.py tests/test_actions_service.py   # a
 uv run pytest tests/test_config_examples.py                         # plantillas de config/examples
 uv run pytest tests/test_logging_setup.py                           # logs sin contenido
 uv run pytest tests/test_store.py                                   # SQLite y migraciones
+uv run pytest -m integration                                        # fase 1 de punta a punta: servidor real con FakeBrain (tests/integration)
+uv run pytest tests/test_ws_client.py                                # cliente de smoke tools/qa-analysis/ws_client.py
 uv run pytest tests/test_tools_*.py                                # filtro de herramientas (sin conectores reales)
 uv run pytest -k brain                                             # cerebro: FakeBrain, SdkBrain con cliente simulado, cuota (sin cuenta)
 uv run python scripts/brain_smoke.py                                  # smoke manual del cerebro con la cuenta personal (no es CI)

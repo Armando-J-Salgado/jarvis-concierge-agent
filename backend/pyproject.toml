@@ -51,3 +51,6 @@ venv = ".venv"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: end-to-end run of the server with FakeBrain (phase 1 and later; see tools/qa-analysis)",
+]

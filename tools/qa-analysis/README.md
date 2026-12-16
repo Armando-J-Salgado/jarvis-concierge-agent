@@ -7,9 +7,10 @@ Carpeta de trabajo de QA. El Reviewer la usa al cerrar cada fase (`.claude/agent
 | Ruta | Para qué |
 | --- | --- |
 | `README.md` | Este archivo: cómo se usa la carpeta y la regla de cuota. |
-| `SMOKE_MANUAL.md` | Guía de smoke manual por fase y perfil (staging / production). La fase 0 tiene su sección completa. |
+| `SMOKE_MANUAL.md` | Guía de smoke manual por fase y perfil (staging / production). Las fases 0 y 1 tienen sus secciones completas. |
+| `ws_client.py` | Cliente mínimo del servidor local (uv script): envía una orden y muestra sus eventos. Lo usa el smoke. |
 | `REPORT_TEMPLATE.md` | Plantilla del reporte que escribe el Reviewer en `reports/`. |
-| `run-integration.ps1` | Pruebas de integración de la fase (`-Phase`). Hoy es un marcador. |
+| `run-integration.ps1` | Pruebas de integración de la fase (`-Phase`). La fase 1 corre `pytest -m integration` del backend (FakeBrain). |
 | `run-e2e.ps1` | Pruebas e2e con Playwright contra el FakeBrain (`-Phase`, `-Headed`). Hoy es un marcador. |
 | `reports/` | Reportes del Reviewer: `reports/<fase>-<AAAA-MM-DD>.md`. Se commitean. |
 | `artifacts/` | Capturas y logs de las pruebas. Ignorada por Git; el reporte cita sus rutas. |
@@ -28,7 +29,24 @@ powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2 -Headed
 - `-Headed` (solo e2e) muestra el navegador; por defecto corre sin ventana.
 - Códigos de salida previstos: `0` todo verde, `1` hay fallas, `2` entorno no listo (falta Node, uv, Python 3.12, navegadores de Playwright o dependencias del backend).
 
-Mientras son marcadores, imprimen `no e2e tests yet (phase 2)` o `no integration tests yet (phase 1)` y salen con `0`.
+`run-integration.ps1` solo para la fase 1 corre las pruebas: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para las demás fases imprime `no integration tests for phase <n>` y sale con `0`. `run-e2e.ps1` sigue siendo marcador: imprime `no e2e tests yet (phase 2)` y sale con `0`.
+
+## Prueba de integración de la fase 1
+
+`tests/integration/test_phase1_e2e.py` (backend) arranca `create_app` con FakeBrain y cassettes en `tmp_path`. Recorre por HTTP y WebSocket una escritura permitida en el sandbox con su deshacer, y un intento de envío de correo denegado por prohibición global. Verifica el orden de los tipos de evento de cada orden y que ningún evento lleva argumentos de herramienta ni el texto de la orden. Corre también con un `uv run pytest` normal (no se excluye del CI).
+
+## Cliente del servidor (`ws_client.py`)
+
+Un script de uv (PEP 723). Requiere el servidor en marcha (`cd backend; uv run python -m jarvis`, con `JARVIS_BRAIN` y `JARVIS_ENV` según el caso). Desde la raíz del repo:
+
+```powershell
+uv run tools/qa-analysis/ws_client.py "<orden>" [--timeout 120] [--show-text] [--port 8765]
+```
+
+- Lee el token de `data/session.token` y **nunca** lo imprime. Abre primero el WebSocket y después envía la orden con `POST /command`.
+- Imprime una línea por evento de su orden y cada `quota`, hasta `done`, `error` o el tiempo de espera. Por defecto no muestra contenido: el texto solo como número de caracteres; las herramientas con `name`, `allowed`, `rule` y `reason`; la cuota en porcentajes. `--show-text` agrega el texto.
+- Códigos de salida: `0` terminó con `done`; `1` terminó con `error`, se agotó el tiempo, se cerró la conexión o el servidor rechazó la orden; `2` no hay token, el servidor no responde o rechaza la sesión.
+- Las funciones puras (lectura del token y formato de cada evento) se prueban con `backend/tests/test_ws_client.py`: `uv run pytest tests/test_ws_client.py` desde `backend/`.
 
 ## Regla de cuota (D-010)
 
@@ -54,4 +72,4 @@ powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase 1; $LAS
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2 -Headed; $LASTEXITCODE
 ```
 
-Ambos deben imprimir su marcador y terminar con `0`.
+La integración de la fase 1 debe terminar con `0` y las pruebas en verde. El e2e de la fase 2 todavía es marcador: imprime su mensaje y termina con `0`.

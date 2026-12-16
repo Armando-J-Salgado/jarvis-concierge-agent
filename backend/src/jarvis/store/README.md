@@ -5,9 +5,9 @@ Almacén local en SQLite (D-044): `data/jarvis.db`, modo WAL, `foreign_keys=ON`.
 ## Archivos clave
 
 - `db.py`: `connect(path)` abre la base con los pragmas y crea la carpeta si falta. Autocommit activo; las transacciones son explícitas.
-- `migrations.py`: `MIGRATIONS` (versión 1 con las tablas `meta`, `actions`, `observed_resources`, `cache`, `queue` y `progress`) y `migrate(conn)`. Aplica lo pendiente en una sola transacción, registra `schema_version` en `meta` y es idempotente.
+- `migrations.py`: `MIGRATIONS` (versión 1 con las tablas `meta`, `actions`, `observed_resources`, `cache`, `queue` y `progress`; versión 2 con la columna `actions.reason`, `TEXT NULL`) y `migrate(conn)`. Aplica lo pendiente en una sola transacción, registra `schema_version` en `meta` y es idempotente.
 - `repositories.py`: un repositorio por tabla con dataclasses tipadas. Todas las consultas van parametrizadas.
-- `ActionsRepository.transition(id, expected, new)`: compare-and-set del estado (`UPDATE … WHERE id=? AND status=?`); devuelve `False` si el estado ya no es `expected`. `set_inverse(id, json)` guarda la inversa de una propuesta aceptada.
+- `ActionsRepository.transition(id, expected, new, reason=None)`: compare-and-set del estado (`UPDATE … WHERE id=? AND status=?`); devuelve `False` si el estado ya no es `expected`. El motivo se guarda con el estado nuevo (`NULL` si no hay): una transición sin motivo lo borra. El motivo es siempre un código (una `rule` del filtro o un motivo fijo), nunca texto de un conector. `set_inverse(id, json)` guarda la inversa de una propuesta aceptada.
 - `ObservedResourcesRepository.has(type, id)`: si un ID observado dentro del sandbox ya está registrado (lo usa `jarvis.tools.provenance`, D-043).
 
 ## Cómo probar

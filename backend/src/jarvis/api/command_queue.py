@@ -9,6 +9,10 @@ events on the bus:
   is never sent) and the worker keeps running.
 - The ``action`` events of an order carry its ``command_id``: the worker sets the ContextVar
   ``current_command_id`` while the job runs, and the bus publisher in ``app.py`` reads it.
+- An undo, accept or reject that the service refused with a reason that changed nothing
+  (``NO_TRANSITION_REASONS``, or the guard's ``internal_error`` without status) becomes an
+  ``error`` of kind ``action_rejected``. A refusal that
+  did change the status only produces its ``action`` event.
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
 plus one. So an order sent to an idle worker gets 1, and one sent while another runs gets 2.
@@ -25,6 +29,7 @@ from typing import Final, Protocol
 from uuid import uuid4
 
 from jarvis.actions.changes import ActionChange
+from jarvis.actions.service import ActionOutcome
 from jarvis.brain.base import (
     Brain,
     BrainEvent,
@@ -58,6 +63,14 @@ from jarvis.events.schema import (
 QUEUE_LOGGER = "jarvis.api"
 INTERNAL_ERROR_KIND = "internal_error"
 INTERNAL_ERROR_MESSAGE = "Jarvis hit an internal error while processing the request."
+ACTION_REJECTED_KIND = "action_rejected"
+# Reasons of an ``ActionOutcome`` for which the status did not change (plan § 9, feature 5).
+NO_TRANSITION_REASONS: frozenset[str] = frozenset(
+    {"not_found", "invalid_state", "not_undoable", "state_changed"}
+)
+# ``internal_error`` is also a filter rule that a real transition can carry (``undo_failed``).
+# The service's own guard answers it with no status; a transition always carries one.
+INTERNAL_REASON = "internal_error"
 
 _CURRENT_COMMAND: ContextVar[str | None] = ContextVar("jarvis_command_id", default=None)
 
@@ -120,13 +133,13 @@ class CommandQueue:
         return self._enqueue(lambda: self._run_order(text))
 
     def enqueue_undo(self, action_id: int) -> Accepted:
-        return self._enqueue(lambda: self._run_action(self._actions.undo, action_id))
+        return self._enqueue(lambda: self._run_action(self._actions.undo, action_id, "undone"))
 
     def enqueue_accept(self, action_id: int) -> Accepted:
-        return self._enqueue(lambda: self._run_action(self._actions.accept, action_id))
+        return self._enqueue(lambda: self._run_action(self._actions.accept, action_id, "accepted"))
 
     def enqueue_reject(self, action_id: int) -> Accepted:
-        return self._enqueue(lambda: self._run_action(self._actions.reject, action_id))
+        return self._enqueue(lambda: self._run_action(self._actions.reject, action_id, "rejected"))
 
     def enqueue_reset_session(self) -> Accepted:
         return self._enqueue(self._brain.reset_session)
@@ -182,10 +195,22 @@ class CommandQueue:
             self._publish(_translate(event, command_id, self._clock()))
 
     async def _run_action(
-        self, operation: Callable[[int], Awaitable[object]], action_id: int
+        self, operation: Callable[[int], Awaitable[object]], action_id: int, verb: str
     ) -> None:
+        """Run one action operation. ``verb`` names the wanted state in the rejection message."""
         await self._actions.expire_stale()
-        await operation(action_id)
+        outcome = await operation(action_id)
+        if isinstance(outcome, ActionOutcome) and _refused_without_transition(outcome):
+            self._publish(
+                ErrorEvent(
+                    command_id=_CURRENT_COMMAND.get(),
+                    ts=self._clock(),
+                    payload=ErrorPayload(
+                        kind=ACTION_REJECTED_KIND,
+                        message=f"action not {verb}: {outcome.reason}",
+                    ),
+                )
+            )
 
     # ---- publishing ----------------------------------------------------------
 
@@ -200,6 +225,14 @@ class CommandQueue:
                 payload=StatusPayload(state="idle", position=None),
             )
         )
+
+
+def _refused_without_transition(outcome: ActionOutcome) -> bool:
+    if outcome.ok:
+        return False
+    if outcome.reason in NO_TRANSITION_REASONS:
+        return True
+    return outcome.reason == INTERNAL_REASON and outcome.status is None
 
 
 def action_event(change: ActionChange, *, command_id: str | None, ts: datetime) -> ActionEvent:

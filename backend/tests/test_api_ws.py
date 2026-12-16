@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient, WebSocketDenialResponse, WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
-from support_actions import SENTINEL, ScriptedBrain
+from support_actions import SENTINEL, ScriptedBrain, exact_cassette
 from support_api import (
     AUTH_HEADER,
     BASE_URL,
@@ -247,6 +247,23 @@ def test_undo_emits_undone_with_the_undo_order_id(session: Session) -> None:
     assert [item["status"] for item in session.get("/actions").json()] == ["undone"]
 
 
+def test_undo_of_an_unknown_action_emits_action_rejected_with_the_undo_order_id(
+    session: Session,
+) -> None:
+    with session.connect(session.token) as ws:
+        undo = session.post("/actions/99/undo").json()
+        messages = _until_idle(ws)
+
+    errors = _of(messages, "error")
+    assert [(e["command_id"], e["payload"]) for e in errors] == [
+        (
+            undo["command_id"],
+            {"kind": "action_rejected", "message": "action not undone: not_found"},
+        )
+    ]
+    assert not _of(messages, "action")
+
+
 def test_proposal_emits_pending_without_an_order_id(session: Session) -> None:
     with session.connect(session.token) as ws:
         _portal_of(session.client).call(_propose_label, session.services.registry)
@@ -325,3 +342,23 @@ async def _propose_label(registry: ActionsRegistry) -> None:
         ToolCall(name=LABEL, input={"messageId": SENTINEL, "labelId": "l1"}),
         "Added a label to a message",
     )
+
+
+def test_a_failed_undo_keeps_its_reason_code_in_get_actions(tmp_path: Path) -> None:
+    settings = make_settings(tmp_path)
+    app = create_app(settings)
+    with TestClient(app, base_url=BASE_URL) as client:
+        session = _session_for(app, client)
+        with session.connect(session.token) as ws:
+            session.post("/command", {"text": CREATE_MATCH})
+            _until_idle(ws)
+            # The inverse comes back as a connector error: the undo does not execute.
+            exact_cassette(settings.cassette_dir, response={"isError": True})
+            session.post("/actions/1/undo")
+            messages = _until_idle(ws)
+        listed = session.get("/actions").json()
+
+    assert [a["payload"]["status"] for a in _of(messages, "action")] == ["undo_failed"]
+    assert [(item["status"], item["reason"]) for item in listed] == [
+        ("undo_failed", "not_executed")
+    ]

@@ -75,7 +75,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 ## Resultado de las operaciones
 
-`ActionOutcome(ok, status, reason)`. Motivos: `not_found`, `invalid_state`, `not_undoable`, `expired`, `state_changed`, `not_executed`, `brain_error`, `internal_error`, o la `rule` del filtro (`guard`, `profile`, `context`, `catalog`, `global_prohibition`, `internal_error`). Los errores del cerebro o del almacén nunca se propagan.
+`ActionOutcome(ok, status, reason)`. El motivo de la última transición se guarda en `actions.reason` (migración 2) y `GET /actions` lo devuelve; una transición sin motivo lo deja en `null`. Motivos: `not_found`, `invalid_state`, `not_undoable`, `expired`, `state_changed`, `not_executed`, `brain_error`, `internal_error`, o la `rule` del filtro (`guard`, `profile`, `context`, `catalog`, `global_prohibition`, `internal_error`). Los errores del cerebro o del almacén nunca se propagan.
 
 ## Limitaciones conocidas
 

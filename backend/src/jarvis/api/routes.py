@@ -69,8 +69,7 @@ def _action_out(record: ActionRecord) -> ActionOut:
         capability=record.capability,
         description=record.description,
         status=record.status,
-        # The store keeps no reason for a status; the reason travels on the WebSocket only.
-        reason=None,
+        reason=record.reason,
         created_at=record.created_at.isoformat(),
         updated_at=record.updated_at.isoformat(),
         expires_at=record.expires_at.isoformat() if record.expires_at is not None else None,

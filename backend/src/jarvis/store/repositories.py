@@ -49,6 +49,7 @@ class ActionRecord:
     created_at: datetime
     updated_at: datetime
     expires_at: datetime | None
+    reason: str | None
 
 
 _INSERT_ACTION = (
@@ -57,14 +58,16 @@ _INSERT_ACTION = (
 )
 _SELECT_ACTION = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at FROM actions WHERE id = ?"
+    "created_at, updated_at, expires_at, reason FROM actions WHERE id = ?"
 )
 _SELECT_ACTIONS_BY_STATUS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at FROM actions WHERE status = ? ORDER BY id"
+    "created_at, updated_at, expires_at, reason FROM actions WHERE status = ? ORDER BY id"
 )
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
-_TRANSITION_ACTION = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ? AND status = ?"
+_TRANSITION_ACTION = (
+    "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
+)
 _SET_ACTION_INVERSE = "UPDATE actions SET inverse_json = ?, updated_at = ? WHERE id = ?"
 
 
@@ -118,13 +121,22 @@ class ActionsRepository:
         cursor = self._conn.execute(_UPDATE_ACTION_STATUS, (status, _iso(_now()), action_id))
         return cursor.rowcount == 1
 
-    def transition(self, action_id: int, expected: ActionStatus, new: ActionStatus) -> bool:
+    def transition(
+        self,
+        action_id: int,
+        expected: ActionStatus,
+        new: ActionStatus,
+        reason: str | None = None,
+    ) -> bool:
         """Compare-and-set: change the status only if it is still ``expected``.
 
         One UPDATE with the condition in its WHERE clause, so the check and the change are
-        atomic. Returns False when the action is missing or its status differs.
+        atomic. The reason is stored with the new status (NULL when none is given). Returns
+        False when the action is missing or its status differs.
         """
-        cursor = self._conn.execute(_TRANSITION_ACTION, (new, _iso(_now()), action_id, expected))
+        cursor = self._conn.execute(
+            _TRANSITION_ACTION, (new, reason, _iso(_now()), action_id, expected)
+        )
         return cursor.rowcount == 1
 
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
@@ -145,6 +157,7 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         created_at=_parse(str(row["created_at"])),
         updated_at=_parse(str(row["updated_at"])),
         expires_at=_parse(expires_at) if expires_at is not None else None,
+        reason=str(row["reason"]) if row["reason"] is not None else None,
     )
 
 

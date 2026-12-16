@@ -17,7 +17,7 @@ The fake never reads a real connector and never touches the Agent SDK.
 """
 
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -156,12 +156,13 @@ class FakeBrain:
         self._gate = ToolGate(tool_filter, provenance, on_executed=on_executed)
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
+        # Lazy, like the real brain: each event is yielded before the next step runs, so a
+        # tool's post_tool_use (and its on_executed) happens after the consumer got its ToolUse.
         try:
-            events = self._events(request)
+            for event in self._events(request):
+                yield event
         except Exception:
-            events = [Error(kind="internal_error", message="the fake brain failed")]
-        for event in events:
-            yield event
+            yield Error(kind="internal_error", message="the fake brain failed")
 
     async def reset_session(self) -> None:
         """A fake has no session to reset."""
@@ -171,12 +172,13 @@ class FakeBrain:
 
     # ---- private ------------------------------------------------------------
 
-    def _events(self, request: BrainRequest) -> list[BrainEvent]:
-        events: list[BrainEvent] = [Status(state="thinking")]
+    def _events(self, request: BrainRequest) -> Iterator[BrainEvent]:
+        yield Status(state="thinking")
         try:
             loaded = _load(self._dir)
         except _BadCassette as exc:
-            return [*events, Error(kind="bad_cassette", message=str(exc))]
+            yield Error(kind="bad_cassette", message=str(exc))
+            return
 
         cassette = _select(loaded, request.text)
         if cassette is not None:
@@ -185,33 +187,32 @@ class FakeBrain:
             profile = loaded.fallback.profile
             steps = [_exact_step(request.exact_call, loaded.fallback.response)]
         else:
-            return [*events, Error(kind="no_cassette", message="no cassette matches this order")]
+            yield Error(kind="no_cassette", message="no cassette matches this order")
+            return
 
         ctx = FilterContext(context=request.context, profile=profile, exact_call=request.exact_call)
         for step in steps:
             if step.text is not None:
-                events.append(Text(delta=step.text))
+                yield Text(delta=step.text)
             elif step.tool is not None:
-                events.extend(self._tool(step.tool, ctx))
+                yield from self._tool(step.tool, ctx)
             elif step.quota is not None:
-                events.append(Quota(info=_quota(step.quota)))
+                yield Quota(info=_quota(step.quota))
             elif step.error is not None:
-                events.append(Error(kind=step.error.kind, message=step.error.message))
-                return events
-        return [*events, Done(session_id=None)]
+                yield Error(kind=step.error.kind, message=step.error.message)
+                return
+        yield Done(session_id=None)
 
-    def _tool(self, step: _ToolStep, ctx: FilterContext) -> list[BrainEvent]:
+    def _tool(self, step: _ToolStep, ctx: FilterContext) -> Iterator[BrainEvent]:
         call = ToolCall(name=step.name, input=step.input)
         decision = self._gate.pre_tool_use(call, ctx)
-        events: list[BrainEvent] = [
-            Status(state="acting"),
-            ToolUse(
-                name=call.name, allowed=decision.allow, reason=decision.reason, rule=decision.rule
-            ),
-        ]
+        yield Status(state="acting")
+        yield ToolUse(
+            name=call.name, allowed=decision.allow, reason=decision.reason, rule=decision.rule
+        )
+        # Runs when the consumer asks for the next event: the ToolUse has already been received.
         if decision.allow:
             self._gate.post_tool_use(call, step.response, ctx)
-        return events
 
 
 def _select(loaded: _Loaded, text: str) -> _Cassette | None:

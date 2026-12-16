@@ -210,3 +210,44 @@ async def test_reset_and_close_are_no_ops() -> None:
     await brain.aclose()
 
     assert await _collect(brain, BrainRequest(text="hola"))
+
+
+async def test_on_executed_runs_after_the_consumer_received_the_tool_use() -> None:
+    kit = build_filter_kit()
+    trace: list[str] = []
+
+    def record(_call: ToolCall, _response: Any, _ctx: Any) -> None:
+        trace.append("executed")
+
+    brain = FakeBrain(FIXTURES, kit.tool_filter, kit.provenance, on_executed=record)
+    async for event in brain.run(BrainRequest(text="crea un evento de prueba")):
+        trace.append(type(event).__name__)
+
+    # The consumer sees the ToolUse before the write is registered, like the real brain.
+    assert trace == [
+        "Status",
+        "Status",
+        "ToolUse",
+        "executed",
+        "Text",
+        "Done",
+    ]
+
+
+async def test_an_exception_after_some_events_keeps_them_and_ends_with_internal_error() -> None:
+    kit = build_filter_kit()
+
+    def broken(_call: ToolCall, _response: Any, _ctx: Any) -> None:
+        raise RuntimeError(SENTINEL)
+
+    brain = FakeBrain(FIXTURES, kit.tool_filter, kit.provenance, on_executed=broken)
+    events = await _collect(brain, BrainRequest(text="crea un evento de prueba"))
+
+    assert [type(event).__name__ for event in events] == [
+        "Status",
+        "Status",
+        "ToolUse",
+        "Error",
+    ]
+    assert events[-1] == Error(kind="internal_error", message="the fake brain failed")
+    assert SENTINEL not in repr(events)
