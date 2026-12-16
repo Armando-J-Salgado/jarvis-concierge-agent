@@ -7,7 +7,8 @@ Fecha: 2026-12-16 · Estado: borrador para aprobación del usuario · Plan gener
 **Terminada cuando** (del plan general, ajustado a la estructura nueva):
 1. Con FakeBrain, Playwright cubre marcar un TO-DO, recargar sin perderlo y sincronizar.
 2. En staging, un cambio de estado llega a la base del sandbox con su fecha real (D-003).
-3. En staging, crear un proyecto (con su base de TO-DOs) y eliminarlo funciona: crear tiene deshacer y eliminar pasa por una propuesta que el usuario acepta.
+3. En staging, crear un proyecto (con su tablero de TO-DOs) y eliminarlo funciona: crear tiene deshacer y eliminar (el proyecto y sus TO-DOs) pasa por una propuesta que el usuario acepta.
+5. El dashboard de Notion muestra las métricas globales en vivo (D-053) en staging y en production.
 4. En production (solo lectura), el panel muestra los TO-DOs reales de hoy y mañana.
 
 ---
@@ -20,6 +21,7 @@ Fecha: 2026-12-16 · Estado: borrador para aprobación del usuario · Plan gener
 - Su Notion actual no está ordenado: **se empieza de cero**, con una página de TO-DOs por proyecto y un dashboard general.
 - Sus bases no tienen las 4 fechas de D-002: la estructura nueva las trae de origen.
 - **Lecturas de Notion:** solo con Refresh o cuando una orden lo necesita (p. ej. "check what is on the agenda for today", o una orden que cambia TO-DOs). Nunca al abrir el dashboard por sí solo.
+- **Métricas globales en Notion** (segunda ronda): arriba del dashboard de Notion quiere ver de un vistazo cuánto trabajo tiene, cuánto le falta y a qué ritmo trabaja. Para lo urgente usa Jarvis; el dashboard de Notion solo da la idea mental. Eligió: **una base global de TO-DOs** (para que las métricas sean nativas y en vivo), las cuatro familias de métricas (carga de trabajo, ritmo, tiempo y puntualidad, avance por proyecto), **solo en Notion** (no en el dashboard web), y que al finalizar un proyecto Jarvis **proponga eliminarlo** con sus TO-DOs.
 
 ### 1.2 Sandbox creado (2026-12-16, por el Orchestrator)
 
@@ -27,24 +29,44 @@ En el workspace personal (un solo workspace conectado, a nombre del usuario):
 
 ```
 Jarvis Sandbox (página raíz; su ID está en config/staging/sandbox.yaml → notion_root)
-└── Projects (base inline: Name, Status Planned/Active/Finished, End (estimated))
-    └── Sandbox Project A (fila, Status = Active)
-        └── TO-DOs (base inline: Name, Status Pending/In progress/Finished,
-                    Start (estimated), Start (actual), End (estimated), End (actual))
-            ├── Test task due today            (In progress, fin estimado = hoy)
-            ├── Test task due tomorrow         (In progress, inicio real escrito en la captura)
-            ├── Test task overdue              (Pending, fin estimado pasado)
-            ├── Test task in progress without date
-            └── Test task finished             (Finished)
+├── Projects (base: Name, Status Planned/Active/Finished, End (estimated), TO-DOs ← relación)
+│   └── Sandbox Project A (fila, Active; su página muestra un tablero "TO-DOs" filtrado por el proyecto)
+├── All TO-DOs (base global: Name, Status Pending/In progress/Finished, Project → Projects,
+│              Start (estimated), Start (actual), End (estimated), End (actual),
+│              fórmulas Overdue (1/0), Due this week (1/0), Cycle days, Delay days)
+│   └── 6 TO-DOs de prueba: hoy, mañana, atrasado, en curso sin fecha, terminado a tiempo, terminado tarde
+└── Overview (vista dashboard con 9 tarjetas, ver § 1.4)
 ```
 
-### 1.3 Forma real de las respuestas de Notion (capturada; los IDs van como placeholders)
+Quedan del primer intento (una base por proyecto) una base "TO-DOs" dentro de "Sandbox Project A" con 5 filas: Jarvis no la usa. Se puede borrar a mano en Notion; el borrado desde la sesión de desarrollo lo bloqueó el control de permisos.
+
+### 1.3 Dashboard de métricas en Notion (validado en el sandbox)
+
+Vista `dashboard` "Overview" sobre `All TO-DOs`, con tarjetas nativas que Notion recalcula solo (también si se edita en Notion sin Jarvis):
+
+| Tarjeta | Configuración |
+| --- | --- |
+| Open TO-DOs | número, cuenta, filtro `Status != Finished` |
+| In progress | número, cuenta, filtro `Status = In progress` |
+| Overdue | número, suma de la fórmula `Overdue` (1 si no está terminado y el fin estimado ya pasó) |
+| Due in the next 7 days | número, suma de la fórmula `Due this week` |
+| Finished in the last 7 days | número, cuenta, filtros `Status = Finished` y `End (actual) >= one_week_ago` |
+| Average days from start to finish | número, promedio de `Cycle days` (fin real − inicio real) en terminados |
+| Average days late vs. estimated end | número, promedio de `Delay days` (fin real − fin estimado) en terminados |
+| Finished TO-DOs over time | columnas por `End (actual)` (por día; se puede pasar a semanas en Notion) |
+| TO-DOs by project and status | barras por `Project`, apiladas por `Status` |
+
+Hallazgos: el filtro de una vista sobre una fórmula no se aplica (por eso `Overdue` y `Due this week` son 1/0 y se suman); cada tarjeta se agrega en una fila nueva del dashboard y el usuario puede reordenarlas en Notion; por API las fórmulas llegan como referencias `formulaResult://…`, no como valores, así que **Jarvis no las lee**: calcula Hoy/Mañana por su cuenta.
+
+### 1.4 Forma real de las respuestas de Notion (capturada; los IDs van como placeholders)
 
 | Herramienta | Forma de la respuesta | Consecuencia |
 | --- | --- | --- |
 | `notion-create-pages` | `{"pages":[{"id": "<uuid con guiones>", "url": "https://app.notion.com/p/<32hex>?pvs=204", "properties": {...}}]}` | Coincide con lo supuesto. La URL usa **`app.notion.com/p/<id>`**, no `notion.so`. |
 | `notion-create-database` | `{"result": "<texto>"}` con `<database url=".../p/<db>">`, `<ancestor-path>` (`<parent-page>`, `<ancestor-N-data-source url="collection://...">`, `<ancestor-N-database>`, `<ancestor-N-page>`) y `<data-source url="collection://<uuid>">` | La base y su **data source tienen IDs distintos**. El `ancestor-path` llega hasta la raíz: sirve para la procedencia. |
 | `notion-query-data-sources` (modo `rows`) | `{"results":[{"Name": "...", "Status": "...", "date:<Prop>:start": "YYYY-MM-DD", "date:<Prop>:is_datetime": 0, ..., "url": "https://app.notion.com/p/<32hex>"}], "has_more": false}` | **No hay campo `id`:** el ID de la fila sale de `url`. Las fechas vacías no traen `:start`. El filtro por grupo de estado funciona (`status_is_not` + `is_group: complete`). |
+| `notion-query-data-sources` sobre `All TO-DOs` | igual, y además `"Project": "[\"https://app.notion.com/p/<32hex>\"]"` (**texto JSON** con URLs) y cada fórmula como `"formulaResult://<ds>/<page>/<prop>"` | El lector parsea `Project` como JSON e ignora las fórmulas. |
+| `notion-create-view` | `{"result": "Created view \"<name>\" (<type>) — view://<uuid>\n\n<view url=\"view://<uuid>\">{json de la vista}</view>"}` | El ID de la vista sale de `view://`. |
 | `notion-update-page` (`update_properties`) | `{"page_id": "<uuid>"}` | No devuelve los valores anteriores: la inversa se arma con lo que el backend ya tenía en caché. |
 | `notion-fetch` (página) | `{"metadata":{"type":"page"}, "title", "url", "text": "<page>...<ancestor-path>...<properties>{json}</properties>...", "path": "Jarvis Sandbox / Projects / Sandbox Project A / TO-DOs", ...}` | `ancestor-path` completo. |
 | `notion-restore-pages` | `{"results":[{"id", "url", "type": "page", "title"}]}` | |
@@ -62,8 +84,8 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 | ID | Propuesta | Por qué |
 | --- | --- | --- |
-| D-053 | **Estructura de Notion de Jarvis.** Una página raíz (`Jarvis` en production, `Jarvis Sandbox` en staging) con una base **Projects** (el dashboard general: `Name`, `Status` Planned/Active/Finished, `End (estimated)`). Cada proyecto es una fila de Projects y su página contiene una base inline **TO-DOs** (`Name`, `Status` Pending/In progress/Finished y las 4 fechas de D-002). Jarvis crea los proyectos con esta plantilla fija. | Es lo que pidió el usuario (una página de TO-DOs por proyecto más un dashboard) y una plantilla fija hace que el lector sea determinista. |
-| D-054 | **`fuentes-notion` v2 y quién lo escribe.** El archivo registra `root_page_id`, la base Projects (`database_id`, `data_source_id`) y cada base de TO-DOs (`project_page_id`, `database_id`, `data_source_id`, `name`, `status_map`, `dates`). El backend lo escribe **solo** en dos casos: al crear un proyecto por orden del usuario (la orden es la aprobación) y al aceptar la propuesta de eliminar un proyecto. Escritura atómica con copia `.bak`. Cualquier otro cambio sigue siendo manual con aprobación (D-040). | El diseño pide que las bases que Jarvis crea entren solas a `fuentes-notion`, sin romper la regla de "solo con aprobación". |
+| D-053 | **Estructura de Notion de Jarvis (reemplaza la parte de D-002 que hablaba de "cada base").** Una página raíz (`Jarvis` en production, `Jarvis Sandbox` en staging) con: el dashboard **Overview** arriba (las 9 tarjetas del § 1.3, nativas y en vivo), la base **Projects** (`Name`, `Status` Planned/Active/Finished, `End (estimated)`) y **una sola base global `All TO-DOs`** (`Name`, `Status` Pending/In progress/Finished, `Project` → Projects, las 4 fechas de D-002 y las fórmulas `Overdue`, `Due this week`, `Cycle days`, `Delay days`). Cada proyecto es una fila de Projects y su página muestra un tablero de sus TO-DOs (vista filtrada). En production, las dos bases viven en una subpágina `Data` y la raíz muestra vistas enlazadas, para que el Overview quede arriba. | Una página de TO-DOs por proyecto más un dashboard general con métricas globales en vivo, como pidió el usuario; las métricas nativas de Notion solo funcionan sobre una base. Además, Refresh lee una sola base. |
+| D-054 | **`fuentes-notion` v2.** Registra `root_page_id`, `projects: {database_id, data_source_id}` y `todos: {database_id, data_source_id, project_property, status_map, dates}`. Como hay una sola base de TO-DOs, **crear o eliminar proyectos no cambia el archivo**: se escribe una vez al montar la estructura (con aprobación, D-040) y después solo a mano. | Desaparece la necesidad de que el backend escriba configuración. |
 | D-055 | **Lecturas y escrituras deterministas ("exact batch").** Refresh y sincronizar no dependen del texto del modelo: el backend dicta las llamadas exactas (una lista), el cerebro las ejecuta en contexto `exact` con **Haiku** y el backend lee los datos del `tool_response` capturado en `PostToolUse`. En `exact`, cada llamada autorizada se permite **una sola vez**; cualquier otra se rechaza. Extiende D-049 de una llamada a una lista. | El panel tiene que mostrar datos fieles y baratos; el modelo solo transporta. |
 | D-056 | **Herramientas locales de Jarvis** (servidor MCP en proceso del SDK, prefijo `mcp__jarvis__`): `todos_list` (lee la caché, sin gastar Notion), `todo_set_status` (encola el cambio, la misma ruta que el clic), `todos_refresh` (pide una lectura de Notion), `project_create` y `project_finish`. Se catalogan como cualquier herramienta (D-041) con capacidad `todos_notion`. | El diseño exige que la voz y el clic recorran la misma ruta (cola local). Así una orden no escribe en Notion directamente y responder "qué tengo hoy" no gasta Notion. |
 | D-057 | **Cuándo se lee Notion.** Solo con: el botón Refresh, `todos_refresh` (la pide el modelo cuando la orden necesita datos frescos), y automáticamente después de una orden que **escribió** en una base registrada en `fuentes-notion`. Nunca al abrir el dashboard. La sincronización de la cola corre al pedirla, al cerrar la app y al arrancar si quedó algo pendiente (diseño § 9.4). | Respuesta del usuario: leer solo cuando hace falta, para cuidar la cuota. |
@@ -89,7 +111,7 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 | 7 | Panel de TO-DOs y pruebas e2e | `feature/panel-todos` | Coder | 4, 5, 6 |
 | 8 | Cierre de la fase: Reviewer, smoke real y PR a `master` | — | Orchestrator + Reviewer | todas |
 
-**Pruebas (D-012, D-013):** TDD; todo corre contra el FakeBrain con cassettes construidas con las **formas reales** del § 1.3 (IDs ficticios). Backend: los cuatro verificadores. Frontend: `vitest`, `eslint`, `tsc --noEmit` y `npm run build`. E2E con Playwright por `tools/qa-analysis/run-e2e.ps1 -Phase 2` (local y en el cierre; no en el CI).
+**Pruebas (D-012, D-013):** TDD; todo corre contra el FakeBrain con cassettes construidas con las **formas reales** del § 1.4 (IDs ficticios). Backend: los cuatro verificadores. Frontend: `vitest`, `eslint`, `tsc --noEmit` y `npm run build`. E2E con Playwright por `tools/qa-analysis/run-e2e.ps1 -Phase 2` (local y en el cierre; no en el CI).
 
 **Dependencias nuevas:** frontend `react`, `react-dom`, `typescript`, `vite`, `@vitejs/plugin-react`, `tailwindcss`, `framer-motion`, `vitest`, `@testing-library/react`, `jsdom`, `eslint` (+ config de TS/React), `@playwright/test`. Backend: ninguna nueva salvo lo que traiga el SDK para el servidor MCP en proceso. Todas pasan por el security gate (D-008); el `package-lock.json` se commitea para que Trivy lo escanee.
 
@@ -97,12 +119,13 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 ## 4. Feature 2 — Lectores reales de Notion y `fuentes-notion` v2 (Coder)
 
-**Archivos:** `tools/{responses.py, targets.py, provenance.py}`, `config/{schemas.py, loader.py, writer.py}`, `config/examples/fuentes-notion.yaml`, `actions/registry.py` (`is_connector_error`), fixtures `backend/tests/fixtures/notion/*.json` (formas del § 1.3 con IDs ficticios), tests.
+**Archivos:** `tools/{responses.py, targets.py, provenance.py, catalog.py}`, `config/{schemas.py, loader.py}`, `config/examples/fuentes-notion.yaml`, `actions/registry.py` (`is_connector_error`), fixtures `backend/tests/fixtures/notion/*.json` (formas del § 1.4 con IDs ficticios), tests.
 
 - **IDs:** `normalize_notion_id` acepta `https://app.notion.com/p/<32hex>[?...]` además de `notion.so`. Las filas de `query-data-sources` se identifican por su `url`.
 - **Procedencia (D-043) con `ancestor-path`:** una respuesta de `create-database`, `create-pages` o `fetch` cuyo `ancestor-path` contiene `notion_root` registra los IDs nuevos (página, base y data source). Las filas de una consulta `rows` a un data source ya observado registran sus IDs (por `url`). Todo lo que no se pueda interpretar no registra nada.
 - **Errores del conector:** `is_connector_error` reconoce `{"code", "message"}` además de `isError` y `error`.
-- **`fuentes-notion` v2** (D-054): `root_page_id`, `projects: {database_id, data_source_id, status_map}`, `todo_databases: [{project_page_id, database_id, data_source_id, name, status_map, dates}]`. Archivo ausente → vacío válido. `writer.py`: `add_todo_database(...)` y `remove_todo_database(project_page_id)`, escritura atómica (temporal + rename) con `.bak`; nunca toca otros archivos.
+- **`fuentes-notion` v2** (D-054): `root_page_id`, `projects: {database_id, data_source_id, status_map}`, `todos: {database_id, data_source_id, project_property, status_map, dates}`. Archivo ausente → vacío válido. Solo lectura desde código.
+- **Catálogo:** se agrega `notion-create-view` (escritura, capacidad `todos_notion`, destino = `parent_page_id` o `database_id`; la usa crear un proyecto) y `notion-update-view` queda prohibida en el runtime (el dashboard de métricas no lo toca Jarvis).
 - **Tests:** cada lector con su fixture real; una URL `app.notion.com`; procedencia dentro y fuera del sandbox (un `ancestor-path` sin la raíz no registra nada); respuesta malformada → nada; el escritor conserva el resto del archivo, valida contra el esquema antes de escribir y deja `.bak`.
 
 ## 5. Feature 3 — Llamadas exactas en lote y herramientas locales (Coder; el Orchestrator revisa el filtro)
@@ -121,7 +144,7 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 - **Modelo:** `Todo(id, database_id, project, name, status: pending|in_progress|finished, start_estimated, start_actual, end_estimated, end_actual, url)`. `parse.py` convierte una fila `rows` con el `status_map` y las `dates` de su base; una fila que no se puede interpretar se descarta y se cuenta (sin loguear contenido).
 - **Vistas (`views.py`, puro):** `today(todos, now)` = fin estimado ≤ hoy (atrasados marcados) + `in_progress` sin fecha; `tomorrow(todos, now)` = fin estimado = mañana; nunca `finished`. La zona horaria es la local (inyectable en tests).
-- **Refresh:** `TodosService.refresh(database_ids=None)` arma un lote exacto de `query-data-sources` (`rows`, filtro `status_is_not` grupo `complete`, `limit 100`, paginando con `next_cursor` si `has_more`) sobre las bases de `fuentes-notion`, lo corre por la cola de órdenes (D-048) y guarda el resultado en `cache` (`todos:<database_id>` con la hora). Emite `panel` `{panel: "todos", data: {today, tomorrow, updated_at, pending_sync}}`.
+- **Refresh:** `TodosService.refresh()` arma un lote exacto con **una** consulta `query-data-sources` a `All TO-DOs` (`rows`, filtro `status_is_not` grupo `complete`, `limit 100`, paginando con `next_cursor` si `has_more`) más una a Projects (nombres de los proyectos activos), lo corre por la cola de órdenes (D-048) y guarda el resultado en `cache` (`todos` y `projects`, con la hora). `Project` se resuelve a nombre con la lectura de Projects. Emite `panel` `{panel: "todos", data: {today, tomorrow, updated_at, pending_sync}}`.
 - **Cola local (diseño § 9.4, D-003):** `set_status(todo_id, status)` guarda en `queue` (un cambio por TO-DO: el último gana; volver al estado original lo cancela), actualiza la caché al instante y emite el panel. `sync()` arma un lote exacto de `notion-update-page` con `Status` y la fecha real que toca (`Start (actual)` = hoy al pasar a `in_progress` si estaba vacía; `End (actual)` = hoy al pasar a `finished`). Cada cambio subido queda como acción `done` con su inversa (los valores previos de la caché). Los fallidos quedan `failed` en la cola y se reintentan en la siguiente sincronización.
 - **Cuándo:** sincroniza al pedirlo (`POST /todos/sync`), al cerrar la app (lifespan, con timeout) y al arrancar si hay pendientes. Refresh automático tras una orden que escribió en una base registrada (D-057).
 - **Herramientas locales:** `todos_list` (devuelve hoy y mañana desde la caché, en texto breve para el modelo), `todo_set_status`, `todos_refresh`.
@@ -132,11 +155,12 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 **Archivos:** `todos/projects.py`, `actions/` (propuesta nueva), `backend/runtime/plugin/skills/todos/SKILL.md`, tests.
 
-- **Crear (`project_create(name, end_estimated?)`):** lote exacto de dos pasos: fila en Projects (`create-pages`) y base TO-DOs inline en esa página (`create-database` con la plantilla de D-053). Registra la base en `fuentes-notion` (D-054). Deshacer = enviar la fila del proyecto a la papelera (`notion-delete-pages` en exacto, ya catalogado con inversa de restaurar) y quitarla de `fuentes-notion`.
-- **Finalizar (`project_finish(project)`):** cambia el `Status` del proyecto a `Finished` (acción con deshacer) y crea la **propuesta** "Delete the TO-DOs of <project>" (D-037: borrar páginas o bases solo en exacto). Aceptar → `notion-delete-databases` exacto y `remove_todo_database`. Rechazar → la base queda.
+- **Crear (`project_create(name, end_estimated?)`):** fila en Projects (`create-pages`, Status `Active`) y, en un segundo paso con el ID devuelto, el tablero de sus TO-DOs en su página (`create-view` tipo `board` sobre `All TO-DOs`, `FILTER "Project" = <id>`, agrupado por `Status`). Deshacer = enviar la fila del proyecto a la papelera (`notion-delete-pages` en exacto, con su inversa de restaurar).
+- **Crear TO-DOs:** por orden ("add a task to <project> due Friday"), el modelo crea la fila en `All TO-DOs` con `Project` y `End (estimated)`; acción con deshacer. Refresh automático después (D-057).
+- **Finalizar (`project_finish(project)`):** cambia el `Status` del proyecto a `Finished` (acción con deshacer) y crea la **propuesta** "Delete <project> and its N TO-DOs" (D-037: borrar páginas solo en exacto). Aceptar → lote exacto de `notion-delete-pages` (hasta 20 IDs por llamada: el proyecto y sus TO-DOs, leídos de la caché tras un Refresh), con la inversa `restore-pages`. Rechazar → todo queda (y sigue contando en las métricas).
 - **Editar:** renombrar un proyecto o un TO-DO y cambiar fechas estimadas pasan por el modelo con las herramientas normales (`update-page`, con deshacer cuando hay valores previos en caché).
 - **Skill `todos`** (en inglés, D-051): cómo responder "qué tengo hoy" con `todos_list`, cuándo pedir `todos_refresh`, que los cambios de estado van por `todo_set_status` (nunca `update-page` directo sobre un TO-DO), y cómo crear o finalizar proyectos.
-- **Tests:** crear → dos llamadas en orden y `fuentes-notion` actualizado; deshacer crear; finalizar → propuesta; aceptar con argumentos idénticos; rechazar; un borrado fuera de exacto → rechazado.
+- **Tests:** crear → dos llamadas en orden, la segunda con el ID devuelto por la primera; deshacer crear; finalizar → propuesta con el proyecto y todos sus TO-DOs; más de 20 páginas → varias llamadas en el lote; aceptar con argumentos idénticos; rechazar; un borrado fuera de exacto → rechazado.
 
 ## 8. Feature 6 — Dashboard base (Coder)
 
@@ -157,9 +181,9 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 ## 10. Feature 8 — Cierre de la fase (Orchestrator + Reviewer)
 
-1. `fuentes-notion.yaml` de staging con la estructura del sandbox (lo escribe el Orchestrator o el propio Jarvis al crear un proyecto).
-2. **Smoke real en staging** (Reviewer bajo 70 % de cuota; si no, el usuario con `SMOKE_MANUAL.md`): Refresh muestra los TO-DOs del sandbox en Hoy/Mañana; marcar uno y sincronizar escribe estado y fecha real en Notion; crear un proyecto por orden y deshacerlo; finalizar un proyecto y aceptar la propuesta de eliminar su base (aquí se captura la forma del borrado confirmado); una orden que intente escribir fuera del sandbox se rechaza.
-3. **Production:** con el OK del usuario, el Orchestrator crea la raíz `Jarvis` y la base Projects vacías (estructura de D-053) y el `fuentes-notion` de production; el usuario agrega un proyecto y un par de TO-DOs reales (en Notion, a mano); Refresh en production los muestra (solo lectura).
+1. `fuentes-notion.yaml` de staging con la estructura del sandbox (lo escribe el Orchestrator al empezar la feature 4, con los IDs del § 1.2).
+2. **Smoke real en staging** (Reviewer bajo 70 % de cuota; si no, el usuario con `SMOKE_MANUAL.md`): Refresh muestra los TO-DOs del sandbox en Hoy/Mañana; marcar uno y sincronizar escribe estado y fecha real en Notion y el Overview lo refleja; crear un proyecto por orden y deshacerlo; finalizar un proyecto y aceptar la propuesta de eliminarlo (aquí se captura la forma del borrado confirmado); una orden que intente escribir fuera del sandbox se rechaza.
+3. **Production:** con el OK del usuario, el Orchestrator monta la estructura de D-053 vacía en la raíz `Jarvis` (subpágina `Data` con las dos bases; en la raíz, el Overview arriba y las vistas enlazadas debajo) y el `fuentes-notion` de production; el usuario agrega un proyecto y un par de TO-DOs reales en Notion, a mano; Refresh en production los muestra (solo lectura) y el Overview muestra sus métricas.
 4. Reporte, `DECISIONS.md` al día, PR `development` → `master` con el OK del usuario, ledger limpio.
 5. Se propone **liberar `todos_notion` en production** (D-028): decide el usuario.
 
