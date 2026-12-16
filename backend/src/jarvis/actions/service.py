@@ -88,7 +88,7 @@ class ActionsService:
             try:
                 expired = 0
                 for record in self._registry.pending_expired():
-                    if self._registry.transition(record.id, "pending", "expired"):
+                    if self._registry.transition(record.id, "pending", "expired", "expired"):
                         await self._notify(record, "expired", "expired")
                         expired += 1
                 return expired
@@ -196,7 +196,7 @@ class ActionsService:
         self, record: ActionRecord, new: ActionStatus, reason: str | None, *, ok: bool
     ) -> ActionOutcome:
         """Compare-and-set from the status we read; on success, publish the change."""
-        if not self._registry.transition(record.id, record.status, new):
+        if not self._registry.transition(record.id, record.status, new, reason):
             current = self._registry.get(record.id)
             status = current.status if current is not None else None
             return ActionOutcome(ok=False, status=status, reason="state_changed")

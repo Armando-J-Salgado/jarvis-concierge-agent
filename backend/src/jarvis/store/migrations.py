@@ -76,6 +76,12 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        2,
+        # The reason of the last status change: a code (a filter rule or a fixed reason), never
+        # connector text (D-050). Rows from version 1 keep NULL.
+        ("ALTER TABLE actions ADD COLUMN reason TEXT NULL",),
+    ),
 )
 
 

@@ -355,3 +355,68 @@ def test_actions_set_inverse_stores_inverse_json(conn: sqlite3.Connection) -> No
     assert fetched is not None
     assert fetched.inverse_json == '{"input":{},"name":"y"}'
     assert repo.set_inverse(999, "{}") is False
+
+
+# ---- migration 2: reason of an action ------------------------------------------
+
+V1_ROW = (
+    "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
+    "created_at, updated_at, expires_at) VALUES ('executed', 'calendar', 'kept', '{}', NULL, "
+    "'done', '2026-12-13T12:00:00+00:00', '2026-12-13T12:00:00+00:00', NULL)"
+)
+
+
+def test_migration_two_adds_reason_and_keeps_the_rows_of_version_one(tmp_path: Path) -> None:
+    connection = connect(tmp_path / "jarvis.db")
+    try:
+        migrate(connection, MIGRATIONS[:1])
+        connection.execute(V1_ROW)
+
+        migrate(connection)
+
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(actions)")}
+        assert "reason" in columns
+        assert MetaRepository(connection).get("schema_version") == "2"
+        kept = connection.execute("SELECT description, reason FROM actions").fetchall()
+        assert [tuple(row) for row in kept] == [("kept", None)]
+    finally:
+        connection.close()
+
+
+def test_migration_two_is_idempotent(tmp_path: Path) -> None:
+    connection = connect(tmp_path / "jarvis.db")
+    try:
+        migrate(connection, MIGRATIONS[:1])
+        connection.execute(V1_ROW)
+        migrate(connection)
+
+        migrate(connection)
+
+        assert MetaRepository(connection).get("schema_version") == "2"
+        assert len(ActionsRepository(connection).list_by_status("done")) == 1
+    finally:
+        connection.close()
+
+
+def test_transition_stores_the_reason_and_a_plain_transition_clears_it(
+    conn: sqlite3.Connection,
+) -> None:
+    repo = ActionsRepository(conn)
+    action = repo.add(
+        action_type="executed",
+        capability="calendar",
+        description="Created a calendar event",
+        call_json="{}",
+        inverse_json="{}",
+        status="done",
+    )
+
+    assert repo.transition(action.id, "done", "undo_failed", "profile") is True
+    failed = repo.get(action.id)
+    assert failed is not None
+    assert failed.reason == "profile"
+
+    assert repo.transition(action.id, "undo_failed", "undone") is True
+    undone = repo.get(action.id)
+    assert undone is not None
+    assert undone.reason is None

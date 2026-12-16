@@ -245,11 +245,20 @@ class ActionsRegistry:
     def get(self, action_id: int) -> ActionRecord | None:
         return self._repo.get(action_id)
 
-    def transition(self, action_id: int, expected: ActionStatus, new: ActionStatus) -> bool:
-        """Compare-and-set from ``expected`` to ``new``, if the state machine allows the change."""
+    def transition(
+        self,
+        action_id: int,
+        expected: ActionStatus,
+        new: ActionStatus,
+        reason: str | None = None,
+    ) -> bool:
+        """Compare-and-set from ``expected`` to ``new``, if the state machine allows the change.
+
+        ``reason`` is a code (a filter rule or a fixed reason) stored with the new status.
+        """
         if (expected, new) not in ALLOWED_TRANSITIONS:
             return False
-        return self._repo.transition(action_id, expected, new)
+        return self._repo.transition(action_id, expected, new, reason)
 
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
         return self._repo.set_inverse(action_id, inverse_json)

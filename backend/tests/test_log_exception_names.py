@@ -10,7 +10,14 @@ import logging
 from pathlib import Path
 
 import pytest
-from support_actions import FakeClock, ScriptedBrain, make_registry, make_service, open_store
+from support_actions import (
+    SENTINEL,
+    FakeClock,
+    ScriptedBrain,
+    make_registry,
+    make_service,
+    open_store,
+)
 
 from jarvis.actions.registry import canonical_call_json
 from jarvis.actions.service import ActionsService
@@ -18,8 +25,6 @@ from jarvis.logging_setup import JsonLinesFormatter
 from jarvis.store.repositories import ActionsRepository
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import CALENDAR_DELETE_EVENT
-
-SECRET_TEXT = "SECRET-exception-text-9d2e"
 
 
 def _formatted(records: list[logging.LogRecord]) -> list[dict[str, object]]:
@@ -53,8 +58,8 @@ async def test_failed_exact_run_logs_the_exception_name_and_no_content(
     assert lines[0]["reason"] == "RuntimeError"
     assert lines[0]["event"] == "action"
     assert "error" not in lines[0]
-    assert SECRET_TEXT not in json.dumps(lines)
-    assert SECRET_TEXT not in " ".join(r.getMessage() for r in failures)
+    assert SENTINEL not in json.dumps(lines)
+    assert SENTINEL not in " ".join(r.getMessage() for r in failures)
 
 
 async def test_a_refused_publish_logs_the_exception_name(
@@ -68,7 +73,7 @@ async def test_a_refused_publish_logs_the_exception_name(
     )
 
     def broken(_change: object) -> None:
-        raise KeyError(SECRET_TEXT)
+        raise KeyError(SENTINEL)
 
     service = ActionsService(registry, ScriptedBrain(), broken, clock=FakeClock())
 
@@ -77,4 +82,4 @@ async def test_a_refused_publish_logs_the_exception_name(
 
     lines = _formatted([r for r in caplog.records if r.levelno >= logging.ERROR])
     assert [line["reason"] for line in lines] == ["KeyError"]
-    assert SECRET_TEXT not in json.dumps(lines)
+    assert SENTINEL not in json.dumps(lines)
