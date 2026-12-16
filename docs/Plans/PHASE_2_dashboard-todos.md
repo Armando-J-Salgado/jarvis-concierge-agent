@@ -1,6 +1,6 @@
 # Fase 2 — Dashboard base y TO-DOs · Plan de implementación
 
-Fecha: 2026-12-16 · Estado: borrador para aprobación del usuario · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 2 · Decisiones: D-001 a D-052 (+ propuestas D-053 a D-058 de este plan)
+Fecha: 2026-12-16 · Estado: aprobado por el usuario (2026-12-16) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 2 · Decisiones: D-001 a D-052 y D-053 a D-058 (este plan)
 
 **Objetivo de la fase:** el dashboard ya existe y los TO-DOs de Notion funcionan de punta a punta: se ven (Hoy / Mañana), se marcan con un clic o con una orden, se guardan al instante en la cola local y se sincronizan con Notion en lote. Jarvis administra la estructura de proyectos de Notion con deshacer y con confirmación para eliminar.
 

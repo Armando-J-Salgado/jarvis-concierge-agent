@@ -4,11 +4,11 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
-Inicio: 2026-12-16 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 25 % / 15 %
+Inicio: 2026-12-16 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 41 % / 17 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| Plan de la fase 2, sandbox de Notion y decisiones D-053 a D-058 | en curso | Orchestrator | feature/plan-fase-2 | — | 2026-12-16 | Sandbox "Jarvis Sandbox" creado en Notion con Projects, un proyecto y 5 TO-DOs de prueba; formas reales de las respuestas capturadas. Plan en espera de la aprobación del usuario |
+| Plan de la fase 2, sandbox de Notion y decisiones D-053 a D-058 | terminada | Orchestrator | feature/plan-fase-2 | PR_PENDIENTE | 2026-12-16 | Plan aprobado por el usuario; D-053 a D-058 registradas. Sandbox en Notion: Projects, base global All TO-DOs con 6 TO-DOs de prueba, tablero por proyecto y 9 gráficos de métricas en plegables (Education Plus; el dashboard de widgets exige Business) |
 | Lectores reales de Notion y `fuentes-notion` v2 | pendiente | Coder | feature/notion-lectores | — | — | — |
 | Llamadas exactas en lote y herramientas locales | pendiente | Coder | feature/exact-lote | — | — | — |
 | TO-DOs: lectura, caché, cola local y sincronización | pendiente | Coder | feature/todos-backend | — | — | — |
@@ -19,5 +19,5 @@ Inicio: 2026-12-16 · Última actualización: 2026-12-16 · Cuota 5 h / semanal:
 
 ## Bloqueos y dudas abiertas
 
-- Aprobación del usuario del plan de la fase 2 y de las propuestas D-053 a D-058.
 - La forma de la respuesta de un borrado confirmado en Notion queda sin capturar (el control de permisos de la sesión de desarrollo bloqueó el borrado de prueba); se captura en el cierre con Jarvis en staging.
+- Restos en el sandbox que el usuario puede borrar a mano (el borrado desde la sesión está bloqueado): la base "TO-DOs" vieja dentro de "Sandbox Project A" y la vista dashboard "Overview" al final de "Jarvis Sandbox". Jarvis no los usa.
