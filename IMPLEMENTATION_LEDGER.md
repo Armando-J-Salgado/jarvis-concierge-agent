@@ -4,7 +4,7 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **1 — Núcleo del backend** · Plan: [docs/Plans/PHASE_1_nucleo-backend.md](docs/Plans/PHASE_1_nucleo-backend.md)
-Inicio: 2026-12-13 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 9 % / 13 %
+Inicio: 2026-12-13 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 15 % / 14 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -14,8 +14,8 @@ Inicio: 2026-12-13 · Última actualización: 2026-12-16 · Cuota 5 h / semanal:
 | Cerebro: interfaz, FakeBrain y Agent SDK | terminada | Coder | feature/cerebro | #17 | 2026-12-13 | 920 tests. Prueba real con la cuenta personal: lectura del calendario permitida; la herramienta de envío ni siquiera es visible para el modelo (`disallowed_tools`) y no se envió nada; cuota del SDK = statusline (61/62 %) |
 | Acciones con deshacer y propuestas con aceptar/rechazar | terminada | Coder | feature/acciones | #18 | 2026-12-13 | 958 tests. Transiciones atómicas (compare-and-set); el evento de una acción nueva se conecta en la feature 5; dos riesgos anotados en el plan §11 |
 | API, WebSocket de eventos y cuota | terminada | Coder | feature/api-eventos | #20 | 2026-12-16 | 1055 tests. Servidor local con token, Host y Origin; una orden a la vez; eventos por WebSocket sin contenido. El token salía en los logs de uvicorn: redactado (D-046). El cerebro real ya registra acciones (faltaba `on_executed`) |
-| Runtime de Jarvis y prueba de punta a punta | en revisión | Coder + Orchestrator | feature/runtime-e2e | (abriendo) | 2026-12-16 | 1107 tests. Personalidad y reglas de Jarvis (`SYSTEM.md`) aprobadas por el usuario el 2026-12-16. Prueba de punta a punta: orden → escritura en el sandbox → deshacer, y envío de correo bloqueado. Cliente y pasos del smoke de la fase 1. El cerebro de prueba ya emite los eventos en el orden del real. Los tres pendientes de la feature anterior quedaron resueltos |
-| Cierre de la fase: Reviewer, smoke real y PR a master | pendiente | Orchestrator + Reviewer | — | — | — | — |
+| Runtime de Jarvis y prueba de punta a punta | terminada | Coder + Orchestrator | feature/runtime-e2e | #21 | 2026-12-16 | 1107 tests. Personalidad y reglas de Jarvis (`SYSTEM.md`) aprobadas por el usuario el 2026-12-16. Prueba de punta a punta: orden → escritura en el sandbox → deshacer, y envío de correo bloqueado. Cliente y pasos del smoke de la fase 1. El cerebro de prueba ya emite los eventos en el orden del real. Los tres pendientes de la feature anterior quedaron resueltos |
+| Cierre de la fase: Reviewer, smoke real y PR a master | en curso | Orchestrator + Reviewer | feature/cierre-fase-1 | — | 2026-12-16 | Configuración de staging (sandbox vacío) y de production (nada liberado) creada fuera de Git; Reviewer lanzado |
 
 ## Bloqueos y dudas abiertas
 
