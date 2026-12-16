@@ -35,16 +35,17 @@ Jarvis Sandbox (página raíz; su ID está en config/staging/sandbox.yaml → no
 │              Start (estimated), Start (actual), End (estimated), End (actual),
 │              fórmulas Overdue (1/0), Due this week (1/0), Cycle days, Delay days)
 │   └── 6 TO-DOs de prueba: hoy, mañana, atrasado, en curso sin fecha, terminado a tiempo, terminado tarde
-└── Overview (vista dashboard con 9 tarjetas, ver § 1.4)
+├── Overview (vista dashboard: no se usa, exige Business)
+└── 9 gráficos sueltos de métricas (ver § 1.3)
 ```
 
 Quedan del primer intento (una base por proyecto) una base "TO-DOs" dentro de "Sandbox Project A" con 5 filas: Jarvis no la usa. Se puede borrar a mano en Notion; el borrado desde la sesión de desarrollo lo bloqueó el control de permisos.
 
-### 1.3 Dashboard de métricas en Notion (validado en el sandbox)
+### 1.3 Métricas en Notion (validadas en el sandbox)
 
-Vista `dashboard` "Overview" sobre `All TO-DOs`, con tarjetas nativas que Notion recalcula solo (también si se edita en Notion sin Jarvis):
+La vista `dashboard` (que agrupa widgets) exige el plan **Business** de Notion. El usuario tiene **Education Plus**, que permite gráficos ilimitados; el plan Free permite uno solo. Por eso las métricas son **9 gráficos sueltos** (`create-view` tipo `chart` con `parent_page_id`) sobre `All TO-DOs`, uno por bloque, arriba de la página raíz. Notion los recalcula solo (también si se edita en Notion sin Jarvis). El usuario los acomoda en columnas a mano si quiere. La vista `dashboard` "Overview" que se creó primero en el sandbox no se usa.
 
-| Tarjeta | Configuración |
+| Gráfico | Configuración |
 | --- | --- |
 | Open TO-DOs | número, cuenta, filtro `Status != Finished` |
 | In progress | número, cuenta, filtro `Status = In progress` |
@@ -56,7 +57,7 @@ Vista `dashboard` "Overview" sobre `All TO-DOs`, con tarjetas nativas que Notion
 | Finished TO-DOs over time | columnas por `End (actual)` (por día; se puede pasar a semanas en Notion) |
 | TO-DOs by project and status | barras por `Project`, apiladas por `Status` |
 
-Hallazgos: el filtro de una vista sobre una fórmula no se aplica (por eso `Overdue` y `Due this week` son 1/0 y se suman); cada tarjeta se agrega en una fila nueva del dashboard y el usuario puede reordenarlas en Notion; por API las fórmulas llegan como referencias `formulaResult://…`, no como valores, así que **Jarvis no las lee**: calcula Hoy/Mañana por su cuenta.
+Hallazgos: el filtro de una vista sobre una fórmula no se aplica (por eso `Overdue` y `Due this week` son 1/0 y se suman); `create-view` con `parent_page_id` agrega el gráfico al final de la página, así que en production se crean antes que el resto del contenido; si el usuario baja al plan Free, solo queda visible el primer gráfico; por API las fórmulas llegan como referencias `formulaResult://…`, no como valores, así que **Jarvis no las lee**: calcula Hoy/Mañana por su cuenta.
 
 ### 1.4 Forma real de las respuestas de Notion (capturada; los IDs van como placeholders)
 
@@ -84,7 +85,7 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 
 | ID | Propuesta | Por qué |
 | --- | --- | --- |
-| D-053 | **Estructura de Notion de Jarvis (reemplaza la parte de D-002 que hablaba de "cada base").** Una página raíz (`Jarvis` en production, `Jarvis Sandbox` en staging) con: el dashboard **Overview** arriba (las 9 tarjetas del § 1.3, nativas y en vivo), la base **Projects** (`Name`, `Status` Planned/Active/Finished, `End (estimated)`) y **una sola base global `All TO-DOs`** (`Name`, `Status` Pending/In progress/Finished, `Project` → Projects, las 4 fechas de D-002 y las fórmulas `Overdue`, `Due this week`, `Cycle days`, `Delay days`). Cada proyecto es una fila de Projects y su página muestra un tablero de sus TO-DOs (vista filtrada). En production, las dos bases viven en una subpágina `Data` y la raíz muestra vistas enlazadas, para que el Overview quede arriba. | Una página de TO-DOs por proyecto más un dashboard general con métricas globales en vivo, como pidió el usuario; las métricas nativas de Notion solo funcionan sobre una base. Además, Refresh lee una sola base. |
+| D-053 | **Estructura de Notion de Jarvis (reemplaza la parte de D-002 que hablaba de "cada base").** Una página raíz (`Jarvis` en production, `Jarvis Sandbox` en staging) con: arriba, los **9 gráficos de métricas** del § 1.3 (nativos y en vivo; requieren Plus o Education Plus), la base **Projects** (`Name`, `Status` Planned/Active/Finished, `End (estimated)`) y **una sola base global `All TO-DOs`** (`Name`, `Status` Pending/In progress/Finished, `Project` → Projects, las 4 fechas de D-002 y las fórmulas `Overdue`, `Due this week`, `Cycle days`, `Delay days`). Cada proyecto es una fila de Projects y su página muestra un tablero de sus TO-DOs (vista filtrada). En production, las dos bases viven en una subpágina `Data` y la raíz muestra primero los gráficos y debajo las vistas enlazadas de Projects y de TO-DOs. | Una página de TO-DOs por proyecto más un dashboard general con métricas globales en vivo, como pidió el usuario; las métricas nativas de Notion solo funcionan sobre una base. Además, Refresh lee una sola base. |
 | D-054 | **`fuentes-notion` v2.** Registra `root_page_id`, `projects: {database_id, data_source_id}` y `todos: {database_id, data_source_id, project_property, status_map, dates}`. Como hay una sola base de TO-DOs, **crear o eliminar proyectos no cambia el archivo**: se escribe una vez al montar la estructura (con aprobación, D-040) y después solo a mano. | Desaparece la necesidad de que el backend escriba configuración. |
 | D-055 | **Lecturas y escrituras deterministas ("exact batch").** Refresh y sincronizar no dependen del texto del modelo: el backend dicta las llamadas exactas (una lista), el cerebro las ejecuta en contexto `exact` con **Haiku** y el backend lee los datos del `tool_response` capturado en `PostToolUse`. En `exact`, cada llamada autorizada se permite **una sola vez**; cualquier otra se rechaza. Extiende D-049 de una llamada a una lista. | El panel tiene que mostrar datos fieles y baratos; el modelo solo transporta. |
 | D-056 | **Herramientas locales de Jarvis** (servidor MCP en proceso del SDK, prefijo `mcp__jarvis__`): `todos_list` (lee la caché, sin gastar Notion), `todo_set_status` (encola el cambio, la misma ruta que el clic), `todos_refresh` (pide una lectura de Notion), `project_create` y `project_finish`. Se catalogan como cualquier herramienta (D-041) con capacidad `todos_notion`. | El diseño exige que la voz y el clic recorran la misma ruta (cola local). Así una orden no escribe en Notion directamente y responder "qué tengo hoy" no gasta Notion. |
@@ -182,8 +183,8 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 ## 10. Feature 8 — Cierre de la fase (Orchestrator + Reviewer)
 
 1. `fuentes-notion.yaml` de staging con la estructura del sandbox (lo escribe el Orchestrator al empezar la feature 4, con los IDs del § 1.2).
-2. **Smoke real en staging** (Reviewer bajo 70 % de cuota; si no, el usuario con `SMOKE_MANUAL.md`): Refresh muestra los TO-DOs del sandbox en Hoy/Mañana; marcar uno y sincronizar escribe estado y fecha real en Notion y el Overview lo refleja; crear un proyecto por orden y deshacerlo; finalizar un proyecto y aceptar la propuesta de eliminarlo (aquí se captura la forma del borrado confirmado); una orden que intente escribir fuera del sandbox se rechaza.
-3. **Production:** con el OK del usuario, el Orchestrator monta la estructura de D-053 vacía en la raíz `Jarvis` (subpágina `Data` con las dos bases; en la raíz, el Overview arriba y las vistas enlazadas debajo) y el `fuentes-notion` de production; el usuario agrega un proyecto y un par de TO-DOs reales en Notion, a mano; Refresh en production los muestra (solo lectura) y el Overview muestra sus métricas.
+2. **Smoke real en staging** (Reviewer bajo 70 % de cuota; si no, el usuario con `SMOKE_MANUAL.md`): Refresh muestra los TO-DOs del sandbox en Hoy/Mañana; marcar uno y sincronizar escribe estado y fecha real en Notion y los gráficos de métricas lo reflejan; crear un proyecto por orden y deshacerlo; finalizar un proyecto y aceptar la propuesta de eliminarlo (aquí se captura la forma del borrado confirmado); una orden que intente escribir fuera del sandbox se rechaza.
+3. **Production:** con el OK del usuario, el Orchestrator monta la estructura de D-053 vacía en la raíz `Jarvis` (subpágina `Data` con las dos bases; en la raíz, los gráficos de métricas arriba y las vistas enlazadas debajo) y el `fuentes-notion` de production; el usuario agrega un proyecto y un par de TO-DOs reales en Notion, a mano; Refresh en production los muestra (solo lectura) y los gráficos muestran sus métricas.
 4. Reporte, `DECISIONS.md` al día, PR `development` → `master` con el OK del usuario, ledger limpio.
 5. Se propone **liberar `todos_notion` en production** (D-028): decide el usuario.
 
