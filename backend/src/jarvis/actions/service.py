@@ -229,9 +229,11 @@ class ActionsService:
             return ActionOutcome(ok=False, status=None, reason="internal_error")
 
     def _log_failure(self, where: str, exc: BaseException) -> None:
+        # The exception name goes in ``reason``: the formatter writes no other field (D-050).
         self._logger.error(
-            "action operation failed",
-            extra={"event": "action", "where": where, "error": type(exc).__name__},
+            "action operation failed: %s",
+            where,
+            extra={"event": "action", "reason": type(exc).__name__},
         )
 
 
