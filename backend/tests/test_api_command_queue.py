@@ -396,8 +396,8 @@ class OutcomeActions:
 
 
 OPERATIONS: dict[str, str] = {"undo": "undone", "accept": "accepted", "reject": "rejected"}
-NO_TRANSITION = ("not_found", "invalid_state", "not_undoable", "state_changed")
-TRANSITIONED = ("undo_failed", "failed", "expired")
+NO_TRANSITION = ("not_found", "invalid_state", "not_undoable", "state_changed", "internal_error")
+TRANSITIONED = ("undo_failed", "failed", "expired", "internal_error")
 
 
 def _enqueue_operation(queue: CommandQueue, operation: str) -> Accepted:

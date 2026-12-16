@@ -10,7 +10,8 @@ events on the bus:
 - The ``action`` events of an order carry its ``command_id``: the worker sets the ContextVar
   ``current_command_id`` while the job runs, and the bus publisher in ``app.py`` reads it.
 - An undo, accept or reject that the service refused with a reason that changed nothing
-  (``NO_TRANSITION_REASONS``) becomes an ``error`` of kind ``action_rejected``. A refusal that
+  (``NO_TRANSITION_REASONS``, or the guard's ``internal_error`` without status) becomes an
+  ``error`` of kind ``action_rejected``. A refusal that
   did change the status only produces its ``action`` event.
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
@@ -67,6 +68,9 @@ ACTION_REJECTED_KIND = "action_rejected"
 NO_TRANSITION_REASONS: frozenset[str] = frozenset(
     {"not_found", "invalid_state", "not_undoable", "state_changed"}
 )
+# ``internal_error`` is also a filter rule that a real transition can carry (``undo_failed``).
+# The service's own guard answers it with no status; a transition always carries one.
+INTERNAL_REASON = "internal_error"
 
 _CURRENT_COMMAND: ContextVar[str | None] = ContextVar("jarvis_command_id", default=None)
 
@@ -196,11 +200,7 @@ class CommandQueue:
         """Run one action operation. ``verb`` names the wanted state in the rejection message."""
         await self._actions.expire_stale()
         outcome = await operation(action_id)
-        if (
-            isinstance(outcome, ActionOutcome)
-            and not outcome.ok
-            and outcome.reason in NO_TRANSITION_REASONS
-        ):
+        if isinstance(outcome, ActionOutcome) and _refused_without_transition(outcome):
             self._publish(
                 ErrorEvent(
                     command_id=_CURRENT_COMMAND.get(),
@@ -225,6 +225,14 @@ class CommandQueue:
                 payload=StatusPayload(state="idle", position=None),
             )
         )
+
+
+def _refused_without_transition(outcome: ActionOutcome) -> bool:
+    if outcome.ok:
+        return False
+    if outcome.reason in NO_TRANSITION_REASONS:
+        return True
+    return outcome.reason == INTERNAL_REASON and outcome.status is None
 
 
 def action_event(change: ActionChange, *, command_id: str | None, ts: datetime) -> ActionEvent:

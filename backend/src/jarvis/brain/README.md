@@ -20,7 +20,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 
 - `base.py`: contrato, eventos, `QuotaInfo`.
 - `hooks.py`: `ToolGate` con `pre_tool_use(call, ctx) -> Decision` (filtro + `log_tool_event`) y `post_tool_use(call, response, ctx)` (procedencia y el callback `on_executed`, que recibe cada llamada permitida con su respuesta; el registro de acciones lo usa).
-- `fake.py`: `FakeBrain(cassette_dir, tool_filter, provenance, *, on_executed=None)`.
+- `fake.py`: `FakeBrain(cassette_dir, tool_filter, provenance, *, on_executed=None)`. Emite sus eventos de forma perezosa, como el cerebro real: un `ToolUse` llega al consumidor antes de que corra el `on_executed` de esa herramienta (`action done`). Una excepción deja los eventos ya emitidos y termina en `internal_error`.
 - `sdk.py`: `SdkBrain(settings, tool_filter, provenance, profile_config, *, client_factory, clock, on_executed=None)`. Opciones del SDK, hooks, `can_use_tool` (red de seguridad), traducción de mensajes y ejecución de órdenes EXACT. `on_executed` va al `ToolGate` igual que en `FakeBrain`: una escritura permitida llega al callback con su respuesta (la feature 5 lo conecta con `ActionsRegistry.record_executed`).
 - `session.py`: `SdkSession`, el cliente vivo y su reinicio por inactividad (D-039). Recibe el reloj por inyección.
 - `quota.py`: `quota_from_raw(raw)`, normaliza `rate_limit_info.raw.unifiedWindows` (D-032) a porcentaje. Nunca lanza.
