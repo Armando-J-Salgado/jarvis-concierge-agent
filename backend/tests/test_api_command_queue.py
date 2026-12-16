@@ -9,7 +9,9 @@ import pytest
 from support_actions import SENTINEL, ScriptedBrain
 
 from jarvis.actions.changes import ActionChange
+from jarvis.actions.service import ActionOutcome
 from jarvis.api.command_queue import (
+    Accepted,
     CommandQueue,
     QueueFullError,
     action_event,
@@ -372,3 +374,89 @@ def test_proposal_event_has_no_command_id_outside_an_order() -> None:
 
     assert event.command_id is None
     assert event.model_dump(mode="json")["v"] == 1
+
+
+@dataclass
+class OutcomeActions:
+    """Answers every operation with the same ``ActionOutcome`` (the service is not involved)."""
+
+    outcome: ActionOutcome
+
+    async def undo(self, action_id: int) -> object:
+        return self.outcome
+
+    async def accept(self, action_id: int) -> object:
+        return self.outcome
+
+    async def reject(self, action_id: int) -> object:
+        return self.outcome
+
+    async def expire_stale(self) -> int:
+        return 0
+
+
+OPERATIONS: dict[str, str] = {"undo": "undone", "accept": "accepted", "reject": "rejected"}
+NO_TRANSITION = ("not_found", "invalid_state", "not_undoable", "state_changed")
+TRANSITIONED = ("undo_failed", "failed", "expired")
+
+
+def _enqueue_operation(queue: CommandQueue, operation: str) -> Accepted:
+    if operation == "undo":
+        return queue.enqueue_undo(7)
+    if operation == "accept":
+        return queue.enqueue_accept(7)
+    return queue.enqueue_reject(7)
+
+
+@pytest.mark.parametrize("operation", sorted(OPERATIONS))
+@pytest.mark.parametrize("reason", NO_TRANSITION)
+async def test_refused_action_without_transition_emits_action_rejected(
+    bus: EventBus, operation: str, reason: str
+) -> None:
+    subscription = bus.subscribe()
+    actions = OutcomeActions(ActionOutcome(ok=False, status=None, reason=reason))
+    queue = CommandQueue(bus, ScriptedBrain(), actions, maxsize=20, clock=_clock)
+    worker = asyncio.create_task(queue.run())
+
+    accepted = _enqueue_operation(queue, operation)
+    await _settle()
+    worker.cancel()
+
+    errors = [e for e in _drain(subscription) if isinstance(e, ErrorEvent)]
+    assert [(e.command_id, e.payload.kind, e.payload.message) for e in errors] == [
+        (
+            accepted.command_id,
+            "action_rejected",
+            f"action not {OPERATIONS[operation]}: {reason}",
+        )
+    ]
+
+
+@pytest.mark.parametrize("operation", sorted(OPERATIONS))
+@pytest.mark.parametrize("reason", TRANSITIONED)
+async def test_refused_action_with_a_transition_only_emits_its_action_event(
+    bus: EventBus, operation: str, reason: str
+) -> None:
+    subscription = bus.subscribe()
+    actions = OutcomeActions(ActionOutcome(ok=False, status="undo_failed", reason=reason))
+    queue = CommandQueue(bus, ScriptedBrain(), actions, maxsize=20, clock=_clock)
+    worker = asyncio.create_task(queue.run())
+
+    _enqueue_operation(queue, operation)
+    await _settle()
+    worker.cancel()
+
+    assert not [e for e in _drain(subscription) if isinstance(e, ErrorEvent)]
+
+
+async def test_successful_action_emits_no_error(bus: EventBus) -> None:
+    subscription = bus.subscribe()
+    actions = OutcomeActions(ActionOutcome(ok=True, status="undone", reason=None))
+    queue = CommandQueue(bus, ScriptedBrain(), actions, maxsize=20, clock=_clock)
+    worker = asyncio.create_task(queue.run())
+
+    queue.enqueue_undo(7)
+    await _settle()
+    worker.cancel()
+
+    assert not [e for e in _drain(subscription) if isinstance(e, ErrorEvent)]

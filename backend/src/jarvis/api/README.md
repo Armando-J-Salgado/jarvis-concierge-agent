@@ -35,6 +35,8 @@ Posición: cuenta las órdenes por delante **incluida la que se ejecuta**, más 
 
 Un fallo del cerebro o del servicio emite `error` con `kind: "internal_error"` y un mensaje fijo, sin la excepción ni el texto de la orden. El worker sigue vivo para la siguiente.
 
+Un deshacer, aceptar o rechazar que el servicio rechaza sin cambiar el estado (motivos `not_found`, `invalid_state`, `not_undoable`, `state_changed`) emite `error` con `kind: "action_rejected"` y el `command_id` de la orden, con el mensaje fijo `action not undone: <motivo>` (o `accepted` / `rejected`). Si el rechazo sí cambió el estado (`undo_failed`, `failed`, `expired`), solo sale el evento `action`.
+
 Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` también van por la cola. Antes de cada deshacer, aceptar o rechazar se caducan las propuestas vencidas. Su resultado llega como evento `action`, no como `done`.
 
 ## Tabla de rutas

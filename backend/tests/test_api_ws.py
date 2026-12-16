@@ -247,6 +247,23 @@ def test_undo_emits_undone_with_the_undo_order_id(session: Session) -> None:
     assert [item["status"] for item in session.get("/actions").json()] == ["undone"]
 
 
+def test_undo_of_an_unknown_action_emits_action_rejected_with_the_undo_order_id(
+    session: Session,
+) -> None:
+    with session.connect(session.token) as ws:
+        undo = session.post("/actions/99/undo").json()
+        messages = _until_idle(ws)
+
+    errors = _of(messages, "error")
+    assert [(e["command_id"], e["payload"]) for e in errors] == [
+        (
+            undo["command_id"],
+            {"kind": "action_rejected", "message": "action not undone: not_found"},
+        )
+    ]
+    assert not _of(messages, "action")
+
+
 def test_proposal_emits_pending_without_an_order_id(session: Session) -> None:
     with session.connect(session.token) as ws:
         _portal_of(session.client).call(_propose_label, session.services.registry)
