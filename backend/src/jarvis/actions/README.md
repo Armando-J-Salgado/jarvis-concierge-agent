@@ -7,7 +7,9 @@ Registro de lo que Jarvis ejecuta y de lo que propone, y las operaciones para de
 Dos piezas, sin dependencia circular:
 
 ```python
-registry = ActionsRegistry(ActionsRepository(conn), clock=clock)
+registry = ActionsRegistry(
+    ActionsRepository(conn), clock=clock, publish=publish
+)  # publish opcional
 filter_ = ToolFilter(CATALOG, releases, provenance, registry.is_jarvis_event)  # D-037
 brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_executed)
 service = ActionsService(registry, brain, publish, clock=clock)
@@ -15,6 +17,7 @@ service = ActionsService(registry, brain, publish, clock=clock)
 
 - `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `is_jarvis_event` (consulta del filtro), `propose`, `get`, `transition`, `set_inverse`, y la ranura de la respuesta en contexto exact (`start_exact`, `take_exact`, `inverse_for`).
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
+- `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
 ## Estados
 
@@ -64,7 +67,11 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 ## Publicación (D-050)
 
-`publish` recibe un `ActionChange(action_id, action_type, status, capability, description, reason)` por cada transición. Nunca incluye `call_json`, la inversa ni valores del input. Puede ser síncrono o `Awaitable`; si falla, se loguea y el cambio de estado ya está hecho.
+`publish` recibe un `ActionChange(action_id, action_type, status, capability, description, reason)` por cada cambio. Nunca incluye `call_json`, la inversa ni valores del input.
+
+- **Servicio:** cada transición (deshacer, aceptar, rechazar, caducar). Puede ser síncrono o `Awaitable`; si falla, se loguea y el cambio de estado ya está hecho.
+- **Registro (`ActionsRegistry(..., publish=...)`, síncrono):** el alta de una acción `done` (hook `record_executed`) y el alta de una propuesta `pending` (`propose`). Es un callable síncrono opcional; sin él, el registro no publica. Si falla, el alta ya está hecha: se loguea el nombre de la excepción y nada más, y no se propaga al hook.
+- En la API (`jarvis.api.app`), ambos usan el mismo publicador: convierte el cambio en un evento `action` y toma el `command_id` de la orden en curso (`current_command_id()`); fuera de una orden, `null`.
 
 ## Resultado de las operaciones
 
@@ -73,14 +80,14 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 ## Limitaciones conocidas
 
 - El cerebro ejecuta antes de que el estado cambie. Si el almacén falla justo después de una ejecución correcta, la acción queda en su estado anterior (una propuesta podría volver a ejecutarse si se acepta de nuevo). Riesgo aceptado en la fase 1.
-- El alta de una acción `done` (hecha por el hook) no emite evento: `publish` solo cubre las transiciones del servicio. La feature 5 debe cubrir el alta.
 - `is_jarvis_event` comprueba el `eventId` y no el `calendarId`.
 - Errores de conector y `SdkBrain`: `SdkBrain` engancha solo `PostToolUse`. El SDK tiene además `PostToolUseFailure`, que no se engancha; por eso una llamada que falla no llega al registro, y el filtro de `record_executed` descarta igualmente cualquier respuesta con `isError: true` o `error`. La forma real de `tool_response` en errores de MCP no está capturada todavía: queda por confirmar en la fase 2 (como el resto de las formas de respuesta).
 
 ## Archivos clave
 
 - `registry.py`: `ActionsRegistry`, `ALLOWED_TRANSITIONS`, `DESCRIPTIONS` (frases fijas por herramienta), `canonical_call_json`, `is_connector_error`.
-- `service.py`: `ActionsService`, `ActionChange`, `ActionOutcome`.
+- `changes.py`: `ActionChange`.
+- `service.py`: `ActionsService`, `ActionOutcome`.
 - Persistencia: `jarvis.store.repositories.ActionsRepository` (`transition`, `set_inverse`).
 
 ## Cómo probar
@@ -88,7 +95,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_actions_registry.py tests/test_actions_service.py tests/test_store.py
+uv run pytest tests/test_actions_registry.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
 ```
 
 Usan FakeBrain con cassettes escritas en `tmp_path`, el filtro real, SQLite en `tmp_path` y un reloj falso (`tests/support_actions.py`). Ninguna prueba toca conectores ni la cuenta.
