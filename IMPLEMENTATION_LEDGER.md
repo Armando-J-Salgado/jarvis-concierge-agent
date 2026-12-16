@@ -1,13 +1,23 @@
-# Ledger de implementación
+﻿# Ledger de implementación
 
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: ninguna · Última fase cerrada: 1 — Núcleo del backend (PR #23 a `master`, 2026-12-16; reporte en `tools/qa-analysis/reports/phase1-2026-12-16.md`; revisión manual del usuario sin cambios en Enviados ni en el calendario)
+Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
+Inicio: 2026-12-16 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 41 % / 17 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
+| Plan de la fase 2, sandbox de Notion y decisiones D-053 a D-058 | terminada | Orchestrator | feature/plan-fase-2 | #25 | 2026-12-16 | Plan aprobado por el usuario; D-053 a D-058 registradas. Sandbox en Notion: Projects, base global All TO-DOs con 6 TO-DOs de prueba, tablero por proyecto y 9 gráficos de métricas en plegables (Education Plus; el dashboard de widgets exige Business) |
+| Lectores reales de Notion y `fuentes-notion` v2 | pendiente | Coder | feature/notion-lectores | — | — | — |
+| Llamadas exactas en lote y herramientas locales | pendiente | Coder | feature/exact-lote | — | — | — |
+| TO-DOs: lectura, caché, cola local y sincronización | pendiente | Coder | feature/todos-backend | — | — | — |
+| Proyectos de Notion: crear, finalizar y eliminar con propuesta | pendiente | Coder | feature/proyectos-notion | — | — | — |
+| Dashboard base: distribución, barra de órdenes, cuota y acciones | pendiente | Coder | feature/dashboard-base | — | — | — |
+| Panel de TO-DOs y pruebas e2e | pendiente | Coder | feature/panel-todos | — | — | — |
+| Cierre de la fase: Reviewer, smoke real y PR a master | pendiente | Orchestrator + Reviewer | — | — | — | — |
 
 ## Bloqueos y dudas abiertas
 
-- (ninguno)
+- La forma de la respuesta de un borrado confirmado en Notion queda sin capturar (el control de permisos de la sesión de desarrollo bloqueó el borrado de prueba); se captura en el cierre con Jarvis en staging.
+- Restos en el sandbox que el usuario puede borrar a mano (el borrado desde la sesión está bloqueado): la base "TO-DOs" vieja dentro de "Sandbox Project A" y la vista dashboard "Overview" al final de "Jarvis Sandbox". Jarvis no los usa.
