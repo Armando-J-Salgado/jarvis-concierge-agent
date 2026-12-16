@@ -19,3 +19,8 @@ tools/spikes/results/
 tools/qa-analysis/artifacts/
 *.log
 sbom*.json
+
+# Per-profile configuration and local data (D-045)
+config/staging/
+config/production/
+data/

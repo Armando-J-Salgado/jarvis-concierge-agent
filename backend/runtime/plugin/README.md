@@ -1,0 +1,29 @@
+# backend/runtime/plugin
+
+Plugin local de skills del runtime de Jarvis (D-030). Es el único lugar donde el cerebro (`SdkBrain`) puede cargar skills: el runtime no lee `CLAUDE.md`, ni configuración de usuario o de proyecto (`setting_sources=[]`).
+
+## Estado
+
+**Vacío hasta la fase 2.** `.claude-plugin/plugin.json` identifica el plugin (`name: "jarvis"`) y basta por ahora. Los skills (carpetas `skills/<nombre>/SKILL.md`) llegan con las capacidades de la fase 2. Nada aquí toca conectores ni datos del usuario.
+
+## Cómo lo carga `SdkBrain`
+
+`backend/src/jarvis/brain/sdk.py` pasa la ruta del plugin al Agent SDK en cada sesión:
+
+- `plugins=[{"type": "local", "path": <backend/runtime/plugin>}]`.
+- `cwd` apunta a `backend/runtime/`, nunca a la raíz del repositorio.
+- `setting_sources=[]`: ninguna otra fuente de skills o de configuración entra al runtime.
+
+## Reglas del runtime (D-047)
+
+Las reglas y la personalidad de Jarvis no viven en el plugin sino en `backend/runtime/SYSTEM.md`. `SdkBrain` lo lee y lo agrega al prompt de sistema (`system_prompt.append`), seguido de una línea con el perfil activo:
+
+```
+Active profile: staging.
+```
+
+El archivo `SYSTEM.md` lo redacta el Orchestrator y lo aprueba el usuario; el código no lo modifica.
+
+## Cómo probar
+
+Desde `backend/`: `uv run pytest tests/test_brain_sdk.py` (el cliente del SDK va simulado; no se carga el plugin real). La carga real del plugin se ve solo con una orden al cerebro real, que no corre en CI.

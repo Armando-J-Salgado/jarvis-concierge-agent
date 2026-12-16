@@ -1,0 +1,4 @@
+# Fallback for an exact request with no cassette of its own: the authorized call runs
+# as a tool step with this response (configurable).
+profile: staging
+response: {id: "evt_1"}

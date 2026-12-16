@@ -1,0 +1,81 @@
+# jarvis.brain
+
+El cerebro: el componente intercambiable que procesa una orden. Dos implementaciones del mismo protocolo: `FakeBrain` (cassettes YAML, para pruebas y desarrollo) y `SdkBrain` (Claude Agent SDK con la cuenta personal, D-029). Ambas pasan cada herramienta por el mismo `ToolFilter` y registran la procedencia igual (`hooks.py`).
+
+## Contrato (`base.py`)
+
+- `BrainRequest(text, context=Context.CHAT, exact_call=None, model="sonnet")`. Con `context=EXACT` exige `exact_call` (si no, `ValueError`).
+- Eventos (`BrainEvent`, dataclasses inmutables):
+  - `Status(state)`: `thinking` al empezar, `acting` antes de cada decisión de herramienta.
+  - `Text(delta)`: texto del asistente.
+  - `ToolUse(name, allowed, reason, rule)`: decisión del filtro. Nunca lleva los argumentos (D-050).
+  - `Quota(info: QuotaInfo)`: uso de las ventanas de 5 h y 7 días, en porcentaje.
+  - `Done(session_id)`: fin del turno.
+  - `Error(kind, message)`: el turno termina con él. Los `kind` son fijos: `no_cassette`, `bad_cassette`, `internal_error` (fake); `brain_unavailable`, `brain_restarted`, `exact_failed`, `sdk_error`, `post_tool_failed`, y los `simulated` o los que defina un cassette (fake).
+- `Brain` (Protocol): `run(request) -> AsyncIterator[BrainEvent]`, `reset_session()`, `aclose()`.
+
+Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver `tools/README.md`).
+
+## Archivos clave
+
+- `base.py`: contrato, eventos, `QuotaInfo`.
+- `hooks.py`: `ToolGate` con `pre_tool_use(call, ctx) -> Decision` (filtro + `log_tool_event`) y `post_tool_use(call, response, ctx)` (procedencia y el callback `on_executed`, que recibe cada llamada permitida con su respuesta; el registro de acciones lo usa).
+- `fake.py`: `FakeBrain(cassette_dir, tool_filter, provenance, *, on_executed=None)`. Emite sus eventos de forma perezosa, como el cerebro real: un `ToolUse` llega al consumidor antes de que corra el `on_executed` de esa herramienta (`action done`). Una excepción deja los eventos ya emitidos y termina en `internal_error`.
+- `sdk.py`: `SdkBrain(settings, tool_filter, provenance, profile_config, *, client_factory, clock, on_executed=None)`. Opciones del SDK, hooks, `can_use_tool` (red de seguridad), traducción de mensajes y ejecución de órdenes EXACT. `on_executed` va al `ToolGate` igual que en `FakeBrain`: una escritura permitida llega al callback con su respuesta (la feature 5 lo conecta con `ActionsRegistry.record_executed`).
+- `session.py`: `SdkSession`, el cliente vivo y su reinicio por inactividad (D-039). Recibe el reloj por inyección.
+- `quota.py`: `quota_from_raw(raw)`, normaliza `rate_limit_info.raw.unifiedWindows` (D-032) a porcentaje. Nunca lanza.
+
+### Decisiones de diseño del SDK
+
+- Opciones (D-030, D-031, D-042, D-047): `setting_sources=[]`, `plugins=[local: backend/runtime/plugin]`, `cwd=backend/runtime`, `env={"CLAUDE_CONFIG_DIR": ...}` (nunca `ANTHROPIC_API_KEY`), `tools=["ToolSearch", "Skill", "WebSearch", "WebFetch"]` (la opción `tools` existe en la versión fijada, 0.2.193), `disallowed_tools=PROHIBITED_TOOL_NAMES`, system prompt `claude_code` con `append` = `runtime/SYSTEM.md` más una línea con el perfil.
+- El `PreToolUse` devuelve siempre `allow` o `deny` con el `reason` del filtro. Si una llamada llega a `can_use_tool`, se niega con `rule="safety_net"`.
+- Los hooks corren dentro del lector del SDK; reportan a la orden en curso por una cola. La orden se procesa en una tarea aparte que lee el cliente.
+- Una orden a la vez: un `asyncio.Lock` serializa `run` (D-048).
+- Las órdenes EXACT usan un cliente efímero con su propio canal y su instrucción fija en inglés (`Call the tool <name> exactly once with exactly this JSON input: ...`). No tocan el hilo de la conversación.
+- Si el cliente lanza una excepción durante una orden, se emite `Error(kind="brain_restarted")`, se cierra y el siguiente `run` abre uno nuevo.
+
+## Cassettes de `FakeBrain`
+
+Cada `*.yaml` de la carpeta es un turno (ejemplos en `tests/fixtures/brain/`):
+
+```yaml
+match: "agenda de mañana"        # texto exacto, o:  match: {regex: "^lista .*"}
+profile: staging                 # opcional; staging por defecto
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__list_events"
+      input: {calendarId: "primary"}
+      response: {items: []}      # respuesta que el conector devolvería
+  - text: "No tienes eventos mañana."
+  - quota: {five_hour_pct: 16.0, seven_day_pct: 4.0, five_hour_resets_at: 1797221400, seven_day_resets_at: 1797642000}
+  - error: {kind: "simulated", message: "fallo simulado"}   # termina el turno
+```
+
+- Cada paso tiene exactamente una clave (`text`, `tool`, `quota` o `error`). Una clave de más o un tipo incorrecto hace un `Error(kind="bad_cassette")` que nombra el archivo.
+- Un paso `tool` pasa por `ToolGate`. Si se permite, se registra la procedencia; si se rechaza, no hay post (no se ejecuta nada).
+- Una orden EXACT sin cassette propio emite la llamada autorizada como paso `tool`. Su respuesta se configura en `exact.yaml` (`response:`, y `profile:`); ese archivo no es un turno. Una orden EXACT con cassette propio usa los pasos de ese cassette, así que un argumento distinto del autorizado se rechaza con `rule="context"`.
+- Sin cassette que coincida (y sin ser EXACT): `Error(kind="no_cassette")`.
+
+## Cómo probar
+
+Desde `backend/` (PowerShell):
+
+```powershell
+uv run pytest tests/test_brain_base.py tests/test_brain_quota.py tests/test_brain_hooks.py   # contrato, cuota, adaptadores
+uv run pytest tests/test_brain_fake.py                                                       # FakeBrain con cassettes
+uv run pytest tests/test_brain_session.py tests/test_brain_sdk.py                            # sesión y SdkBrain con cliente simulado (incluye on_executed)
+```
+
+Las pruebas nunca usan la cuenta ni conectores: `tests/support_sdk.py` trae un `ScriptedClient` que reproduce mensajes y llama a los hooks como lo haría la CLI. Los archivos de apoyo son `tests/support_brain.py` (filtro real con almacén en memoria) y `tests/support_sdk.py`.
+
+## Smoke manual (no corre en CI)
+
+Primera prueba real del cerebro, con la cuenta personal (`CLAUDE_CONFIG_DIR`, sin API key). Desde `backend/`:
+
+```powershell
+uv run python scripts/brain_smoke.py
+```
+
+Envía dos órdenes en staging con config vacía: una lectura de calendario y un intento de enviar correo. Imprime solo tipos de evento, nombres de herramienta, `allowed`, `rule` y la cuota. Nunca imprime texto de respuestas ni contenido. Su base y su log van a una carpeta temporal (`jarvis-smoke-*` en `%TEMP%`) que el script no borra; el log solo contiene identificadores y decisiones (D-050).
+
+Si el envío se permitiera, es un bloqueo crítico: no seguir y reportarlo.

@@ -1,0 +1,78 @@
+# jarvis.api
+
+La API local de Jarvis: HTTP para dar órdenes y leer el estado, y un WebSocket que emite todos los eventos. Escucha solo en `127.0.0.1:8765` (D-046). Las órdenes y las operaciones de acciones pasan por una cola con un solo worker (D-048).
+
+## Cómo arrancarla
+
+Desde `backend/`:
+
+```powershell
+uv run python -m jarvis
+```
+
+Imprime la URL y la **ruta** del archivo del token (`data/session.token`), nunca el token. Si la configuración del perfil no es válida, imprime el motivo y sale con código 1. El access log de uvicorn está apagado (`access_log=False`): el token viaja en la query del WebSocket y no debe quedar en ningún log.
+
+Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` o `sdk`), `JARVIS_DATA_DIR`, `JARVIS_CONFIG_DIR`, `JARVIS_CASSETTE_DIR` (cassettes del `FakeBrain`), `JARVIS_QUEUE_MAX` (20 por defecto).
+
+## Archivos clave
+
+- `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos.
+- `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
+- `routes.py`: las rutas HTTP.
+- `ws.py`: el WebSocket de eventos.
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services`.
+
+## Flujo de una orden
+
+1. `POST /command {text}` valida el cuerpo (1 a 4000 caracteres, sin campos extra). Si la cola está llena, responde **429**.
+2. La cola genera `command_id` (hex de 32), emite `status queued` con su `position` y responde **202 `{command_id, position}`**.
+3. El worker toma la orden (la deja fijada como `current_command_id`) y llama a `Brain.run`.
+4. Cada `BrainEvent` se publica en el bus con ese `command_id`: `status thinking`, `tool`, `text`, `quota`, `done` o `error`. Las acciones que la orden crea (`done`) salen con su `command_id` desde el registro.
+5. Al terminar, si la cola está vacía, `status idle` con `command_id: null`.
+
+Posición: cuenta las órdenes por delante **incluida la que se ejecuta**, más uno. Con el worker libre, la primera recibe 1; una orden enviada mientras otra corre recibe 2.
+
+Un fallo del cerebro o del servicio emite `error` con `kind: "internal_error"` y un mensaje fijo, sin la excepción ni el texto de la orden. El worker sigue vivo para la siguiente.
+
+Un deshacer, aceptar o rechazar que el servicio rechaza sin cambiar el estado (motivos `not_found`, `invalid_state`, `not_undoable`, `state_changed`, o `internal_error` sin estado, que es el fallo interno del servicio) emite `error` con `kind: "action_rejected"` y el `command_id` de la orden, con el mensaje fijo `action not undone: <motivo>` (o `accepted` / `rejected`). Si el rechazo sí cambió el estado (`undo_failed`, `failed`, `expired`), solo sale el evento `action`.
+
+Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` también van por la cola. Antes de cada deshacer, aceptar o rechazar se caducan las propuestas vencidas. Su resultado llega como evento `action`, no como `done`.
+
+## Tabla de rutas
+
+| Ruta | Token | Qué hace |
+| --- | --- | --- |
+| `POST /command` `{text}` | sí | Encola la orden → `202 {command_id, position}`; `429` si la cola está llena |
+| `WS /ws?token=` | sí | Envía la última `quota` y el último `status` y luego todos los eventos |
+| `GET /quota` | sí | Última cuota (`five_hour_pct`, …) o `{"status": "unknown"}` |
+| `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale` |
+| `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
+| `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
+| `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
+
+`GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.
+
+Los errores al cliente son frases fijas en inglés (D-051). Un cuerpo inválido responde 422 sin repetir el contenido enviado.
+
+## Modelo de seguridad (D-046)
+
+- **Host:** `TrustedHostMiddleware` solo acepta `127.0.0.1` y `localhost`. Responde **400** en HTTP (también `/health`) y en el WebSocket (el handshake se rechaza con 400).
+- **Origin:** si el navegador lo envía, debe ser `http://127.0.0.1:<port>`, `http://localhost:<port>` o `http://localhost:5173`. En HTTP, **403**. En el WebSocket, el servidor cierra antes de aceptar con código **1008**, así que el handshake se rechaza. Sin `Origin` (clientes que no son navegador), pasa si el token es correcto.
+- **Token:** `secrets.token_urlsafe(32)` en cada arranque, escrito de forma atómica (archivo temporal y rename) en `data/session.token`. HTTP lo recibe en `X-Jarvis-Token`; el WebSocket, en `?token=`. Se compara con `hmac.compare_digest`. Falta o no coincide: **401** en HTTP; en el WebSocket, cierre **1008** antes de aceptar.
+- **CORS:** solo para los tres orígenes anteriores, con `X-Jarvis-Token` permitido.
+- **Sin documentación pública:** `/docs`, `/redoc` y `/openapi.json` están apagados.
+- **Logs:** ninguno registra el token, el texto de la orden ni respuestas (D-050). `access_log=False` no basta: uvicorn escribe la URL del WebSocket (con `?token=`) en las líneas de su logger `uvicorn.error`. Por eso `__main__.py` apaga la configuración de logs de uvicorn (`log_config=None`) y envía esas líneas por `RedactTokenFilter`, que oculta el valor (`token=***`).
+
+## Cómo probar
+
+Desde `backend/`:
+
+```powershell
+uv run pytest tests/test_api_security.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+```
+
+- HTTP con `httpx.AsyncClient` sobre `ASGITransport`; el lifespan se arranca con `app.router.lifespan_context(app)`.
+- WebSocket y el resto de la prueba de extremo a extremo con `starlette.testclient.TestClient` (app y worker en el mismo bucle).
+- El cerebro es el `FakeBrain` con cassettes en `tmp_path` (`tests/support_api.py`). Ninguna prueba toca conectores ni la cuenta.
+- Las esperas usan `asyncio.wait_for` con timeout corto, no `sleep`.

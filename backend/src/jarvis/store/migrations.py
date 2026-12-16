@@ -1,0 +1,123 @@
+"""Versioned schema migrations, applied in order inside one transaction (D-044).
+
+Each migration is ``(version, statements)``. Pending migrations run in order inside a
+single transaction. Statements run one by one (not through ``executescript``, which
+would commit early). The applied version is stored in the ``meta`` table under
+``schema_version``.
+"""
+
+import sqlite3
+from collections.abc import Sequence
+
+Migration = tuple[int, tuple[str, ...]]
+
+SCHEMA_VERSION_KEY = "schema_version"
+
+MIGRATIONS: tuple[Migration, ...] = (
+    (
+        1,
+        (
+            """
+            CREATE TABLE meta (
+                key   TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE actions (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                type        TEXT NOT NULL CHECK (type IN ('executed', 'proposed')),
+                capability  TEXT NOT NULL,
+                description TEXT NOT NULL,
+                call_json   TEXT NOT NULL,
+                inverse_json TEXT,
+                status      TEXT NOT NULL CHECK (status IN (
+                    'pending', 'done', 'undone', 'undo_failed',
+                    'accepted', 'rejected', 'expired', 'failed'
+                )),
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL,
+                expires_at  TEXT
+            )
+            """,
+            """
+            CREATE TABLE observed_resources (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                resource_type TEXT NOT NULL,
+                resource_id   TEXT NOT NULL,
+                source_tool   TEXT NOT NULL,
+                observed_at   TEXT NOT NULL,
+                UNIQUE (resource_type, resource_id)
+            )
+            """,
+            """
+            CREATE TABLE cache (
+                key        TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE queue (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind         TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status       TEXT NOT NULL CHECK (status IN ('pending', 'done', 'failed')),
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE progress (
+                key        TEXT PRIMARY KEY,
+                value      TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+        ),
+    ),
+    (
+        2,
+        # The reason of the last status change: a code (a filter rule or a fixed reason), never
+        # connector text (D-050). Rows from version 1 keep NULL.
+        ("ALTER TABLE actions ADD COLUMN reason TEXT NULL",),
+    ),
+)
+
+
+def _current_version(conn: sqlite3.Connection) -> int:
+    has_meta = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'"
+    ).fetchone()
+    if has_meta is None:
+        return 0
+    row = conn.execute("SELECT value FROM meta WHERE key = ?", (SCHEMA_VERSION_KEY,)).fetchone()
+    return int(row[0]) if row is not None else 0
+
+
+def migrate(conn: sqlite3.Connection, migrations: Sequence[Migration] = MIGRATIONS) -> None:
+    """Apply every migration newer than the stored version, all in one transaction.
+
+    Safe to run repeatedly: when nothing is pending it does nothing.
+    """
+    current = _current_version(conn)
+    pending = [
+        (version, statements) for version, statements in sorted(migrations) if version > current
+    ]
+    if not pending:
+        return
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for version, statements in pending:
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?) "
+                "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                (SCHEMA_VERSION_KEY, str(version)),
+            )
+    except sqlite3.Error:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")

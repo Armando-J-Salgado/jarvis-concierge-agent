@@ -1,0 +1,101 @@
+# jarvis.actions
+
+Registro de lo que Jarvis ejecuta y de lo que propone, y las operaciones para deshacer y aceptar (D-049). Cada escritura permitida queda registrada con su inversa; las acciones delicadas se presentan como propuestas que el usuario acepta o rechaza. Todo pasa por el filtro (`jarvis.tools`) y por el cerebro (`jarvis.brain`); este paquete no llama a ningún conector.
+
+## Piezas y cableado
+
+Dos piezas, sin dependencia circular:
+
+```python
+registry = ActionsRegistry(
+    ActionsRepository(conn), clock=clock, publish=publish
+)  # publish opcional
+filter_ = ToolFilter(CATALOG, releases, provenance, registry.is_jarvis_event)  # D-037
+brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_executed)
+service = ActionsService(registry, brain, publish, clock=clock)
+```
+
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `is_jarvis_event` (consulta del filtro), `propose`, `get`, `transition`, `set_inverse`, y la ranura de la respuesta en contexto exact (`start_exact`, `take_exact`, `inverse_for`).
+- `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
+- `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
+
+## Estados
+
+Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pending` (`propose`).
+
+```
+done ──undo ok──────────▶ undone
+done ──undo falla───────▶ undo_failed
+accepted ──undo ok──────▶ undone
+accepted ──undo falla───▶ undo_failed
+undo_failed ──undo ok───▶ undone
+undo_failed ──undo falla▶ undo_failed      (reintento)
+
+pending ──accept ok─────▶ accepted
+pending ──accept falla──▶ failed
+pending ──reject────────▶ rejected
+pending ──vence o accept tardío▶ expired
+```
+
+Transiciones permitidas (`ALLOWED_TRANSITIONS`, cualquier otra se rechaza sin tocar la base):
+
+| Desde | Hacia |
+| --- | --- |
+| `done` | `undone`, `undo_failed` |
+| `accepted` | `undone`, `undo_failed` |
+| `undo_failed` | `undone`, `undo_failed` (reintentar) |
+| `pending` | `accepted`, `rejected`, `expired`, `failed` |
+
+Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así que una operación concurrente no puede pisar otra.
+
+## Flujos
+
+**Registro (hook).** Tras cada llamada permitida, `ToolGate` llama a `record_executed(call, response, ctx)`:
+- Lecturas y herramientas de sistema o noticias: no se registran.
+- Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
+- Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.
+- Escritura o borrado normal: `done`, con `call_json` canónico, `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
+- Nunca lanza: un error interno se loguea con el nombre de la excepción, sin contenido.
+
+**Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la inversa en `exact` (`BrainRequest(context=EXACT, exact_call=inversa)`). Éxito solo si el filtro permitió esa llamada exacta **y** el registro recibió su respuesta sin error: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed` o `brain_error`).
+
+**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre la llamada de la propuesta en `exact`. Éxito: calcula la inversa con la respuesta, guarda `inverse_json` y pasa a `accepted`. Fallo: `failed` con el motivo.
+
+**Rechazar y caducar.** `reject` pasa `pending` a `rejected`. `expire_stale()` pasa a `expired` todas las `pending` vencidas (reloj inyectado, sin `sleep`).
+
+**Concurrencia.** Todas las operaciones del servicio van bajo un `asyncio.Lock`. Doble aceptación: la segunda devuelve `invalid_state` y no ejecuta.
+
+## Publicación (D-050)
+
+`publish` recibe un `ActionChange(action_id, action_type, status, capability, description, reason)` por cada cambio. Nunca incluye `call_json`, la inversa ni valores del input.
+
+- **Servicio:** cada transición (deshacer, aceptar, rechazar, caducar). Puede ser síncrono o `Awaitable`; si falla, se loguea y el cambio de estado ya está hecho.
+- **Registro (`ActionsRegistry(..., publish=...)`, síncrono):** el alta de una acción `done` (hook `record_executed`) y el alta de una propuesta `pending` (`propose`). Es un callable síncrono opcional; sin él, el registro no publica. Si falla, el alta ya está hecha: se loguea el nombre de la excepción y nada más, y no se propaga al hook.
+- En la API (`jarvis.api.app`), ambos usan el mismo publicador: convierte el cambio en un evento `action` y toma el `command_id` de la orden en curso (`current_command_id()`); fuera de una orden, `null`.
+
+## Resultado de las operaciones
+
+`ActionOutcome(ok, status, reason)`. El motivo de la última transición se guarda en `actions.reason` (migración 2) y `GET /actions` lo devuelve; una transición sin motivo lo deja en `null`. Motivos: `not_found`, `invalid_state`, `not_undoable`, `expired`, `state_changed`, `not_executed`, `brain_error`, `internal_error`, o la `rule` del filtro (`guard`, `profile`, `context`, `catalog`, `global_prohibition`, `internal_error`). Los errores del cerebro o del almacén nunca se propagan.
+
+## Limitaciones conocidas
+
+- El cerebro ejecuta antes de que el estado cambie. Si el almacén falla justo después de una ejecución correcta, la acción queda en su estado anterior (una propuesta podría volver a ejecutarse si se acepta de nuevo). Riesgo aceptado en la fase 1.
+- `is_jarvis_event` comprueba el `eventId` y no el `calendarId`.
+- Errores de conector y `SdkBrain`: `SdkBrain` engancha solo `PostToolUse`. El SDK tiene además `PostToolUseFailure`, que no se engancha; por eso una llamada que falla no llega al registro, y el filtro de `record_executed` descarta igualmente cualquier respuesta con `isError: true` o `error`. La forma real de `tool_response` en errores de MCP no está capturada todavía: queda por confirmar en la fase 2 (como el resto de las formas de respuesta).
+
+## Archivos clave
+
+- `registry.py`: `ActionsRegistry`, `ALLOWED_TRANSITIONS`, `DESCRIPTIONS` (frases fijas por herramienta), `canonical_call_json`, `is_connector_error`.
+- `changes.py`: `ActionChange`.
+- `service.py`: `ActionsService`, `ActionOutcome`.
+- Persistencia: `jarvis.store.repositories.ActionsRepository` (`transition`, `set_inverse`).
+
+## Cómo probar
+
+Desde `backend/`:
+
+```powershell
+uv run pytest tests/test_actions_registry.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
+```
+
+Usan FakeBrain con cassettes escritas en `tmp_path`, el filtro real, SQLite en `tmp_path` y un reloj falso (`tests/support_actions.py`). Ninguna prueba toca conectores ni la cuenta.

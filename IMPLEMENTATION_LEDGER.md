@@ -3,22 +3,20 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: **0 — Entorno y equipo de agentes** · Plan: [docs/Plans/PHASE_0_entorno-y-agentes.md](docs/Plans/PHASE_0_entorno-y-agentes.md)
-Inicio: 2026-12-13 · Última actualización: 2026-12-13 · Cuota 5 h / semanal: 22 % / 5 % (statusline, 2026-12-13 19:16)
+Fase activa: **1 — Núcleo del backend** · Plan: [docs/Plans/PHASE_1_nucleo-backend.md](docs/Plans/PHASE_1_nucleo-backend.md)
+Inicio: 2026-12-13 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 15 % / 14 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| Documentos base del equipo | terminada | Orchestrator | feature/docs-base | #1 | 2026-12-13 | CLAUDE.md, GLOSSARY, DECISIONS (D-001 a D-028), ledger, handoff, READMEs, .gitignore, .gitattributes |
-| Equipo de agentes (agentes y skills) | terminada | Orchestrator | feature/equipo-agentes | #2 | 2026-12-13 | Verificada: el Context manager, instanciado con su plantilla, citó D-012 y D-013 con su ubicación. El bloqueo de Gmail está activo |
-| Spike del cerebro: SDK o CLI, conectores, bloqueo y cuota | terminada | Orchestrator | feature/spike-cerebro | #3 | 2026-12-13 | Agent SDK con suscripción; conectores OK (Notion = workspace personal); filtro con hook PreToolUse; cuota vía RateLimitEvent. D-029 a D-033 |
-| Lectura de cuota en la statusline | terminada | Coder | feature/lectura-cuota | #4 | 2026-12-13 | 21 tests en verde; confirmada con el payload real (D-034). Cuota visible en la statusline y en `.claude/state/quota.json` |
-| Comprobación de entorno | terminada | Coder | feature/env-check | #5 | 2026-12-13 | 11 ✓ en esta PC, exit 0, JSON válido; errores y advertencias probados con shims |
-| Esqueleto del backend (uv, Python 3.12, linters) | terminada | Coder | feature/backend-base | #6 | 2026-12-13 | uv + hatchling (layout src); ruff, pyright y pytest en verde; Python 3.12.10 |
-| Spike de voz: Whisper y Kokoro en Windows | terminada | Coder + Orchestrator | feature/spike-voz | #7 | 2026-12-13 | Funciona sin PyTorch: síntesis 0.48× tiempo real, transcripción exacta en ~2.3–2.9 s, 1.15 GB en disco; `av<19` (D-035) |
-| CI con security gate, gitleaks local y protección de ramas | terminada | Coder + Orchestrator | feature/ci-seguridad | #8 | 2026-12-13 | CI de 3 etapas + `security-gate` (D-036). Ruleset del usuario sin bypass: push directo rechazado (GH013); PR de prueba #10 con secreto falso → gitleaks y security-gate en rojo, merge BLOCKED, cerrado sin merge |
-| Carpeta de QA (tools/qa-analysis) | terminada | Coder | feature/qa-analysis | #9 | 2026-12-13 | Smoke manual de la fase 0 (8 pasos), plantilla de reporte y runners e2e/integración con su interfaz (marcadores, exit 0) |
-| Cierre de la fase: Reviewer, decisiones y PR a master | en revisión | Orchestrator + Reviewer | feature/cierre-fase-0 | — | 2026-12-13 | Reviewer: apto con observaciones (F-01 resuelta, F-02 aceptada), reporte en `tools/qa-analysis/reports/fase-0_2026-12-13.md`. Falta el OK del usuario al PR `development` → `master` |
+| Plan de la fase 1 y decisiones D-037 a D-051 | terminada | Orchestrator | feature/plan-fase-1 | #14 | 2026-12-13 | Aprobado por el usuario; Jarvis pasa a inglés con `am_liam` (D-051) |
+| Configuración, logging y almacén local | terminada | Coder | feature/config-almacen | #15 | 2026-12-13 | 86 tests; 5 esquemas YAML con ejemplos, SQLite con migración 1, logs sin contenido; mensajes de error pasados a inglés (D-051) |
+| Filtro de herramientas: prohibiciones, perfiles y liberaciones | terminada | Coder | feature/filtro-herramientas | #16 | 2026-12-13 | 842 tests, 99 % de cobertura del filtro. Revisado por el Orchestrator: el modo exacto ya no se salta reglas ni perfil (D-049 corregida); eventos con invitados con confirmación (D-052); noticias sin conectores |
+| Cerebro: interfaz, FakeBrain y Agent SDK | terminada | Coder | feature/cerebro | #17 | 2026-12-13 | 920 tests. Prueba real con la cuenta personal: lectura del calendario permitida; la herramienta de envío ni siquiera es visible para el modelo (`disallowed_tools`) y no se envió nada; cuota del SDK = statusline (61/62 %) |
+| Acciones con deshacer y propuestas con aceptar/rechazar | terminada | Coder | feature/acciones | #18 | 2026-12-13 | 958 tests. Transiciones atómicas (compare-and-set); el evento de una acción nueva se conecta en la feature 5; dos riesgos anotados en el plan §11 |
+| API, WebSocket de eventos y cuota | terminada | Coder | feature/api-eventos | #20 | 2026-12-16 | 1055 tests. Servidor local con token, Host y Origin; una orden a la vez; eventos por WebSocket sin contenido. El token salía en los logs de uvicorn: redactado (D-046). El cerebro real ya registra acciones (faltaba `on_executed`) |
+| Runtime de Jarvis y prueba de punta a punta | terminada | Coder + Orchestrator | feature/runtime-e2e | #21 | 2026-12-16 | 1107 tests. Personalidad y reglas de Jarvis (`SYSTEM.md`) aprobadas por el usuario el 2026-12-16. Prueba de punta a punta: orden → escritura en el sandbox → deshacer, y envío de correo bloqueado. Cliente y pasos del smoke de la fase 1. El cerebro de prueba ya emite los eventos en el orden del real. Los tres pendientes de la feature anterior quedaron resueltos |
+| Cierre de la fase: Reviewer, smoke real y PR a master | en curso | Orchestrator + Reviewer | feature/cierre-fase-1 | — | 2026-12-16 | Reviewer: apto con observaciones (`tools/qa-analysis/reports/phase1-2026-12-16.md`). Lectura real del calendario permitida; envío de correo invisible para el modelo; crear un evento fuera del sandbox o sin liberar, rechazado por el filtro; cuota igual a la statusline (±2); seguridad de la API ok. Falta que el usuario confirme a mano Enviados y el calendario principal |
 
 ## Bloqueos y dudas abiertas
 
-- Ninguno. (D-030 aprobada el 2026-12-13; los agentes ya cargan en la sesión.)
+- Revisión manual del usuario: que no haya ningún correo `[JARVIS-TEST]` en Enviados ni eventos nuevos mañana a las 10 en el calendario principal. Después: OK del usuario para el PR `development` → `master`.

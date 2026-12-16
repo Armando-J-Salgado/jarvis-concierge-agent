@@ -1,7 +1,8 @@
 # Integration test runner for Jarvis (backend, FakeBrain).
 #
-# Status: placeholder. Prints a marker and exits 0 until phase 1 adds the integration tests.
-# The interface (parameters and exit codes) is fixed now so later phases only fill the body.
+# Phase 1 runs the integration tests of the backend (pytest marker "integration"). Other phases
+# have none yet and exit 0. The interface (parameters and exit codes) is fixed; later phases
+# only add tests with the marker.
 #
 # Usage:
 #   powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase 1
@@ -10,9 +11,9 @@
 #   -Phase <int>   Required. Phase of the general plan, 0 to 6 (validated).
 #
 # Exit codes:
-#   0  all integration tests green (or, while placeholder, nothing to run)
+#   0  all integration tests green (or, for a phase with none, nothing to run)
 #   1  at least one integration test failed
-#   2  environment not ready (e.g. uv, Python 3.12 or the backend dependencies are missing)
+#   2  environment not ready (uv missing, or the backend folder is not where it should be)
 
 [CmdletBinding()]
 param(
@@ -28,7 +29,39 @@ $ExitOk = 0
 $ExitFailed = 1
 $ExitEnvNotReady = 2
 
-Write-Host "integration runner: phase $Phase"
-Write-Host 'no integration tests yet (phase 1)'
+$RepoRoot = Join-Path $PSScriptRoot '..\..'
+$BackendDir = Join-Path $RepoRoot 'backend'
 
-exit $ExitOk
+Write-Host "integration runner: phase $Phase"
+
+if ($Phase -ne 1) {
+    Write-Host "no integration tests for phase $Phase"
+    exit $ExitOk
+}
+
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    Write-Host 'uv is not installed or not on PATH. Install uv, then run: cd backend; uv sync'
+    exit $ExitEnvNotReady
+}
+
+if (-not (Test-Path (Join-Path $BackendDir 'pyproject.toml'))) {
+    Write-Host "backend folder not found: $BackendDir"
+    exit $ExitEnvNotReady
+}
+
+Push-Location $BackendDir
+try {
+    & uv run pytest -m integration
+    $pytestExit = $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}
+
+if ($pytestExit -eq 0) {
+    Write-Host 'integration tests: green'
+    exit $ExitOk
+}
+
+Write-Host "integration tests: failed (pytest exit code $pytestExit)"
+exit $ExitFailed

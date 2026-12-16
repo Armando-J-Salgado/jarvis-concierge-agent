@@ -19,7 +19,7 @@ Jarvis es un concierge personal que corre en la PC del usuario (Windows). Junta 
 
 ## Reglas fijas
 
-- **Idioma (D-014):** la documentación, la UI y la voz van en español. El código, los identificadores, los comentarios y los commits van en inglés.
+- **Idioma (D-014, D-051):** la documentación del proyecto (planes, decisiones, READMEs, glosario) va en español. El producto Jarvis (voz, respuestas, UI y `backend/runtime/`) va en inglés. El código, los identificadores (incluidas las claves de los YAML de configuración), los comentarios y los commits van en inglés.
 - **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `ci:`, `refactor:`).
 - **Git (D-005, D-024, D-026):**
   - Se trabaja en `feature/<nombre>` desde `development`.
@@ -53,6 +53,11 @@ _(Se completan a medida que cada feature los agrega.)_
 | --- | --- |
 | Preparar el backend | `cd backend; uv sync` |
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
+| Arrancar el servidor local (token en `data/session.token`) | desde `backend/`: `uv run python -m jarvis` (`JARVIS_BRAIN=fake` por defecto) |
+| Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` |
+| Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
+| Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
+| Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
 | Pruebas de QA de una fase (Reviewer) | `powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase <n>` y `run-e2e.ps1 -Phase <n> [-Headed]`; smoke manual en `tools/qa-analysis/SMOKE_MANUAL.md` |
