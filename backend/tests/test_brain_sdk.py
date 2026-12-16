@@ -19,6 +19,7 @@ from jarvis.brain.base import (
     Text,
     ToolUse,
 )
+from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.sdk import (
     INTEGRATED_TOOLS,
     PLUGIN_DIR,
@@ -116,7 +117,12 @@ def settings(tmp_path: Path) -> Settings:
     )
 
 
-def _brain(settings: Settings, kit: FilterKit, harness: Harness) -> SdkBrain:
+def _brain(
+    settings: Settings,
+    kit: FilterKit,
+    harness: Harness,
+    on_executed: OnExecuted | None = None,
+) -> SdkBrain:
     profile = load_profile_config(settings.config_dir, settings.env)
     return SdkBrain(
         settings,
@@ -125,6 +131,7 @@ def _brain(settings: Settings, kit: FilterKit, harness: Harness) -> SdkBrain:
         profile,
         client_factory=harness.factory,
         clock=harness.clock,
+        on_executed=on_executed,
     )
 
 
@@ -531,3 +538,44 @@ async def test_aclose_is_safe_before_any_order(settings: Settings, personal_dir:
 
     await brain.aclose()
     await brain.reset_session()
+
+
+async def test_allowed_write_reaches_on_executed(settings: Settings, personal_dir: Path) -> None:
+    kit = build_filter_kit()
+    executed: list[tuple[str, Any]] = []
+
+    def on_executed(call: ToolCall, response: Any, _ctx: Any) -> None:
+        executed.append((call.name, response))
+
+    async def allowed_then_executed(client: ScriptedClient) -> list[Any]:
+        await client.call_hook("PreToolUse", CALENDAR_CREATE_EVENT, CREATE_PRUEBA)
+        await client.call_hook(
+            "PostToolUse", CALENDAR_CREATE_EVENT, CREATE_PRUEBA, tool_response={"id": "evt_1"}
+        )
+        return [result()]
+
+    brain = _brain(settings, kit, Harness([allowed_then_executed]), on_executed=on_executed)
+
+    await _collect(brain, BrainRequest(text="crea"))
+
+    assert executed == [(CALENDAR_CREATE_EVENT, {"id": "evt_1"})]
+
+
+async def test_denied_write_does_not_reach_on_executed(
+    settings: Settings, personal_dir: Path
+) -> None:
+    kit = build_filter_kit()
+    executed: list[str] = []
+
+    def on_executed(call: ToolCall, _response: Any, _ctx: Any) -> None:
+        executed.append(call.name)
+
+    async def denied_only(client: ScriptedClient) -> list[Any]:
+        await client.call_hook("PreToolUse", SEND_NAME, {"to": "x"})
+        return [result()]
+
+    brain = _brain(settings, kit, Harness([denied_only]), on_executed=on_executed)
+
+    await _collect(brain, BrainRequest(text="envía"))
+
+    assert executed == []

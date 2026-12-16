@@ -50,7 +50,7 @@ from jarvis.brain.base import (
     Text,
     ToolUse,
 )
-from jarvis.brain.hooks import BRAIN_LOGGER, ToolGate
+from jarvis.brain.hooks import BRAIN_LOGGER, OnExecuted, ToolGate
 from jarvis.brain.quota import quota_from_raw
 from jarvis.brain.session import ClientLike, SdkSession
 from jarvis.config.loader import ProfileConfig
@@ -111,12 +111,13 @@ class SdkBrain:
         *,
         client_factory: BrainClientFactory = ClaudeSDKClient,
         clock: Callable[[], float] = time.monotonic,
+        on_executed: OnExecuted | None = None,
     ) -> None:
         # The releases and the sandbox are already inside the filter; the profile config is
         # kept so that the brain can read its profile-specific values later.
         self._settings = settings
         self._profile_config = profile_config
-        self._gate = ToolGate(tool_filter, provenance)
+        self._gate = ToolGate(tool_filter, provenance, on_executed=on_executed)
         self._factory = client_factory
         self._personal_dir = personal_profile_dir()
         self._system_append = _system_append(settings.env)
