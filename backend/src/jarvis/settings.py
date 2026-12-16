@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     config_dir: Path = REPO_ROOT / "config"
     session_idle_minutes: int = 30
+    cassette_dir: Path = REPO_ROOT / "backend/tests/fixtures/brain"
+    queue_max: int = 20
 
     @field_validator("host")
     @classmethod
