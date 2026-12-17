@@ -100,6 +100,8 @@ def _notion_id(value: object) -> str | None:
 
 def _ancestor_ids(text: str) -> tuple[str, ...] | None:
     """Ids named in the ancestor-path of a text, or None when the path is absent."""
+    if text.count("<ancestor-path>") != 1 or text.count("</ancestor-path>") != 1:
+        return None
     path = _ANCESTOR_PATH.search(text)
     if path is None:
         return None
@@ -177,6 +179,8 @@ def notion_fetched_database(response: Any) -> NotionDatabaseFetch | None:
     if text is None:
         return None
     databases = _DATABASE_URL.findall(text)
+    if text.count("<data-sources>") != 1 or text.count("</data-sources>") != 1:
+        return None
     block = _DATA_SOURCES_BLOCK.search(text)
     if len(databases) != 1 or block is None:
         return None

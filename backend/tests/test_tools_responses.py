@@ -388,3 +388,23 @@ def test_gmail_search_ids_fails_closed_on_malformed_responses(response: Any) -> 
 
 def test_gmail_search_ids_rejects_a_thread_that_is_not_an_object() -> None:
     assert gmail_search_ids({"threads": ["thr-1"]}) is None
+
+
+# ---- a repeated structural block is ambiguous (fail closed) -------------------
+
+
+def test_second_ancestor_path_makes_the_ancestors_unreadable() -> None:
+    response = _fixture("fetch_database.json")
+    response["text"] = "title <ancestor-path></ancestor-path>\n" + response["text"]
+
+    assert notion_ancestor_ids(response) is None
+
+
+def test_second_data_sources_block_makes_the_database_unreadable() -> None:
+    response = _fixture("fetch_database.json")
+    response["text"] = response["text"].replace(
+        "Here are the Database's Views:",
+        "<data-sources></data-sources>\nHere are the Database's Views:",
+    )
+
+    assert notion_fetched_database(response) is None

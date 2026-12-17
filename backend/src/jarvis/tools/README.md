@@ -57,6 +57,7 @@ Procedencia (`Provenance.observe`, solo en `staging`):
 - `notion-fetch` de base: si el `ancestor-path` contiene `notion_root`, registra la base y sus data sources (así las filas de `All TO-DOs` pasan a ser del sandbox). Un fetch de data source (`collection://`) no tiene `ancestor-path` y no registra nada. Un fetch de la página raíz no registra sus hijos desde el contenido.
 - `notion-query-data-sources`: si el data source de entrada ya es del sandbox, registra las filas por su `url`.
 - Respuesta malformada o sin `ancestor-path` → no registra nada.
+- Un texto con más de un `<ancestor-path>` o más de un `<data-sources>` (por ejemplo, un título con tags inyectados) es ambiguo: falla cerrado y no registra nada.
 
 Los tags del `ancestor-path` traen `url` (captura real), también autocerrados con `title`, como `<parent-page url="…" title="…"/>`. Si un tag no trae `url`, esa entrada no cuenta y la procedencia falla cerrado.
 
