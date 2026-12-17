@@ -116,6 +116,7 @@ def _lifespan(
             app.state.services = services
             worker = asyncio.create_task(services.queue.run())
             try:
+                services.todos.recover_interrupted()  # rows a dead process left syncing
                 if services.todos.writes_allowed and services.todos.has_open_changes():
                     services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield

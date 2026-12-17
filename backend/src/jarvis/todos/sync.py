@@ -9,6 +9,8 @@ of the call sets the previous status and clears the dates this call wrote, built
 The batches are exact (up to ``batch_size`` calls per brain turn). A call that is not executed,
 or whose response is a connector error, leaves its change ``failed`` (or pending) for the next
 sync; the others are not affected. Each uploaded change is recorded once, with its inverse.
+A change is ``syncing`` while its batch is in flight (plan § 6). A new change made meanwhile waits
+in its own row, computed against what that batch will leave in Notion (``expected_after``).
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -22,7 +24,7 @@ from jarvis.brain.base import ExactResult
 from jarvis.config.schemas import NotionDateProperties, NotionStatusMap
 from jarvis.store.repositories import QueueItem, QueueRepository
 from jarvis.todos.calls import STATUS_PROPERTY, update_call
-from jarvis.todos.model import QueuedChange, TodoStatus, change_from_json
+from jarvis.todos.model import Original, QueuedChange, TodoStatus, change_from_json
 from jarvis.tools.model import ToolCall
 
 SYNC_BATCH_SIZE = 5
@@ -102,6 +104,9 @@ def _write_day(properties: dict[str, Any], inverse: dict[str, Any], name: str, d
 
 
 async def sync_pending(deps: SyncDeps) -> SyncOutcome:
+    """Sends the open changes in batches. A batch's rows are ``syncing`` while it is in flight; when
+    it settles they are deleted (uploaded) or ``failed``. If the batch is cancelled or fails, its
+    rows go back to ``failed`` before the error goes on, so nothing stays ``syncing``."""
     uploaded = 0
     failed = 0
     plans: list[SyncPlan] = []
@@ -116,17 +121,39 @@ async def sync_pending(deps: SyncDeps) -> SyncOutcome:
 
     for start in range(0, len(plans), deps.batch_size):
         chunk = plans[start : start + deps.batch_size]
-        results = await deps.run_exact([plan.call for plan in chunk])
+        with deps.transaction():
+            for plan in chunk:
+                deps.queue.set_status(plan.item_id, "syncing")
+        try:
+            results = await deps.run_exact([plan.call for plan in chunk])
+        except BaseException:
+            with deps.transaction():
+                for plan in chunk:
+                    deps.queue.set_status(plan.item_id, "failed")
+            raise
         for plan, result in zip(chunk, results, strict=True):
             ok = result.status == "executed" and not is_connector_error(result.response)
             with deps.transaction():
                 if ok:
-                    _settle_uploaded(deps, plan)
+                    deps.queue.delete(plan.item_id)
+                    deps.registry.record_done(plan.call, plan.inverse)
                     uploaded += 1
                 else:
-                    _settle_failed(deps, plan)
+                    deps.queue.set_status(plan.item_id, "failed")
                     failed += 1
     return SyncOutcome(uploaded=uploaded, failed=failed)
+
+
+def expected_after(change: QueuedChange, today: date) -> Original:
+    """What Notion holds once the batch of ``change`` has succeeded: the target status, and each
+    date that the batch writes (only where it was empty)."""
+    start = change.original.start_actual
+    end = change.original.end_actual
+    if change.status == "in_progress" and start is None:
+        start = today
+    if change.status == "finished" and end is None:
+        end = today
+    return Original(status=change.status, start_actual=start, end_actual=end)
 
 
 def _plan_of(item: QueueItem, deps: SyncDeps) -> SyncPlan | None:
@@ -135,26 +162,3 @@ def _plan_of(item: QueueItem, deps: SyncDeps) -> SyncPlan | None:
     except (ValueError, KeyError, TypeError):
         return None
     return build_plan(item.id, change, deps.names, deps.dates, deps.today())
-
-
-def _settle_uploaded(deps: SyncDeps, plan: SyncPlan) -> None:
-    if _still_same(deps.queue, plan):
-        deps.queue.delete(plan.item_id)
-    deps.registry.record_done(plan.call, plan.inverse)
-
-
-def _settle_failed(deps: SyncDeps, plan: SyncPlan) -> None:
-    if _still_same(deps.queue, plan):
-        deps.queue.set_status(plan.item_id, "failed")
-
-
-def _still_same(queue: QueueRepository, plan: SyncPlan) -> bool:
-    """True if the queued change still has the status that was uploaded (the user may have
-    changed it while the batch ran; then the row stays for the next sync)."""
-    current = queue.get(plan.item_id)
-    if current is None:
-        return False
-    try:
-        return change_from_json(current.payload_json).status == plan.change.status
-    except (ValueError, KeyError, TypeError):
-        return False

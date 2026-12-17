@@ -19,7 +19,7 @@ ActionStatus = Literal[
     "expired",
     "failed",
 ]
-QueueStatus = Literal["pending", "done", "failed"]
+QueueStatus = Literal["pending", "syncing", "done", "failed"]
 
 
 def _now() -> datetime:
@@ -260,6 +260,19 @@ class QueueItem:
     updated_at: datetime
 
 
+_SELECT_OPEN = (
+    "SELECT id, kind, payload_json, status, created_at, updated_at FROM queue "
+    "WHERE kind = ? AND status IN ('pending', 'failed') ORDER BY id"
+)
+_SELECT_OPEN_WITH_SYNCING = (
+    "SELECT id, kind, payload_json, status, created_at, updated_at FROM queue "
+    "WHERE kind = ? AND status IN ('pending', 'failed', 'syncing') ORDER BY id"
+)
+_RECOVER_SYNCING = (
+    "UPDATE queue SET status = 'failed', updated_at = ? WHERE kind = ? AND status = 'syncing'"
+)
+
+
 class QueueRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -300,14 +313,18 @@ class QueueRepository:
         )
         return cursor.rowcount == 1
 
-    def list_open(self, kind: str) -> list[QueueItem]:
-        """Items of ``kind`` still to be done (``pending`` or ``failed``), oldest first."""
-        rows = self._conn.execute(
-            "SELECT id, kind, payload_json, status, created_at, updated_at "
-            "FROM queue WHERE kind = ? AND status IN ('pending', 'failed') ORDER BY id",
-            (kind,),
-        ).fetchall()
+    def list_open(self, kind: str, *, include_syncing: bool = False) -> list[QueueItem]:
+        """Items of ``kind`` still to be done (``pending`` or ``failed``, and ``syncing`` if asked),
+        oldest first."""
+        query = _SELECT_OPEN_WITH_SYNCING if include_syncing else _SELECT_OPEN
+        rows = self._conn.execute(query, (kind,)).fetchall()
         return [_to_queue_item(row) for row in rows]
+
+    def recover_syncing(self, kind: str) -> int:
+        """Rows left ``syncing`` by a process that died mid-batch go back to ``failed``, so the
+        next sync sends them again (the Notion update is idempotent). Returns how many."""
+        cursor = self._conn.execute(_RECOVER_SYNCING, (_iso(_now()), kind))
+        return cursor.rowcount
 
     def update(self, item_id: int, status: QueueStatus, payload_json: str) -> bool:
         """Replace the status and the payload of one item (for example, to coalesce a change)."""

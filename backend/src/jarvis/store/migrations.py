@@ -82,6 +82,31 @@ MIGRATIONS: tuple[Migration, ...] = (
         # connector text (D-050). Rows from version 1 keep NULL.
         ("ALTER TABLE actions ADD COLUMN reason TEXT NULL",),
     ),
+    (
+        3,
+        # A queue row can be "syncing" while its batch is in flight (plan § 6). SQLite cannot change
+        # a CHECK constraint in place, so the table is rebuilt; the rows keep their ids.
+        (
+            """
+            CREATE TABLE queue_new (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind         TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status       TEXT NOT NULL CHECK (
+                    status IN ('pending', 'syncing', 'done', 'failed')
+                ),
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            )
+            """,
+            """
+            INSERT INTO queue_new (id, kind, payload_json, status, created_at, updated_at)
+                SELECT id, kind, payload_json, status, created_at, updated_at FROM queue
+            """,
+            "DROP TABLE queue",
+            "ALTER TABLE queue_new RENAME TO queue",
+        ),
+    ),
 )
 
 

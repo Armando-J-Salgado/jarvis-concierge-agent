@@ -58,7 +58,7 @@ Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos
 
 ### Ciclo de vida de los TO-DOs (plan § 6)
 
-- Al arrancar, si hay cambios pendientes en la cola, se encola una sincronización.
+- Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
 - Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
 - El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |

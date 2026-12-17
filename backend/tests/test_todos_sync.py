@@ -6,7 +6,7 @@ exact update batches against a scripted runner. Nothing here touches Notion.
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -192,3 +192,110 @@ def _update_outcomes(outcomes: dict[str, Answer]) -> Responder:
         return answer(query_response([]))
 
     return respond
+
+
+# ---- changes in flight (plan § 6: a batch is "syncing" until it settles) ---------
+
+
+def _notion_status_writer(
+    notion: dict[str, str], *, during_first_update: Callable[[], object] | None = None
+) -> Responder:
+    """Answers updates by writing their Status into ``notion``, the fake Notion of these tests.
+
+    ``during_first_update`` runs once, while the first update of a batch is in flight.
+    """
+    pending_hook = [during_first_update]
+
+    def respond(call: ToolCall) -> Answer:
+        if call.name != UPDATE:
+            return answer(query_response([]))
+        hook = pending_hook[0]
+        if hook is not None:
+            pending_hook[0] = None
+            hook()
+        notion["status"] = str(call.input["properties"]["Status"])
+        return answer({"page_id": call.input["page_id"]})
+
+    return respond
+
+
+async def test_revert_during_an_in_flight_batch_ends_with_notion_and_cache_on_the_original(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _refreshed(conn, [todo_row(1, "Revertir")])
+    harness.service.set_status(todo_id(1), "in_progress")
+    notion = {"status": "Pending"}
+    harness.exact.respond = _notion_status_writer(
+        notion, during_first_update=lambda: harness.service.set_status(todo_id(1), "pending")
+    )
+
+    first = await harness.service.sync()
+
+    # The batch in flight wrote "In progress"; the revert waits as a new pending change.
+    assert first.uploaded == 1
+    assert notion["status"] == "In progress"
+    assert [t.status for t in harness.service.cached_todos()] == ["pending"]
+    assert harness.panels()[-1]["pending_sync"] == 1
+
+    second = await harness.service.sync()
+
+    assert second.uploaded == 1
+    assert notion["status"] == "Pending"
+    assert [t.status for t in harness.service.cached_todos()] == ["pending"]
+    assert QueueRepository(conn).list_open("todo_status", include_syncing=True) == []
+    assert harness.panels()[-1]["pending_sync"] == 0
+
+
+async def test_setting_the_in_flight_status_again_queues_nothing(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _refreshed(conn, [todo_row(1, "Doble")])
+    harness.service.set_status(todo_id(1), "in_progress")
+    notion = {"status": "Pending"}
+    harness.exact.respond = _notion_status_writer(
+        notion,
+        during_first_update=lambda: (
+            harness.service.set_status(todo_id(1), "pending"),
+            harness.service.set_status(todo_id(1), "in_progress"),
+        ),
+    )
+
+    await harness.service.sync()
+
+    assert notion["status"] == "In progress"
+    assert QueueRepository(conn).list_open("todo_status", include_syncing=True) == []
+    assert [t.status for t in harness.service.cached_todos()] == ["in_progress"]
+
+
+async def test_a_batch_that_dies_mid_flight_leaves_its_rows_failed(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _refreshed(conn, [todo_row(1, "Muere")])
+    harness.service.set_status(todo_id(1), "finished")
+
+    def crash(_call: ToolCall) -> Answer:
+        raise RuntimeError("the batch was cut off")
+
+    harness.exact.respond = crash
+    with pytest.raises(RuntimeError):
+        await harness.service.sync()
+
+    rows = QueueRepository(conn).list_open("todo_status", include_syncing=True)
+    assert [row.status for row in rows] == ["failed"]
+
+
+async def test_rows_left_syncing_by_a_dead_process_are_sent_again_after_restart(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _refreshed(conn, [todo_row(1, "Reinicio")])
+    harness.service.set_status(todo_id(1), "finished")
+    (row,) = QueueRepository(conn).list_open("todo_status")
+    QueueRepository(conn).set_status(row.id, "syncing")  # the process died mid-batch
+
+    restarted = Harness(conn, _clock(), respond=notion_script())
+    assert restarted.service.recover_interrupted() == 1
+    outcome = await restarted.service.sync()
+
+    assert outcome.uploaded == 1
+    assert len(_update_calls(restarted)) == 1
+    assert QueueRepository(conn).list_open("todo_status", include_syncing=True) == []

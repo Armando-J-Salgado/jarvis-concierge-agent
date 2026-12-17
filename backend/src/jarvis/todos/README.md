@@ -15,7 +15,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - **En staging**, si una base o su data source no están observados en el almacén, el primer lote empieza con un `notion-fetch` de esa base (plan § 6). En production no hace falta.
 - Si una respuesta no se entiende o una llamada no se ejecuta, la caché **no se toca**, se marca `stale` y el panel lo dice.
 - Éxito: guarda `todos` y `projects` (con la hora) y vuelve a aplicar la cola encima de la lectura fresca. Un cambio que ya es cierto en Notion se cancela.
-- Quién la pide: la ruta `POST /todos/refresh`, la herramienta `todos_refresh` (agenda un Refresh para después de la orden, nunca la espera) y, tras una orden de chat que escribió un TO-DO, un proyecto o una base de `fuentes-notion`, el `on_executed` del cerebro (D-057). Nunca al abrir el dashboard.
+- Quién la pide: la ruta `POST /todos/refresh`, la herramienta `todos_refresh` (una lectura: solo agenda un Refresh para después de la orden, nunca la espera; permitida también en production sin liberación, D-057) y, tras una orden de chat que escribió un TO-DO, un proyecto o una base de `fuentes-notion`, el `on_executed` del cerebro (D-057). Nunca al abrir el dashboard.
 
 ## Cola local y sincronización
 
@@ -23,6 +23,9 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - `sync.py` → `sync_pending`: lotes exactos de hasta **5** `notion-update-page` (`SYNC_BATCH_SIZE`). `Status` se escribe con el primer nombre del grupo del `status_map`. Al pasar a `in_progress` se escribe `Start (actual)` con hoy si estaba vacía; al pasar a `finished`, `End (actual)` con hoy si estaba vacía. Una fecha real ya existente nunca se pisa.
 - La inversa de cada cambio pone el estado anterior (de la cola: el valor de Notion antes del primer cambio) y limpia las fechas que la sincronización escribió. Cada cambio subido queda **una vez** como acción `done` con su inversa (`ActionsRegistry.record_done`).
 - Un fallo parcial no detiene a los demás. Una llamada `not_executed` o con error de conector deja su cambio `failed`, y se reintenta en la siguiente sincronización.
+- **En vuelo:** mientras su lote corre, la fila está `syncing`. Un `set_status` sobre ese TO-DO no la toca: el cambio nuevo queda en su propia fila pendiente, calculada contra lo que el lote dejará en Notion (`expected_after`). Al terminar el lote, la fila en vuelo se borra (subida) o pasa a `failed`; si el lote se cancela o falla, también pasa a `failed` antes de propagar el error.
+- **Reinicio:** las filas `syncing` que dejó un proceso muerto vuelven a `failed` al arrancar (`recover_interrupted`) y se reenvían; la actualización es idempotente.
+- Un refresco mientras hay un lote en vuelo muestra el estado en vuelo y no reajusta esas filas.
 - Cuándo se sincroniza: `POST /todos/sync`; al arrancar si hay cambios pendientes; al cerrar la app, con un tiempo límite (`SHUTDOWN_SYNC_TIMEOUT`).
 - Production sin liberación de `todos_notion` (D-028): las escrituras se rechazan (`WritesBlockedError`, código fijo en la ruta) y la sincronización no envía nada.
 

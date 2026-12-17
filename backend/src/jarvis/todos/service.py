@@ -25,6 +25,7 @@ from jarvis.store.repositories import (
     CacheRepository,
     MetaRepository,
     ObservedResourcesRepository,
+    QueueItem,
     QueueRepository,
 )
 from jarvis.todos import views
@@ -47,6 +48,7 @@ from jarvis.todos.sync import (
     ExactRunner,
     SyncDeps,
     SyncOutcome,
+    expected_after,
     status_names,
     sync_pending,
 )
@@ -153,7 +155,7 @@ class TodosService:
             "today": [_panel_item(t, day) for t in views.today(items, now, self._tz)],
             "tomorrow": [_panel_item(t, day) for t in views.tomorrow(items, now, self._tz)],
             "updated_at": snapshot.refreshed_at if snapshot is not None else None,
-            "pending_sync": len(self._queue.list_open(PENDING_KIND)),
+            "pending_sync": len(self._queue.list_open(PENDING_KIND, include_syncing=True)),
             "stale": self._meta.get(STALE_KEY) == "1",
         }
 
@@ -254,10 +256,20 @@ class TodosService:
         with self._transaction():
             fresh = {todo.id: todo for todo in items}
             overlay: dict[str, TodoStatus] = {}
-            for open_item in self._queue.list_open(PENDING_KIND):
-                try:
-                    change = change_from_json(open_item.payload_json)
-                except (ValueError, KeyError, TypeError):
+            open_rows = self._queue.list_open(PENDING_KIND, include_syncing=True)
+            in_flight = {
+                change.todo_id
+                for change in (_change_or_none(r) for r in open_rows if r.status == "syncing")
+                if change is not None
+            }
+            for open_item in open_rows:
+                change = _change_or_none(open_item)
+                if change is None:
+                    continue
+                if open_item.status == "syncing" or change.todo_id in in_flight:
+                    # A batch is in flight for this TO-DO: show its change, and leave the row (and
+                    # its original) alone until the batch settles.
+                    overlay[change.todo_id] = change.status
                     continue
                 todo = fresh.get(change.todo_id)
                 if todo is None:
@@ -296,22 +308,28 @@ class TodosService:
         if current is None:
             raise UnknownTodoError(todo_id)
         with self._transaction():
-            open_for = [
+            rows = [
                 item
-                for item in self._queue.list_open(PENDING_KIND)
+                for item in self._queue.list_open(PENDING_KIND, include_syncing=True)
                 if _change_targets(item.payload_json, todo_id)
             ]
-            if open_for:
-                original = change_from_json(open_for[0].payload_json).original
+            # A row in flight is never touched: a new change waits in its own row.
+            waiting = [item for item in rows if item.status != "syncing"]
+            flying = [item for item in rows if item.status == "syncing"]
+            if waiting:
+                original = change_from_json(waiting[0].payload_json).original
+            elif flying:
+                in_flight = change_from_json(flying[0].payload_json)
+                original = expected_after(in_flight, views.local_day(self._clock(), self._tz))
             else:
                 original = Original(current.status, current.start_actual, current.end_actual)
             if state == original.status:
-                for item in open_for:
+                for item in waiting:
                     self._queue.delete(item.id)  # back to the original: the change is cancelled
             else:
                 payload = change_to_json(QueuedChange(todo_id, state, original))
-                if open_for:
-                    self._queue.update(open_for[0].id, "pending", payload)
+                if waiting:
+                    self._queue.update(waiting[0].id, "pending", payload)
                 else:
                     self._queue.enqueue(PENDING_KIND, payload)
             updated = replace(current, status=state)
@@ -355,7 +373,18 @@ class TodosService:
         return outcome
 
     def has_open_changes(self) -> bool:
-        return len(self._queue.list_open(PENDING_KIND)) > 0
+        return len(self._queue.list_open(PENDING_KIND, include_syncing=True)) > 0
+
+    def recover_interrupted(self) -> int:
+        """At start: rows left ``syncing`` by a process that died mid-batch go back to ``failed``
+        and are sent again by the next sync (plan § 6). Returns how many."""
+        recovered = self._queue.recover_syncing(PENDING_KIND)
+        if recovered:
+            self._logger.warning(
+                "todos sync interrupted", extra={"event": "todos", "reason": str(recovered)}
+            )
+            self._emit_panel()
+        return recovered
 
     # ---- Refresh after orders and from the local tools (D-057) ------------
 
@@ -475,6 +504,13 @@ def _read_page(result: ExactResult) -> Page | None:
     if not isinstance(cursor, str) or not cursor:
         return None
     return rows, True, cursor
+
+
+def _change_or_none(item: QueueItem) -> QueuedChange | None:
+    try:
+        return change_from_json(item.payload_json)
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def _change_targets(payload_json: str, todo_id: str) -> bool:
