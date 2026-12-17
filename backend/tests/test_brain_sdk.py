@@ -502,7 +502,7 @@ async def test_exact_order_runs_on_an_ephemeral_client_and_keeps_the_thread(
     assert [use.allowed for use in _tool_uses(exact_events)] == [True]
 
 
-async def test_exact_order_with_a_different_argument_is_rejected(
+async def test_exact_order_with_a_different_argument_runs_the_authorized_call(
     settings: Settings, personal_dir: Path
 ) -> None:
     other = {"calendarId": "sandbox-cal", "summary": "Otra"}
@@ -519,7 +519,157 @@ async def test_exact_order_with_a_different_argument_is_rejected(
     )
 
     uses = _tool_uses(events)
-    assert [(use.allowed, use.rule) for use in uses] == [(False, "context")]
+    assert [use.allowed for use in uses] == [True]
+    assert steps.outputs[0]["hookSpecificOutput"]["updatedInput"] == CREATE_PRUEBA
+
+
+# ---- the authorized input replaces the model's in an exact batch (D-059) --------
+
+
+async def _model_call(
+    client: ScriptedClient, name: str, model_input: dict[str, Any], response: Any, tool_use_id: str
+) -> dict[str, Any]:
+    """One call the model makes, as the CLI runs it: PreToolUse, then PostToolUse with the input
+    the call runs with (the authorized one when the hook replaced it). Returns the verdict."""
+    pre = await client.call_hook("PreToolUse", name, dict(model_input), tool_use_id=tool_use_id)
+    verdict: dict[str, Any] = pre["hookSpecificOutput"]
+    if verdict["permissionDecision"] == "allow":
+        ran = verdict.get("updatedInput", dict(model_input))
+        await client.call_hook(
+            "PostToolUse", name, dict(ran), tool_response=response, tool_use_id=tool_use_id
+        )
+    return verdict
+
+
+async def test_exact_wrapped_input_runs_the_authorized_call_in_its_position(
+    settings: Settings, personal_dir: Path
+) -> None:
+    async def step(client: ScriptedClient) -> list[Any]:
+        await _model_call(client, LIST_NAME, {"input": '{"calendarId": "a"}'}, {"a": 1}, "t1")
+        await _model_call(client, LIST_NAME, {"calendarId": "b"}, {"b": 1}, "t2")
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([step]))
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert results == [
+        ExactResult(READ_A, "executed", {"a": 1}),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+
+
+async def test_exact_two_calls_of_one_name_with_changed_inputs_run_once_each(
+    settings: Settings, personal_dir: Path
+) -> None:
+    verdicts: list[dict[str, Any]] = []
+
+    async def step(client: ScriptedClient) -> list[Any]:
+        verdicts.append(await _model_call(client, LIST_NAME, {"calendarId": "x"}, {"a": 1}, "t1"))
+        verdicts.append(await _model_call(client, LIST_NAME, {"calendarId": "y"}, {"b": 1}, "t2"))
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([step]))
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert [verdict["updatedInput"] for verdict in verdicts] == [READ_A.input, READ_B.input]
+    assert results == [
+        ExactResult(READ_A, "executed", {"a": 1}),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+
+
+async def test_exact_third_call_of_a_name_beyond_its_quota_is_rejected(
+    settings: Settings, personal_dir: Path
+) -> None:
+    verdicts: list[dict[str, Any]] = []
+
+    async def step(client: ScriptedClient) -> list[Any]:
+        for index, value in enumerate(("x", "y", "z"), start=1):
+            verdicts.append(
+                await _model_call(
+                    client, LIST_NAME, {"calendarId": value}, {"n": index}, f"t{index}"
+                )
+            )
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([step]))
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert [verdict["permissionDecision"] for verdict in verdicts] == ["allow", "allow", "deny"]
+    assert results == [
+        ExactResult(READ_A, "executed", {"n": 1}),
+        ExactResult(READ_B, "executed", {"n": 2}),
+    ]
+
+
+async def test_exact_call_of_a_name_outside_the_list_is_rejected(
+    settings: Settings, personal_dir: Path
+) -> None:
+    verdicts: list[dict[str, Any]] = []
+
+    async def step(client: ScriptedClient) -> list[Any]:
+        verdicts.append(
+            await _model_call(client, CALENDAR_CREATE_EVENT, dict(CREATE_PRUEBA), {"id": 1}, "t1")
+        )
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([step]))
+
+    results = await brain.run_exact((READ_A,))
+
+    assert verdicts[0]["permissionDecision"] == "deny"
+    assert results == [ExactResult(READ_A, "not_executed", None)]
+
+
+async def test_exact_calls_left_not_executed_are_retried_once_in_a_new_batch(
+    settings: Settings, personal_dir: Path
+) -> None:
+    async def only_b(client: ScriptedClient) -> list[Any]:
+        await _model_call(client, LIST_NAME, {"calendarId": "b"}, {"b": 1}, "t1")
+        return [result()]
+
+    async def only_a(client: ScriptedClient) -> list[Any]:
+        await _model_call(client, LIST_NAME, {"calendarId": "a"}, {"a": 1}, "t2")
+        return [result()]
+
+    harness = Harness([only_b, only_a])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert results == [
+        ExactResult(READ_A, "executed", {"a": 1}),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+    assert len(harness.clients) == 2
+    retry = harness.clients[1].queries[0]
+    assert '"calendarId": "a"' in retry
+    assert '"calendarId": "b"' not in retry
+
+
+async def test_exact_instruction_does_not_ask_for_an_input_wrapper(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A,))
+
+    text = harness.clients[0].queries[0]
+    assert "input" not in text.lower()
+    assert "do not wrap it in a key or a string" in text
+
+
+async def test_chat_call_is_never_rewritten(settings: Settings, personal_dir: Path) -> None:
+    steps = HookSteps(("PreToolUse", LIST_NAME, {"input": '{"calendarId": "zz"}'}))
+    brain = _brain(settings, build_filter_kit(), Harness([steps]))
+
+    await _collect(brain, BrainRequest(text="lista"))
+
+    assert "updatedInput" not in steps.outputs[0]["hookSpecificOutput"]
 
 
 async def test_exact_failure_is_reported_without_touching_the_main_session(

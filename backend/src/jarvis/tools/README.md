@@ -10,7 +10,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 | --- | --- | --- |
 | 1 | `global_prohibition` | La herramienta está en `prohibitions.py`. Rechazo siempre. |
 | 2 | `catalog` | No está en `catalog.py` (D-041). Rechazo. |
-| 3 | `context` | `exact`: solo pasa una llamada de la lista autorizada, con nombre e input idénticos (JSON canónico, D-049), y cada una **una sola vez** (`ExactBudget`, D-055). Si pasa, gasta su cupo; después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
+| 3 | `context` | `exact`: solo pasa una llamada de la lista autorizada, con nombre e input idénticos (JSON canónico, D-049), y cada una **una sola vez** (`ExactBudget`, D-055). En el brain, el hook reemplaza el input del modelo por el autorizado del mismo nombre que tenga cupo (D-059; `ExactBudget.choose`), así que el filtro recibe siempre la llamada autorizada. Si pasa, gasta su cupo; después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
 | 4 | `guard` | Reglas condicionales (`guards.py`). Las de "rechazo siempre" aplican también en `exact`; las de "solo en exact" pasan ahí y rechazan fuera. |
 | 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028). Aplica también en `exact`: deshacer una acción pasa si sus destinos siguen en el sandbox y la capacidad sigue liberada. |
 | — | `allow` | Ninguna capa rechazó. |
@@ -20,7 +20,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 
 ## Archivos clave
 
-- `model.py`: tipos (`Capability`, `Kind`, `Context`, `ToolCall`, `Target`, `Decision`, `FilterContext`), `ExactBudget` (cupos del lote exacto, D-055) y `call_key` (JSON canónico de nombre e input).
+- `model.py`: tipos (`Capability`, `Kind`, `Context`, `ToolCall`, `Target`, `Decision`, `FilterContext`), `ExactBudget` (cupos del lote exacto, D-055; `choose` elige la llamada autorizada que corre en lugar de la del modelo, D-059) y `call_key` (JSON canónico de nombre e input).
 - `names.py`: nombres completos de las herramientas que otros módulos referencian (D-033).
 - `prohibitions.py`: prohibiciones globales (D-037). `PROHIBITED_TOOL_NAMES` es la lista explícita de nombres completos para `disallowed_tools` (D-031). Los prefijos de conectores completos (Docs, Sheets, Drive, Claude Docs y `notion-calendar-`) se cubren solo por prefijo.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
@@ -108,6 +108,7 @@ Todas pueden traer `workspace`: el extractor lo ignora para el destino.
 
 - `ExactBudget(calls)` se crea por orden. Cada llamada de la lista es un cupo; dos idénticas son dos cupos. `has` mira, `consume` gasta.
 - `ToolFilter.decide` **mira** el cupo en la capa 3 y lo **gasta** solo cuando la decisión final es `allow` (después de guards y perfil). Un rechazo posterior deja el cupo intacto.
+- `choose(call)`: la llamada idéntica si tiene cupo; si no, la primera autorizada con el mismo nombre que tenga cupo, en orden de lista; si no, `None`. No gasta nada (D-059).
 - Sin presupuesto en contexto `exact` → `context`. Un JSON que no se puede comparar nunca coincide (falla cerrado).
 
 ## Herramientas locales (D-056)

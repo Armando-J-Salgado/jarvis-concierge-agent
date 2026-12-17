@@ -203,3 +203,40 @@ def test_the_quota_survives_a_profile_rejection_in_production() -> None:
 
     assert rejected.rule == "profile"
     assert allowed.allow is True
+
+
+# ---- the authorized call that runs in place of the model's (D-059) -------------
+
+_READ_A = ToolCall("mcp__claude_ai_Google_Calendar__list_events", {"calendarId": "a"})
+_READ_B = ToolCall("mcp__claude_ai_Google_Calendar__list_events", {"calendarId": "b"})
+_OTHER = ToolCall("mcp__claude_ai_Google_Calendar__get_event", {"calendarId": "a"})
+
+
+def test_choose_returns_the_identical_authorized_call() -> None:
+    budget = ExactBudget([_READ_A, _READ_B])
+
+    assert budget.choose(_READ_B) == _READ_B
+
+
+def test_choose_replaces_a_wrong_input_with_the_first_same_name_call_that_has_quota() -> None:
+    budget = ExactBudget([_READ_A, _READ_B])
+    wrapped = ToolCall(_READ_A.name, {"input": '{"calendarId": "z"}'})
+
+    assert budget.choose(wrapped) == _READ_A
+    budget.consume(_READ_A)
+    assert budget.choose(wrapped) == _READ_B
+    budget.consume(_READ_B)
+    assert budget.choose(wrapped) is None
+
+
+def test_choose_never_picks_a_call_with_another_name() -> None:
+    budget = ExactBudget([_READ_A])
+
+    assert budget.choose(_OTHER) is None
+
+
+def test_choose_skips_an_exhausted_identical_call_for_the_same_name() -> None:
+    budget = ExactBudget([_READ_A, _READ_B])
+    budget.consume(_READ_B)
+
+    assert budget.choose(_READ_B) == _READ_A

@@ -1,0 +1,8 @@
+# Exact request whose tool step names a tool outside the authorized list: rejected by the context
+# layer (D-059 replaces inputs, never names).
+match: "deshaz otra herramienta"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__get_event"
+      input: {eventId: "c"}
+      response: {id: "evt_4"}

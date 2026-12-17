@@ -15,7 +15,7 @@ from jarvis.brain.base import ExactResult
 from jarvis.logging_setup import log_tool_event
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Decision, FilterContext, ToolCall, call_key
+from jarvis.tools.model import Context, Decision, FilterContext, ToolCall, call_key
 from jarvis.tools.provenance import Provenance
 from jarvis.tools.responses import normalize_tool_response
 from jarvis.tools.targets import TargetError
@@ -44,17 +44,39 @@ class ToolGate:
 
     def pre_tool_use(self, call: ToolCall, ctx: FilterContext) -> Decision:
         """Decide one call and log the decision. Never raises (the filter never raises)."""
-        decision = self._filter.decide(call, ctx)
-        spec = self._catalog.get(call.name)
+        _, decision = self.decide(call, ctx)
+        return decision
+
+    def decide(self, call: ToolCall, ctx: FilterContext) -> tuple[ToolCall, Decision]:
+        """The call the filter decides on, and the verdict. Never raises.
+
+        In an exact batch (D-059) the call the model made is replaced by the authorized call it
+        stands for (``ExactBudget.choose``), so the filter, the quota and the response always work
+        on the authorized call. Outside an exact batch the call is the one the model made. A call
+        with no authorized counterpart is decided as it is, and the filter rejects it (``context``).
+        """
+        chosen = call
+        if ctx.context is Context.EXACT and ctx.exact_budget is not None:
+            authorized = ctx.exact_budget.choose(call)
+            if authorized is not None:
+                chosen = authorized
+        decision = self._filter.decide(chosen, ctx)
+        spec = self._catalog.get(chosen.name)
         log_tool_event(
             self._logger,
-            tool=call.name,
+            tool=chosen.name,
             decision="allow" if decision.allow else "deny",
             reason=decision.reason,
             capability=str(spec.capability) if spec is not None else "unknown",
-            target_ids=_target_ids(spec, call),
+            target_ids=_target_ids(spec, chosen),
         )
-        return decision
+        if call_key(chosen) != call_key(call):
+            # Logged without the arguments on either side (D-050).
+            self._logger.info(
+                "exact call replaced by the authorized input",
+                extra={"event": "brain", "tool": chosen.name, "reason": "authorized_input"},
+            )
+        return chosen, decision
 
     def post_tool_use(
         self,

@@ -27,7 +27,9 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - Cada llamada autorizada pasa **una sola vez** (`ExactBudget` en `tools/model.py`, creado por orden). El cupo se gasta solo si la decisión final es `allow`; una prohibición, un guard o el perfil que la rechazan no lo gastan.
 - `run_exact` nunca lanza. Un error, un cliente que no arranca o un turno que excede `timeout` (segundos, por defecto `DEFAULT_EXACT_TIMEOUT` = 60) dejan sus llamadas como `not_executed`. Se loguea solo el motivo (`timeout` o el nombre de la excepción).
 - Lo usan `ExactCollector` y `drain_exact` de `hooks.py`: el colector recibe `(call, response)` de cada `PostToolUse` y lo acomoda en su ranura.
-- La instrucción del modelo (`sdk.py`, `_exact_instruction`) está fija en inglés y enumera las llamadas en orden con su JSON exacto. El cliente es efímero, como antes; no toca el hilo de la conversación. `run` con `EXACT` (una sola llamada o un lote) sigue por la misma vía.
+- **Lo autorizado se ejecuta, no lo del modelo (D-059).** El modelo elige la herramienta; los argumentos que corren y pasan las capas 4 y 5 son siempre los autorizados. `ExactBudget.choose` toma la llamada autorizada: la idéntica si tiene cupo; si no, la primera de la lista con el mismo nombre que aún tenga cupo; si no hay ninguna, la llamada queda sin reemplazo y la capa `context` la rechaza. En `sdk.py`, el `PreToolUse` devuelve `updatedInput` con el input autorizado solo en `EXACT` (en chat nunca se reescribe) y guarda la elección por `tool_use_id`, para que el `PostToolUse` registre la llamada autorizada. `ToolGate.decide` hace la elección en ambos brains. Los logs no llevan argumentos (D-050).
+- `run_missing_once_more` (`base.py`) reintenta **una vez**, en un lote nuevo, solo las llamadas que quedaron `not_executed`; el resultado final sale en el orden original del lote.
+- La instrucción del modelo (`sdk.py`, `_exact_instruction`) está fija en inglés, enumera las llamadas en orden con sus argumentos JSON y pide no envolverlos en una clave ni en un string (D-059). El cliente es efímero, como antes; no toca el hilo de la conversación. `run` con `EXACT` (una sola llamada o un lote) sigue por la misma vía.
 
 ## Herramientas locales (D-056)
 
@@ -50,7 +52,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 ## FakeBrain: lotes y herramientas locales
 
 - `run_exact(calls)` sin cassette propio emite cada llamada como paso `tool`. La respuesta sale de `exact.yaml`: `responses:` (mapa nombre de herramienta → respuesta) y, para el resto, `response:`.
-- Con un cassette que coincide con el texto (`exact batch` para `run_exact`), se usan sus pasos; una llamada del lote que el cassette no lista queda `not_executed`, y una que se repite más allá del cupo se rechaza con `rule="context"`.
+- Con un cassette que coincide con el texto (`exact batch` para `run_exact`), se usan sus pasos; una llamada del lote que el cassette no lista queda `not_executed` (y se reintenta una vez), y un paso con el nombre de una autorizada pero otros argumentos ejecuta la autorizada en su lugar (D-059). Un nombre fuera de la lista se rechaza con `rule="context"`.
 - Las herramientas locales también van en cassettes como cualquier `tool` (`name: "mcp__jarvis__todos_list"`).
 
 ## Archivos clave
@@ -70,7 +72,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - El `PreToolUse` devuelve siempre `allow` o `deny` con el `reason` del filtro. Si una llamada llega a `can_use_tool`, se niega con `rule="safety_net"`.
 - Los hooks corren dentro del lector del SDK; reportan a la orden en curso por una cola. La orden se procesa en una tarea aparte que lee el cliente.
 - Una orden a la vez: un `asyncio.Lock` serializa `run` (D-048).
-- Las órdenes EXACT usan un cliente efímero con su propio canal y su instrucción fija en inglés (`Call the tool <name> exactly once with exactly this JSON input: ...`). No tocan el hilo de la conversación.
+- Las órdenes EXACT usan un cliente efímero con su propio canal y su instrucción fija en inglés (`Call these tools, each exactly once and in this order. Pass each JSON object as the tool's arguments...`). No tocan el hilo de la conversación.
 - Si el cliente lanza una excepción durante una orden, se emite `Error(kind="brain_restarted")`, se cierra y el siguiente `run` abre uno nuevo.
 
 ## Cassettes de `FakeBrain`
@@ -92,7 +94,7 @@ steps:
 
 - Cada paso tiene exactamente una clave (`text`, `tool`, `quota` o `error`). Una clave de más o un tipo incorrecto hace un `Error(kind="bad_cassette")` que nombra el archivo.
 - Un paso `tool` pasa por `ToolGate`. Si se permite, se registra la procedencia; si se rechaza, no hay post (no se ejecuta nada).
-- Una orden EXACT sin cassette propio emite cada llamada autorizada como paso `tool`. Su respuesta sale de `exact.yaml` (`responses:` por nombre y `response:` para el resto; `profile:` también). Ese archivo no es un turno. Una orden EXACT con cassette propio usa los pasos de ese cassette: una llamada distinta de las autorizadas se rechaza con `rule="context"`.
+- Una orden EXACT sin cassette propio emite cada llamada autorizada como paso `tool`. Su respuesta sale de `exact.yaml` (`responses:` por nombre y `response:` para el resto; `profile:` también). Ese archivo no es un turno. Una orden EXACT con cassette propio usa los pasos de ese cassette: un paso con el nombre de una autorizada ejecuta la autorizada (D-059); un nombre fuera de la lista se rechaza con `rule="context"`.
 - Sin cassette que coincida (y sin ser EXACT): `Error(kind="no_cassette")`.
 
 ## Cómo probar
