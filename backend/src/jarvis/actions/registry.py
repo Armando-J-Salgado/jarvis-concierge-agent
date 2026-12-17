@@ -18,7 +18,12 @@ from jarvis.actions.changes import ActionChange
 from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionStatus
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_DELETE_EVENT,
+    TODO_SET_STATUS,
+    TODOS_REFRESH,
+)
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
@@ -26,6 +31,9 @@ Publisher = Callable[[ActionChange], object]
 PROPOSAL_TTL = timedelta(hours=24)
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
+# Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
+# writes it to Notion (``record_done``), so the chat hook does not record them.
+QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset({TODO_SET_STATUS, TODOS_REFRESH})
 
 # Every legal change of status. Anything else is refused without touching the store.
 ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
@@ -155,6 +163,8 @@ class ActionsRegistry:
             )
 
     def _record(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
+        if call.name in QUEUED_LOCAL_TOOLS:
+            return
         spec = self._catalog.get(call.name)
         if spec is None or spec.kind is Kind.READ:
             return
@@ -174,6 +184,32 @@ class ActionsRegistry:
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
         )
+        self._announce(record)
+
+    def record_done(self, call: ToolCall, inverse: ToolCall | None) -> None:
+        """Register a write that the TO-DO sync made in Notion, with the inverse it built.
+
+        The sync knows the previous values (the cache), which the connector does not return, so
+        it passes the inverse. Never raises: a failure only logs the exception name.
+        """
+        try:
+            spec = self._catalog.get(call.name)
+            if spec is None or spec.kind is Kind.READ:
+                raise ValueError("only catalogued writes can be recorded as done")
+            record = self._repo.add(
+                action_type="executed",
+                capability=str(spec.capability),
+                description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+                call_json=canonical_call_json(call),
+                inverse_json=canonical_call_json(inverse) if inverse is not None else None,
+                status="done",
+            )
+        except Exception as exc:
+            self._logger.error(
+                "could not record a synced action",
+                extra={"event": "action", "reason": type(exc).__name__},
+            )
+            return
         self._announce(record)
 
     def _announce(self, record: ActionRecord) -> None:

@@ -247,7 +247,7 @@ class CacheRepository:
         )
 
 
-# ---- queue (changes pending to sync; used from phase 2) ----------------------
+# ---- queue (changes pending to sync, phase 2; D-055, plan § 6) ---------------
 
 
 @dataclass(frozen=True)
@@ -298,6 +298,28 @@ class QueueRepository:
             "UPDATE queue SET status = ?, updated_at = ? WHERE id = ?",
             (status, _iso(_now()), item_id),
         )
+        return cursor.rowcount == 1
+
+    def list_open(self, kind: str) -> list[QueueItem]:
+        """Items of ``kind`` still to be done (``pending`` or ``failed``), oldest first."""
+        rows = self._conn.execute(
+            "SELECT id, kind, payload_json, status, created_at, updated_at "
+            "FROM queue WHERE kind = ? AND status IN ('pending', 'failed') ORDER BY id",
+            (kind,),
+        ).fetchall()
+        return [_to_queue_item(row) for row in rows]
+
+    def update(self, item_id: int, status: QueueStatus, payload_json: str) -> bool:
+        """Replace the status and the payload of one item (for example, to coalesce a change)."""
+        cursor = self._conn.execute(
+            "UPDATE queue SET status = ?, payload_json = ?, updated_at = ? WHERE id = ?",
+            (status, payload_json, _iso(_now()), item_id),
+        )
+        return cursor.rowcount == 1
+
+    def delete(self, item_id: int) -> bool:
+        """Remove an item that no longer has to be done (a cancelled change)."""
+        cursor = self._conn.execute("DELETE FROM queue WHERE id = ?", (item_id,))
         return cursor.rowcount == 1
 
 
