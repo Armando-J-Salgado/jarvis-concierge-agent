@@ -187,3 +187,46 @@ async def test_drain_exact_gives_up_after_the_timeout_without_raising() -> None:
         yield None
 
     await drain_exact(stalled(), timeout=0.05)
+
+
+# ---- the hook sees the normalized response (SDK wraps MCP results as text) -----
+
+
+def test_post_tool_use_hands_the_normalized_response_to_every_consumer(kit: FilterKit) -> None:
+    seen: list[Any] = []
+
+    def on_executed(call: ToolCall, response: Any, context: FilterContext) -> None:
+        seen.append(response)
+
+    gate = ToolGate(kit.tool_filter, kit.provenance, on_executed=on_executed)
+    collector = ExactCollector([CALENDAR_CREATE_EVENT_CALL])
+    budget = ExactBudget([CALENDAR_CREATE_EVENT_CALL])
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_budget=budget)
+
+    gate.post_tool_use(CALENDAR_CREATE_EVENT_CALL, '{"id": "evt_1"}', ctx, collector=collector)
+
+    assert seen == [{"id": "evt_1"}]
+    assert collector.results() == [
+        ExactResult(CALENDAR_CREATE_EVENT_CALL, "executed", {"id": "evt_1"})
+    ]
+    assert kit.observed.has("calendar_event", "evt_1")
+
+
+def test_post_tool_use_of_a_connector_error_text_reaches_on_executed_as_an_error(
+    kit: FilterKit,
+) -> None:
+    seen: list[Any] = []
+
+    gate = ToolGate(
+        kit.tool_filter,
+        kit.provenance,
+        on_executed=lambda _call, response, _ctx: seen.append(response),
+    )
+    text = '{"isError": true, "message": "bad"}'
+
+    gate.post_tool_use(CALENDAR_CREATE_EVENT_CALL, text, STAGING)
+
+    assert seen == [{"isError": True, "message": "bad"}]
+
+
+CALENDAR_CREATE_EVENT_CALL = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"})

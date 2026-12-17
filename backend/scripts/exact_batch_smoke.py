@@ -35,9 +35,19 @@ from jarvis.tools.responses import notion_query_rows
 # backend/scripts/exact_batch_smoke.py -> repository root / config
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 TIMEOUT_SECONDS = 120.0
+# Rows-mode filter in the connector's own shape (not the Notion REST API shape).
 STATUS_FILTER = {
-    "property": "Status",
-    "status_is_not": {"type": "is_group", "value": "complete"},
+    "type": "group",
+    "operator": "and",
+    "filters": [
+        {
+            "type": "property",
+            "property": "Status",
+            "propertyType": "status",
+            "operator": "status_is_not",
+            "value": {"type": "is_group", "value": "complete"},
+        }
+    ],
 }
 
 
@@ -136,6 +146,8 @@ async def run_smoke(calls: list[ToolCall]) -> int:
     try:
         results = await brain.run_exact(calls, timeout=TIMEOUT_SECONDS)
         _print_report(verdicts, results)
+        observed = conn.execute("SELECT COUNT(*) FROM observed_resources").fetchone()[0]
+        print(f"observed resources in the store: {observed}")
     except Exception as exc:
         print(f"ERROR: the exact batch failed ({type(exc).__name__}); no content is shown")
         return 1

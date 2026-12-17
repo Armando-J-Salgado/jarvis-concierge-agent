@@ -17,6 +17,7 @@ from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Decision, FilterContext, ToolCall, call_key
 from jarvis.tools.provenance import Provenance
+from jarvis.tools.responses import normalize_tool_response
 from jarvis.tools.targets import TargetError
 
 BRAIN_LOGGER = "jarvis.brain"
@@ -62,7 +63,8 @@ class ToolGate:
         ctx: FilterContext,
         collector: "ExactCollector | None" = None,
     ) -> None:
-        """Register what the allowed call read or created, then notify the extension points."""
+        """Normalize the response once, then feed provenance, on_executed and the collector."""
+        response = normalize_tool_response(response)
         self._provenance.observe(call, response, ctx)
         if self._on_executed is not None:
             self._on_executed(call, response, ctx)

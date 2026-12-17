@@ -11,6 +11,7 @@ from jarvis.tools.responses import (
     NotionRow,
     calendar_event_id,
     gmail_search_ids,
+    normalize_tool_response,
     notion_ancestor_ids,
     notion_created_ids,
     notion_database_created,
@@ -408,3 +409,86 @@ def test_second_data_sources_block_makes_the_database_unreadable() -> None:
     )
 
     assert notion_fetched_database(response) is None
+
+
+# ---- normalize_tool_response: the shapes the SDK hands to the hooks ---------------
+
+
+_ROW = {"url": "https://app.notion.com/p/9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"}
+
+
+def test_a_string_holding_a_json_object_becomes_the_object() -> None:
+    assert normalize_tool_response('{"results": [1], "has_more": false}') == {
+        "results": [1],
+        "has_more": False,
+    }
+
+
+def test_a_string_holding_a_json_list_becomes_the_list() -> None:
+    assert normalize_tool_response("[1, 2]") == [1, 2]
+
+
+def test_a_string_that_is_not_json_stays_a_string() -> None:
+    assert normalize_tool_response("plain text") == "plain text"
+    assert normalize_tool_response("{broken") == "{broken"
+
+
+def test_a_string_holding_a_scalar_stays_a_string() -> None:
+    assert normalize_tool_response("123") == "123"
+    assert normalize_tool_response('"quoted"') == '"quoted"'
+
+
+def test_a_list_of_text_blocks_is_joined_and_parsed() -> None:
+    blocks = [{"type": "text", "text": '{"results": ['}, {"type": "text", "text": "]}"}]
+
+    assert normalize_tool_response(blocks) == {"results": []}
+
+
+def test_a_list_of_text_blocks_that_is_not_json_becomes_its_text() -> None:
+    assert normalize_tool_response([{"type": "text", "text": "hello"}]) == "hello"
+
+
+def test_a_list_with_a_non_text_block_is_unchanged() -> None:
+    blocks = [{"type": "image", "data": "x"}]
+
+    assert normalize_tool_response(blocks) == blocks
+
+
+def test_call_tool_result_with_text_blocks_is_parsed() -> None:
+    result = {"content": [{"type": "text", "text": json.dumps(_ROW)}]}
+
+    assert normalize_tool_response(result) == _ROW
+
+
+def test_call_tool_result_keeps_is_error_of_a_parsed_object() -> None:
+    result = {"content": [{"type": "text", "text": '{"message": "bad"}'}], "isError": True}
+
+    assert normalize_tool_response(result) == {"message": "bad", "isError": True}
+
+
+def test_call_tool_result_keeps_is_error_of_plain_text() -> None:
+    result = {"content": [{"type": "text", "text": "boom"}], "isError": True}
+
+    assert normalize_tool_response(result) == {"isError": True, "text": "boom"}
+
+
+def test_call_tool_result_without_text_blocks_is_unchanged() -> None:
+    result = {"content": [{"type": "image", "data": "x"}]}
+
+    assert normalize_tool_response(result) == result
+
+
+def test_other_values_are_unchanged() -> None:
+    value = {"results": [_ROW]}
+
+    assert normalize_tool_response(value) is value
+    assert normalize_tool_response(None) is None
+    assert normalize_tool_response(42) == 42
+
+
+def test_normalization_never_raises_on_strange_input() -> None:
+    class Hostile(str):
+        def strip(self, chars: str | None = None) -> str:
+            raise RuntimeError("boom")
+
+    assert normalize_tool_response(Hostile("{}")) == Hostile("{}")

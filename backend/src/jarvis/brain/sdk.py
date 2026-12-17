@@ -389,7 +389,8 @@ def _exact_instruction(calls: Sequence[ToolCall]) -> str:
     )
     return (
         "Call these tools, each exactly once and in this order, with exactly this JSON input: "
-        f"{listed}. Do not call any other tool and do not write anything else."
+        f"{listed}. Do not call any other tool, including ToolSearch or Skill, "
+        "and do not write anything else."
     )
 
 

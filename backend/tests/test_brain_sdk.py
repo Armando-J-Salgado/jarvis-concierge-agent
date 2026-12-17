@@ -721,3 +721,17 @@ async def test_jarvis_server_is_registered_in_process(
     server = harness.options[0].mcp_servers["jarvis"]
     assert server["type"] == "sdk"
     assert server["name"] == "jarvis"
+
+
+async def test_exact_batch_instruction_forbids_every_other_tool_including_tool_search(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A,))
+
+    assert (
+        "Do not call any other tool, including ToolSearch or Skill"
+        in (harness.clients[0].queries[0])
+    )

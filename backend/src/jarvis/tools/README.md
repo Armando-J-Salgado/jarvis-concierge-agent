@@ -116,3 +116,7 @@ Todas pueden traer `workspace`: el extractor lo ignora para el destino.
 - En `CATALOG` con capacidad `todos_notion`: `todos_list` es lectura; las otras cuatro son escrituras con destino `local`. Pasan por las mismas capas (D-041).
 - `Provenance.is_sandbox` considera dentro del sandbox todo destino `local` (en staging pasan). En production, la liberación de `todos_notion` decide (D-028).
 - Un nombre `mcp__jarvis__*` que no esté en el catálogo se rechaza con `catalog`.
+
+## Respuestas tal como llegan por el hook
+
+El SDK entrega el resultado de una herramienta MCP como texto JSON, a veces dentro de una lista de bloques de texto o de un `CallToolResult`. `responses.normalize_tool_response` deshace esa envoltura una sola vez, en `ToolGate.post_tool_use`, antes de la procedencia, del colector del lote y de `on_executed` (así el registro de acciones también ve `isError`). Nunca lanza; una forma que no reconoce pasa sin cambios.
