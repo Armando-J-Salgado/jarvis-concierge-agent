@@ -56,6 +56,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Arrancar el servidor local (token en `data/session.token`) | desde `backend/`: `uv run python -m jarvis` (`JARVIS_BRAIN=fake` por defecto) |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` |
 | Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
+| Tests de los TO-DOs (backend) | desde `backend/`: `uv run pytest tests/test_todos_*.py tests/test_api_todos.py tests/test_actions_todos.py` |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |
