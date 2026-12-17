@@ -38,15 +38,30 @@ class NotionDateProperties(_Schema):
     end_actual: str
 
 
-class NotionDatabase(_Schema):
-    id: str
-    name: str
+class NotionProjects(_Schema):
+    """The Projects base: one row per project (D-053, D-054)."""
+
+    database_id: str
+    data_source_id: str
+    status_map: NotionStatusMap
+
+
+class NotionTodos(_Schema):
+    """The global TO-DOs base: one row per TO-DO (D-053, D-054)."""
+
+    database_id: str
+    data_source_id: str
+    project_property: str
     status_map: NotionStatusMap
     dates: NotionDateProperties
 
 
 class NotionSources(_Schema):
-    databases: tuple[NotionDatabase, ...] = ()
+    """``fuentes-notion.yaml`` (v2, D-054). A missing file means every part is unset."""
+
+    root_page_id: str | None = None
+    projects: NotionProjects | None = None
+    todos: NotionTodos | None = None
 
 
 # ---- reglas-correo.yaml ------------------------------------------------------
