@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -13,6 +14,7 @@ from jarvis.brain.base import (
     BrainRequest,
     Done,
     Error,
+    ExactResult,
     Quota,
     QuotaInfo,
     Status,
@@ -31,7 +33,13 @@ from jarvis.brain.sdk import (
 from jarvis.config.loader import load_profile_config
 from jarvis.settings import Settings
 from jarvis.tools.model import Context, ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_PREFIX, GMAIL_PREFIX
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_PREFIX,
+    GMAIL_PREFIX,
+    LOCAL_TOOL_NAMES,
+    TODOS_LIST,
+)
 from jarvis.tools.prohibitions import PROHIBITED_TOOL_NAMES
 
 SENTINEL = "SENTINEL-5e8f20"
@@ -168,8 +176,9 @@ async def test_options_isolate_the_runtime_and_set_the_contract(
     assert options.env == {"CLAUDE_CONFIG_DIR": str(personal_dir)}
     assert "ANTHROPIC_API_KEY" not in options.env
     assert options.model == "sonnet"
-    assert options.tools == list(INTEGRATED_TOOLS)
-    assert options.tools == ["ToolSearch", "Skill", "WebSearch", "WebFetch"]
+
+    assert options.tools == [*INTEGRATED_TOOLS, *LOCAL_TOOL_NAMES]
+    assert "jarvis" in options.mcp_servers
     assert options.disallowed_tools == list(PROHIBITED_TOOL_NAMES)
     assert options.can_use_tool is not None
     assert len(options.hooks["PreToolUse"]) == 1
@@ -477,7 +486,7 @@ async def test_exact_order_runs_on_an_ephemeral_client_and_keeps_the_thread(
         BrainRequest(
             text="deshaz",
             context=Context.EXACT,
-            exact_call=ToolCall(CALENDAR_CREATE_EVENT, CREATE_PRUEBA),
+            exact_calls=(ToolCall(CALENDAR_CREATE_EVENT, CREATE_PRUEBA),),
         ),
     )
     await _collect(brain, BrainRequest(text="sigue"))
@@ -505,7 +514,7 @@ async def test_exact_order_with_a_different_argument_is_rejected(
         BrainRequest(
             text="deshaz",
             context=Context.EXACT,
-            exact_call=ToolCall(CALENDAR_CREATE_EVENT, CREATE_PRUEBA),
+            exact_calls=(ToolCall(CALENDAR_CREATE_EVENT, CREATE_PRUEBA),),
         ),
     )
 
@@ -525,7 +534,7 @@ async def test_exact_failure_is_reported_without_touching_the_main_session(
         BrainRequest(
             text="deshaz",
             context=Context.EXACT,
-            exact_call=ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"}),
+            exact_calls=(ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"}),),
         ),
     )
 
@@ -579,3 +588,150 @@ async def test_denied_write_does_not_reach_on_executed(
     await _collect(brain, BrainRequest(text="envía"))
 
     assert executed == []
+
+
+# ---- exact batches (D-055) and local tools (D-056) ------------------------------
+
+READ_A = ToolCall(LIST_NAME, {"calendarId": "a"})
+READ_B = ToolCall(LIST_NAME, {"calendarId": "b"})
+
+
+def _calls_step(*pairs: tuple[ToolCall, Any]) -> Step:
+    """A step that runs the hooks of each (call, response) pair, as the CLI does."""
+
+    async def step(client: ScriptedClient) -> list[Any]:
+        for call, response in pairs:
+            await client.call_hook("PreToolUse", call.name, dict(call.input))
+            await client.call_hook(
+                "PostToolUse", call.name, dict(call.input), tool_response=response
+            )
+        return [result()]
+
+    return step
+
+
+async def test_exact_batch_returns_the_responses_in_the_batch_order(
+    settings: Settings, personal_dir: Path
+) -> None:
+    async def reversed_arrival(client: ScriptedClient) -> list[Any]:
+        await client.call_hook("PostToolUse", LIST_NAME, dict(READ_B.input), tool_response={"b": 1})
+        await client.call_hook("PostToolUse", LIST_NAME, dict(READ_A.input), tool_response={"a": 1})
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([reversed_arrival]))
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert results == [
+        ExactResult(READ_A, "executed", {"a": 1}),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+
+
+async def test_exact_batch_runs_on_haiku_with_the_calls_listed_in_order(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}), (READ_B, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A, READ_B))
+
+    ephemeral = harness.clients[0]
+    assert harness.options[0].model == "haiku"
+    assert ephemeral.disconnected is True
+    text = ephemeral.queries[0]
+    assert text.index('"calendarId": "a"') < text.index('"calendarId": "b"')
+
+
+async def test_exact_batch_call_that_never_ran_is_not_executed(
+    settings: Settings, personal_dir: Path
+) -> None:
+    brain = _brain(settings, build_filter_kit(), Harness([_calls_step((READ_B, {"b": 1}))]))
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert results == [
+        ExactResult(READ_A, "not_executed", None),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+
+
+async def test_exact_batch_repeated_call_beyond_its_quota_is_denied(
+    settings: Settings, personal_dir: Path
+) -> None:
+    outputs: list[dict[str, Any]] = []
+
+    async def twice(client: ScriptedClient) -> list[Any]:
+        for _ in range(2):
+            outputs.append(await client.call_hook("PreToolUse", LIST_NAME, dict(READ_A.input)))
+            await client.call_hook("PostToolUse", LIST_NAME, dict(READ_A.input), tool_response={})
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([twice]))
+
+    await brain.run_exact((READ_A,))
+
+    decisions = [output["hookSpecificOutput"]["permissionDecision"] for output in outputs]
+    assert decisions == ["allow", "deny"]
+
+
+async def test_exact_batch_that_never_finishes_returns_what_arrived(
+    settings: Settings, personal_dir: Path
+) -> None:
+    async def stalled(client: ScriptedClient) -> list[Any]:
+        await asyncio.sleep(30)
+        return [result()]
+
+    brain = _brain(settings, build_filter_kit(), Harness([stalled]))
+
+    results = await brain.run_exact((READ_A,), timeout=0.05)
+
+    assert results == [ExactResult(READ_A, "not_executed", None)]
+
+
+async def test_exact_batch_whose_client_fails_to_start_returns_not_executed(
+    settings: Settings, personal_dir: Path
+) -> None:
+    brain = _brain(settings, build_filter_kit(), Harness(fail_connect=True))
+
+    results = await brain.run_exact((READ_A,))
+
+    assert results == [ExactResult(READ_A, "not_executed", None)]
+
+
+async def test_local_read_is_allowed_on_the_main_client(
+    settings: Settings, personal_dir: Path
+) -> None:
+    steps = HookSteps(("PreToolUse", TODOS_LIST, {}))
+    brain = _brain(settings, build_filter_kit(), Harness([steps]))
+
+    await _collect(brain, BrainRequest(text="lista"))
+
+    assert steps.outputs[0]["hookSpecificOutput"]["permissionDecision"] == "allow"
+
+
+async def test_jarvis_server_is_registered_in_process(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([answer()])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await _collect(brain, BrainRequest(text="hola"))
+
+    server = harness.options[0].mcp_servers["jarvis"]
+    assert server["type"] == "sdk"
+    assert server["name"] == "jarvis"
+
+
+async def test_exact_batch_instruction_forbids_every_other_tool_including_tool_search(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A,))
+
+    assert (
+        "Do not call any other tool, including ToolSearch or Skill"
+        in (harness.clients[0].queries[0])
+    )

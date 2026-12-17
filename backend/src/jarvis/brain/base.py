@@ -4,9 +4,9 @@ Both brains (``FakeBrain`` for tests, ``SdkBrain`` with the Agent SDK) implement
 Events never carry tool input or connector responses (D-050).
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from jarvis.tools.model import Context, ToolCall
 
@@ -23,16 +23,50 @@ class QuotaInfo:
 
 @dataclass(frozen=True)
 class BrainRequest:
-    """One order. ``context=EXACT`` needs ``exact_call``: the only call the filter lets through."""
+    """One order. ``context=EXACT`` needs ``exact_calls``: the only calls the filter lets through.
+
+    Each listed call passes once (D-055). Exact orders are the only ones that carry calls.
+    """
 
     text: str
     context: Context = Context.CHAT
-    exact_call: ToolCall | None = None
+    exact_calls: tuple[ToolCall, ...] = ()
     model: Literal["sonnet", "haiku"] = "sonnet"
 
     def __post_init__(self) -> None:
-        if self.context is Context.EXACT and self.exact_call is None:
-            raise ValueError("an exact request needs the authorized call (exact_call)")
+        if self.context is Context.EXACT and not self.exact_calls:
+            raise ValueError("an exact request needs at least one authorized call (exact_calls)")
+        if self.context is not Context.EXACT and self.exact_calls:
+            raise ValueError("only an exact request can carry exact_calls")
+
+
+# Text of the exact batch requests that ``run_exact`` builds (the brains never use it as a prompt).
+EXACT_BATCH_TEXT = "exact batch"
+
+# Longest wait for one exact batch, in seconds. A response that does not arrive does not block
+# the batch: the calls not executed by then come back as ``not_executed`` (D-055).
+DEFAULT_EXACT_TIMEOUT = 60.0
+
+ExactStatus = Literal["executed", "not_executed"]
+
+
+@dataclass(frozen=True)
+class ExactResult:
+    """What happened to one call of an exact batch, in the order of the batch."""
+
+    call: ToolCall
+    status: ExactStatus
+    response: Any = None
+
+
+def exact_batch_request(calls: Sequence[ToolCall]) -> BrainRequest:
+    """The request that runs ``calls`` as one exact batch, on Haiku (D-055)."""
+    return BrainRequest(
+        text=EXACT_BATCH_TEXT,
+        context=Context.EXACT,
+        exact_calls=tuple(calls),
+        model="haiku",
+    )
 
 
 @dataclass(frozen=True)
@@ -80,3 +114,11 @@ class Brain(Protocol):
     async def reset_session(self) -> None: ...
 
     async def aclose(self) -> None: ...
+
+
+class ExactBatchBrain(Brain, Protocol):
+    """A brain that can also run an exact batch and return its results (D-055)."""
+
+    async def run_exact(
+        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+    ) -> list[ExactResult]: ...

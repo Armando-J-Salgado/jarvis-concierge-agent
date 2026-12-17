@@ -360,3 +360,66 @@ def gmail_search_ids(response: Any) -> tuple[list[str], list[str]] | None:
 
 def _is_gmail_id(value: object) -> bool:
     return isinstance(value, str) and GMAIL_ID_PATTERN.fullmatch(value) is not None
+
+
+def normalize_tool_response(response: Any) -> Any:
+    """The object a response means, once the SDK's wrapping is undone. Never raises.
+
+    The SDK hands an MCP tool's result to the hooks as text, sometimes inside a list of text
+    blocks or a ``CallToolResult``. This turns each form into the value the connector returned:
+
+    - a string holding a JSON object or list becomes that value; any other string stays;
+    - a list of ``{"type": "text", "text": ...}`` blocks is joined and treated as a string;
+    - a ``CallToolResult`` (``content`` of text blocks, optional ``isError``) is treated the same
+      way, and ``isError`` is kept (merged into the object, or next to the ``text``);
+    - anything else is returned unchanged.
+    """
+    try:
+        return _normalize(response)
+    except Exception:
+        return response
+
+
+def _normalize(response: Any) -> Any:
+    if isinstance(response, str):
+        return _from_text(response)
+    if isinstance(response, list):
+        text = _joined_text(response)
+        return response if text is None else _from_text(text)
+    if isinstance(response, Mapping) and isinstance(response.get("content"), list):
+        text = _joined_text(response["content"])
+        if text is None:
+            return response
+        if "isError" not in response:
+            return _from_text(text)
+        flag = response["isError"]
+        parsed = _from_text(text)
+        if isinstance(parsed, Mapping):
+            return {**parsed, "isError": flag}
+        return {"isError": flag, "text": text}
+    return response
+
+
+def _from_text(text: str) -> Any:
+    """The JSON object or list in ``text``, or ``text`` itself when it is not one."""
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "[{":
+        return text
+    try:
+        parsed = json.loads(stripped)
+    except ValueError:
+        return text
+    return parsed if isinstance(parsed, Mapping | list) else text
+
+
+def _joined_text(blocks: list[Any]) -> str | None:
+    """The concatenated text of a list of text blocks, or None if any block is not text."""
+    parts: list[str] = []
+    for block in blocks:
+        if not isinstance(block, Mapping) or block.get("type") != "text":
+            return None
+        value = block.get("text")
+        if not isinstance(value, str):
+            return None
+        parts.append(value)
+    return "".join(parts)

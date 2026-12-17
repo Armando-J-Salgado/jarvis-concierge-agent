@@ -58,6 +58,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
+| Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
 | Pruebas de QA de una fase (Reviewer) | `powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase <n>` y `run-e2e.ps1 -Phase <n> [-Headed]`; smoke manual en `tools/qa-analysis/SMOKE_MANUAL.md` |

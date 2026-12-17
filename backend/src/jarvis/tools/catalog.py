@@ -39,6 +39,11 @@ from jarvis.tools.names import (
     NOTION_DELETE_PAGES,
     NOTION_PREFIX,
     NOTION_RESTORE_PAGES,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
+    TODO_SET_STATUS,
+    TODOS_LIST,
+    TODOS_REFRESH,
 )
 from jarvis.tools.targets import (
     Extractor,
@@ -46,6 +51,8 @@ from jarvis.tools.targets import (
     gmail_label_name,
     gmail_message,
     gmail_thread,
+    local_field,
+    local_fixed,
     notion_create_parent,
     notion_database_parent,
     notion_field,
@@ -268,6 +275,32 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Capability.TODOS_NOTION,
             Kind.WRITE,
             targets=notion_id_list("page_ids"),
+        ),
+        # ---- Jarvis local tools (D-056) --------------------------------------
+        ToolSpec(TODOS_LIST, Capability.TODOS_NOTION, Kind.READ),
+        ToolSpec(
+            TODO_SET_STATUS,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_field("todo_id"),
+        ),
+        ToolSpec(
+            TODOS_REFRESH,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_fixed("todos"),
+        ),
+        ToolSpec(
+            PROJECT_CREATE,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_fixed("projects"),
+        ),
+        ToolSpec(
+            PROJECT_FINISH,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_field("project_id"),
         ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),

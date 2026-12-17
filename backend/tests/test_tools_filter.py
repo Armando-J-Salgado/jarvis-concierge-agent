@@ -16,6 +16,7 @@ from jarvis.tools.model import (
     Capability,
     Context,
     Decision,
+    ExactBudget,
     FilterContext,
     Kind,
     Profile,
@@ -93,7 +94,7 @@ def _chat(profile: Profile = "staging") -> FilterContext:
 
 
 def _exact(call: ToolCall) -> FilterContext:
-    return FilterContext(Context.EXACT, "staging", call)
+    return FilterContext(Context.EXACT, "staging", ExactBudget([call]))
 
 
 def _news() -> FilterContext:
@@ -121,7 +122,7 @@ def test_prohibited_tools_are_rejected_everywhere(name: str, profile: Profile) -
     contexts = [
         FilterContext(Context.CHAT, profile, None),
         FilterContext(Context.NEWS, profile, None),
-        FilterContext(Context.EXACT, profile, call),
+        FilterContext(Context.EXACT, profile, ExactBudget([call])),
     ]
     for context in contexts:
         decision = tool_filter.decide(call, context)
@@ -231,7 +232,7 @@ def test_exact_identical_call_in_production_without_release_is_rejected() -> Non
     call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=Releases()).decide(
-        call, FilterContext(Context.EXACT, "production", call)
+        call, FilterContext(Context.EXACT, "production", ExactBudget([call]))
     )
 
     assert decision.allow is False
@@ -242,7 +243,7 @@ def test_exact_identical_call_in_production_with_release_is_allowed() -> None:
     call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=_releases(Capability.MAIL)).decide(
-        call, FilterContext(Context.EXACT, "production", call)
+        call, FilterContext(Context.EXACT, "production", ExactBudget([call]))
     )
 
     assert decision.allow is True
@@ -791,7 +792,9 @@ def test_an_ownership_failure_rejects_with_internal_error() -> None:
 
 def _exact_for(value: str) -> FilterContext:
     return FilterContext(
-        Context.EXACT, "staging", ToolCall(NOTION_PREFIX + "notion-fetch", {"id": value})
+        Context.EXACT,
+        "staging",
+        ExactBudget([ToolCall(NOTION_PREFIX + "notion-fetch", {"id": value})]),
     )
 
 

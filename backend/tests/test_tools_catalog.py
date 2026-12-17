@@ -61,6 +61,11 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     "Skill": (Capability.SYSTEM, R, False, False, False),
     "WebSearch": (Capability.NEWS, R, False, False, False),
     "WebFetch": (Capability.NEWS, R, False, False, False),
+    "mcp__jarvis__todos_list": (NOT, R, False, False, False),
+    "mcp__jarvis__todo_set_status": (NOT, W, True, False, False),
+    "mcp__jarvis__todos_refresh": (NOT, W, True, False, False),
+    "mcp__jarvis__project_create": (NOT, W, True, False, False),
+    "mcp__jarvis__project_finish": (NOT, W, True, False, False),
 }
 
 

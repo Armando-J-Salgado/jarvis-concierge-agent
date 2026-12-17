@@ -25,19 +25,22 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from jarvis.brain.base import (
+    DEFAULT_EXACT_TIMEOUT,
     BrainEvent,
     BrainRequest,
     Done,
     Error,
+    ExactResult,
     Quota,
     QuotaInfo,
     Status,
     Text,
     ToolUse,
+    exact_batch_request,
 )
-from jarvis.brain.hooks import OnExecuted, ToolGate
+from jarvis.brain.hooks import ExactCollector, OnExecuted, ToolGate, drain_exact
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Context, FilterContext, ToolCall
+from jarvis.tools.model import Context, ExactBudget, FilterContext, ToolCall
 from jarvis.tools.provenance import Provenance
 
 FALLBACK_FILE = "exact.yaml"
@@ -104,6 +107,11 @@ class _Cassette(_Schema):
 class _Fallback(_Schema):
     profile: Literal["staging", "production"] = "staging"
     response: Any = None
+    responses: dict[str, Any] = Field(default_factory=dict)
+
+    def response_for(self, tool_name: str) -> Any:
+        """The configured response of ``tool_name``, or the single ``response`` for the others."""
+        return self.responses.get(tool_name, self.response)
 
 
 class _Loaded:
@@ -156,13 +164,17 @@ class FakeBrain:
         self._gate = ToolGate(tool_filter, provenance, on_executed=on_executed)
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
-        # Lazy, like the real brain: each event is yielded before the next step runs, so a
-        # tool's post_tool_use (and its on_executed) happens after the consumer got its ToolUse.
-        try:
-            for event in self._events(request):
-                yield event
-        except Exception:
-            yield Error(kind="internal_error", message="the fake brain failed")
+        async for event in self._turn(request, None):
+            yield event
+
+    async def run_exact(
+        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+    ) -> list[ExactResult]:
+        if not calls:
+            return []
+        collector = ExactCollector(calls)
+        await drain_exact(self._turn(exact_batch_request(calls), collector), timeout)
+        return collector.results()
 
     async def reset_session(self) -> None:
         """A fake has no session to reset."""
@@ -172,7 +184,20 @@ class FakeBrain:
 
     # ---- private ------------------------------------------------------------
 
-    def _events(self, request: BrainRequest) -> Iterator[BrainEvent]:
+    async def _turn(
+        self, request: BrainRequest, collector: ExactCollector | None
+    ) -> AsyncIterator[BrainEvent]:
+        # Lazy, like the real brain: each event is yielded before the next step runs, so a
+        # tool's post_tool_use (and its on_executed) happens after the consumer got its ToolUse.
+        try:
+            for event in self._events(request, collector):
+                yield event
+        except Exception:
+            yield Error(kind="internal_error", message="the fake brain failed")
+
+    def _events(
+        self, request: BrainRequest, collector: ExactCollector | None
+    ) -> Iterator[BrainEvent]:
         yield Status(state="thinking")
         try:
             loaded = _load(self._dir)
@@ -183,19 +208,23 @@ class FakeBrain:
         cassette = _select(loaded, request.text)
         if cassette is not None:
             profile, steps = cassette.profile, cassette.steps
-        elif request.context is Context.EXACT and request.exact_call is not None:
+        elif request.context is Context.EXACT:
             profile = loaded.fallback.profile
-            steps = [_exact_step(request.exact_call, loaded.fallback.response)]
+            steps = [
+                _exact_step(call, loaded.fallback.response_for(call.name))
+                for call in request.exact_calls
+            ]
         else:
             yield Error(kind="no_cassette", message="no cassette matches this order")
             return
 
-        ctx = FilterContext(context=request.context, profile=profile, exact_call=request.exact_call)
+        budget = ExactBudget(request.exact_calls) if request.context is Context.EXACT else None
+        ctx = FilterContext(context=request.context, profile=profile, exact_budget=budget)
         for step in steps:
             if step.text is not None:
                 yield Text(delta=step.text)
             elif step.tool is not None:
-                yield from self._tool(step.tool, ctx)
+                yield from self._tool(step.tool, ctx, collector)
             elif step.quota is not None:
                 yield Quota(info=_quota(step.quota))
             elif step.error is not None:
@@ -203,7 +232,9 @@ class FakeBrain:
                 return
         yield Done(session_id=None)
 
-    def _tool(self, step: _ToolStep, ctx: FilterContext) -> Iterator[BrainEvent]:
+    def _tool(
+        self, step: _ToolStep, ctx: FilterContext, collector: ExactCollector | None
+    ) -> Iterator[BrainEvent]:
         call = ToolCall(name=step.name, input=step.input)
         decision = self._gate.pre_tool_use(call, ctx)
         yield Status(state="acting")
@@ -212,7 +243,7 @@ class FakeBrain:
         )
         # Runs when the consumer asks for the next event: the ToolUse has already been received.
         if decision.allow:
-            self._gate.post_tool_use(call, step.response, ctx)
+            self._gate.post_tool_use(call, step.response, ctx, collector)
 
 
 def _select(loaded: _Loaded, text: str) -> _Cassette | None:

@@ -2,21 +2,22 @@
 
 ``ToolGate.pre_tool_use`` gives the verdict before a call runs (the SDK's ``PreToolUse``).
 ``ToolGate.post_tool_use`` runs after an allowed call (the SDK's ``PostToolUse``) and feeds
-provenance (D-043). Logs take identifiers and the decision only (D-050).
-
-``on_executed`` is the extension point for the actions registry (feature 4). Until then it
-is an optional callback that does nothing.
+provenance (D-043), the actions registry (``on_executed``) and, in an exact batch, the
+``ExactCollector`` (D-055). Logs take identifiers and the decision only (D-050).
 """
 
+import asyncio
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Any
 
+from jarvis.brain.base import ExactResult
 from jarvis.logging_setup import log_tool_event
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Decision, FilterContext, ToolCall
+from jarvis.tools.model import Decision, FilterContext, ToolCall, call_key
 from jarvis.tools.provenance import Provenance
+from jarvis.tools.responses import normalize_tool_response
 from jarvis.tools.targets import TargetError
 
 BRAIN_LOGGER = "jarvis.brain"
@@ -55,11 +56,20 @@ class ToolGate:
         )
         return decision
 
-    def post_tool_use(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
-        """Register what the allowed call read or created, then notify the extension point."""
+    def post_tool_use(
+        self,
+        call: ToolCall,
+        response: Any,
+        ctx: FilterContext,
+        collector: "ExactCollector | None" = None,
+    ) -> None:
+        """Normalize the response once, then feed provenance, on_executed and the collector."""
+        response = normalize_tool_response(response)
         self._provenance.observe(call, response, ctx)
         if self._on_executed is not None:
             self._on_executed(call, response, ctx)
+        if collector is not None:
+            collector.record(call, response)
 
 
 def _target_ids(spec: ToolSpec | None, call: ToolCall) -> list[str]:
@@ -70,3 +80,59 @@ def _target_ids(spec: ToolSpec | None, call: ToolCall) -> list[str]:
         return [target.id for target in spec.targets(call.input)]
     except TargetError:
         return []
+
+
+class ExactCollector:
+    """Takes each executed call of an exact batch into its slot, in the batch's order (D-055).
+
+    ``record`` receives every ``PostToolUse`` of the order, reads included. It never raises.
+    Calls that never arrived stay ``not_executed``. Two identical calls fill two slots.
+    """
+
+    def __init__(self, calls: Sequence[ToolCall]) -> None:
+        self._calls = tuple(calls)
+        self._keys = [call_key(call) for call in self._calls]
+        self._filled = [False] * len(self._calls)
+        self._responses: list[Any] = [None] * len(self._calls)
+
+    def record(self, call: ToolCall, response: Any) -> None:
+        try:
+            key = call_key(call)
+            if key is None:
+                return
+            for index, slot_key in enumerate(self._keys):
+                if slot_key == key and not self._filled[index]:
+                    self._filled[index] = True
+                    self._responses[index] = response
+                    return
+        except Exception:
+            return
+
+    def results(self) -> list[ExactResult]:
+        return [
+            ExactResult(call, "executed", response)
+            if filled
+            else ExactResult(call, "not_executed", None)
+            for call, filled, response in zip(
+                self._calls, self._filled, self._responses, strict=True
+            )
+        ]
+
+
+async def drain_exact(events: AsyncIterator[object], timeout: float) -> None:
+    """Run an exact turn to its end, or for at most ``timeout`` seconds. Never raises (D-055).
+
+    Only the outcome is logged (the reason, never the content: D-050).
+    """
+
+    async def consume() -> None:
+        async for _event in events:
+            pass
+
+    logger = logging.getLogger(BRAIN_LOGGER)
+    try:
+        await asyncio.wait_for(consume(), timeout)
+    except TimeoutError:
+        logger.warning("exact batch timed out", extra={"event": "brain", "reason": "timeout"})
+    except Exception as exc:
+        logger.warning("exact batch failed", extra={"event": "brain", "reason": type(exc).__name__})

@@ -16,9 +16,7 @@ Any unexpected error rejects the call with ``rule="internal_error"`` (fail close
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
 """
 
-import json
 from collections.abc import Callable, Mapping
-from typing import Any
 
 from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
@@ -88,8 +86,10 @@ class ToolFilter:
                 return verdict
 
         if spec.kind is Kind.READ:
-            return allow("read tool")
-        return self._check_profile(spec, call, context)
+            decision = allow("read tool")
+        else:
+            decision = self._check_profile(spec, call, context)
+        return _spend_quota_if_allowed(decision, call, context)
 
     def _check_profile(self, spec: ToolSpec, call: ToolCall, context: FilterContext) -> Decision:
         if spec.targets is None:
@@ -112,13 +112,26 @@ class ToolFilter:
 
 
 def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
-    """Layer 3 for exact: only the authorized call passes; it still goes through layers 4 and 5."""
-    authorized = context.exact_call
-    if authorized is None:
-        return deny("exact context has no authorized call", "context")
-    if authorized.name != call.name or not _same_input(call.input, authorized.input):
-        return deny("exact context allows only the authorized call", "context")
+    """Layer 3 for exact: only a call with quota left passes; it still goes through layers 4 and 5.
+
+    The quota is only peeked here. It is spent by ``_spend_quota_if_allowed`` after layer 5.
+    """
+    budget = context.exact_budget
+    if budget is None:
+        return deny("exact context has no authorized calls", "context")
+    if not budget.has(call):
+        return deny("exact context allows only the authorized calls", "context")
     return None
+
+
+def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:
+    """Spend the exact quota of an allowed call (D-055). A rejection keeps the quota intact."""
+    if not decision.allow or context.context is not Context.EXACT:
+        return decision
+    budget = context.exact_budget
+    if budget is None or not budget.consume(call):
+        return deny("exact context allows only the authorized calls", "context")
+    return decision
 
 
 def _check_context(spec: ToolSpec, context: FilterContext) -> Decision | None:
@@ -134,22 +147,3 @@ def _is_released(releases: Releases, capability: Capability) -> bool:
     if getter is None:
         return False
     return getter(releases).released
-
-
-def _same_input(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
-    """Deep equality through a canonical JSON form. Anything not JSON-able is not equal."""
-    left_json = _canonical(left)
-    return left_json is not None and left_json == _canonical(right)
-
-
-def _canonical(value: Mapping[str, Any]) -> str | None:
-    try:
-        return json.dumps(
-            dict(value),
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-    except (TypeError, ValueError):
-        return None

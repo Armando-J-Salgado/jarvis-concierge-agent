@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from jarvis.brain.hooks import ToolGate
 from jarvis.config.schemas import Releases, Sandbox
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
@@ -294,7 +295,10 @@ def test_malformed_fetch_response_registers_nothing() -> None:
 
 def test_query_of_an_observed_data_source_registers_rows_by_url() -> None:
     provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
-    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OBSERVED_DB}"})
+    call = ToolCall(
+        NOTION_QUERY_DATA_SOURCES,
+        {"data": {"mode": "rows", "data_source_url": f"collection://{OBSERVED_DB}"}},
+    )
     response = {
         "results": [
             {"url": f"https://app.notion.com/p/{CHILD}?pvs=204"},
@@ -309,7 +313,10 @@ def test_query_of_an_observed_data_source_registers_rows_by_url() -> None:
 
 def test_query_of_an_unknown_data_source_registers_nothing() -> None:
     provenance, store = _provenance()
-    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OUTSIDE}"})
+    call = ToolCall(
+        NOTION_QUERY_DATA_SOURCES,
+        {"data": {"mode": "rows", "data_source_url": f"collection://{OUTSIDE}"}},
+    )
 
     provenance.observe(call, {"results": [{"url": f"https://app.notion.com/p/{CHILD}"}]}, STAGING)
 
@@ -318,7 +325,10 @@ def test_query_of_an_unknown_data_source_registers_nothing() -> None:
 
 def test_malformed_query_response_registers_nothing() -> None:
     provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
-    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OBSERVED_DB}"})
+    call = ToolCall(
+        NOTION_QUERY_DATA_SOURCES,
+        {"data": {"mode": "rows", "data_source_url": f"collection://{OBSERVED_DB}"}},
+    )
 
     provenance.observe(
         call, {"results": [{"url": f"https://app.notion.com/p/{CHILD}"}, {}]}, STAGING
@@ -533,7 +543,10 @@ def test_flow_fetch_database_then_query_rows_then_update_a_row() -> None:
     provenance.observe(
         ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _fixture("fetch_database.json"), STAGING
     )
-    query = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{FIXTURE_DS}"})
+    query = ToolCall(
+        NOTION_QUERY_DATA_SOURCES,
+        {"data": {"mode": "rows", "data_source_url": f"collection://{FIXTURE_DS}"}},
+    )
     provenance.observe(query, _fixture("query_rows.json"), STAGING)
 
     assert provenance.is_sandbox(Target("notion", FIXTURE_ROW)) is True
@@ -598,3 +611,110 @@ def test_real_database_fetch_still_registers_with_the_guard_in_place() -> None:
     )
 
     assert len(store.rows) == 2
+
+
+def test_flow_with_real_shapes_and_a_row_url_allows_the_update_in_staging() -> None:
+    # Real connector shapes (plan phase 2, § 1.4): the row is named by its URL.
+    provenance, _ = _provenance(sandbox=FIXTURE_SANDBOX)
+    filters = ToolFilter(
+        catalog=CATALOG,
+        releases=Releases(),
+        provenance=provenance,
+        jarvis_created_events=lambda _event_id: False,
+    )
+    row_url = f"https://app.notion.com/p/{FIXTURE_ROW}?pvs=204"
+    update = ToolCall(
+        NOTION_UPDATE_PAGE, {"page_id": row_url, "command": "update_properties", "properties": {}}
+    )
+
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _fixture("fetch_database.json"), STAGING
+    )
+    provenance.observe(
+        ToolCall(
+            NOTION_QUERY_DATA_SOURCES,
+            {"data": {"mode": "rows", "data_source_url": f"collection://{FIXTURE_DS}"}},
+        ),
+        _fixture("query_rows.json"),
+        STAGING,
+    )
+
+    assert filters.decide(update, FilterContext(Context.CHAT, "staging", None)).allow is True
+
+
+def test_sql_and_view_queries_register_no_rows() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _fixture("fetch_database.json"), STAGING
+    )
+    store.rows.clear()
+    sql = ToolCall(
+        NOTION_QUERY_DATA_SOURCES,
+        {"data": {"mode": "sql", "data_source_urls": [f"collection://{FIXTURE_DS}"], "query": "x"}},
+    )
+    view = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data": {"mode": "view", "view_url": "view://x"}})
+
+    provenance.observe(sql, _fixture("query_rows.json"), STAGING)
+    provenance.observe(view, _fixture("query_rows.json"), STAGING)
+
+    assert store.rows == []
+
+
+# ---- the same flow, with the responses as the hooks receive them (JSON text) -----
+
+
+def _as_hook_text(name: str) -> str:
+    """A connector response as the SDK delivers it: the JSON text of the fixture."""
+    return json.dumps(_fixture(name))
+
+
+def test_flow_with_json_text_responses_allows_the_update_in_staging() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    gate = ToolGate(_filter_for(provenance), provenance)
+    chat = FilterContext(Context.CHAT, "staging", None)
+    row_url = f"https://app.notion.com/p/{FIXTURE_ROW}?pvs=204"
+    update = ToolCall(NOTION_UPDATE_PAGE, {"page_id": row_url, "command": "update_properties"})
+
+    gate.post_tool_use(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _as_hook_text("fetch_database.json"), STAGING
+    )
+    assert any(row[:2] == ("notion", FIXTURE_DB) for row in store.rows)
+    gate.post_tool_use(
+        ToolCall(
+            NOTION_QUERY_DATA_SOURCES,
+            {"data": {"mode": "rows", "data_source_url": f"collection://{FIXTURE_DS}"}},
+        ),
+        _as_hook_text("query_rows.json"),
+        STAGING,
+    )
+
+    assert _filter_for(provenance).decide(update, chat).allow is True
+
+
+def test_a_malformed_fetch_text_registers_nothing() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    gate = ToolGate(_filter_for(provenance), provenance)
+    fixture = _fixture("fetch_database.json")
+    fixture["text"] = fixture["text"].replace("</ancestor-path>", "")
+
+    gate.post_tool_use(ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), json.dumps(fixture), STAGING)
+
+    assert store.rows == []
+
+
+def test_a_fetch_text_that_is_not_json_registers_nothing() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    gate = ToolGate(_filter_for(provenance), provenance)
+
+    gate.post_tool_use(ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), '<database url="x">', STAGING)
+
+    assert store.rows == []
+
+
+def _filter_for(provenance: Provenance) -> ToolFilter:
+    return ToolFilter(
+        catalog=CATALOG,
+        releases=Releases(),
+        provenance=provenance,
+        jarvis_created_events=lambda _event_id: False,
+    )

@@ -10,7 +10,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 | --- | --- | --- |
 | 1 | `global_prohibition` | La herramienta está en `prohibitions.py`. Rechazo siempre. |
 | 2 | `catalog` | No está en `catalog.py` (D-041). Rechazo. |
-| 3 | `context` | `exact`: solo pasa la llamada autorizada, con nombre e input idénticos (JSON canónico, D-049); después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
+| 3 | `context` | `exact`: solo pasa una llamada de la lista autorizada, con nombre e input idénticos (JSON canónico, D-049), y cada una **una sola vez** (`ExactBudget`, D-055). Si pasa, gasta su cupo; después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
 | 4 | `guard` | Reglas condicionales (`guards.py`). Las de "rechazo siempre" aplican también en `exact`; las de "solo en exact" pasan ahí y rechazan fuera. |
 | 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028). Aplica también en `exact`: deshacer una acción pasa si sus destinos siguen en el sandbox y la capacidad sigue liberada. |
 | — | `allow` | Ninguna capa rechazó. |
@@ -20,11 +20,11 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 
 ## Archivos clave
 
-- `model.py`: tipos (`Capability`, `Kind`, `Context`, `ToolCall`, `Target`, `Decision`, `FilterContext`).
+- `model.py`: tipos (`Capability`, `Kind`, `Context`, `ToolCall`, `Target`, `Decision`, `FilterContext`), `ExactBudget` (cupos del lote exacto, D-055) y `call_key` (JSON canónico de nombre e input).
 - `names.py`: nombres completos de las herramientas que otros módulos referencian (D-033).
 - `prohibitions.py`: prohibiciones globales (D-037). `PROHIBITED_TOOL_NAMES` es la lista explícita de nombres completos para `disallowed_tools` (D-031). Los prefijos de conectores completos (Docs, Sheets, Drive, Claude Docs y `notion-calendar-`) se cubren solo por prefijo.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
-- `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`) y extractores de destino (`notion-create-view` destino = `parent_page_id` o `database_id`). Fallan con `TargetError`.
+- `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`), extractores de destino (ver "Formas de entrada de Notion") y extractores locales (`local_field`, `local_fixed`, destino `TargetKind` `local`). Fallan con `TargetError`.
 - `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios).
 - `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa.
 - `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
@@ -55,7 +55,7 @@ Procedencia (`Provenance.observe`, solo en `staging`):
 - `notion-create-database`: registra la base y su data source solo si el `ancestor-path` contiene `notion_root`.
 - `notion-fetch` de página: registra la página solo si el `ancestor-path` contiene `notion_root`.
 - `notion-fetch` de base: si el `ancestor-path` contiene `notion_root`, registra la base y sus data sources (así las filas de `All TO-DOs` pasan a ser del sandbox). Un fetch de data source (`collection://`) no tiene `ancestor-path` y no registra nada. Un fetch de la página raíz no registra sus hijos desde el contenido.
-- `notion-query-data-sources`: si el data source de entrada ya es del sandbox, registra las filas por su `url`.
+- `notion-query-data-sources`: si el data source de `data.data_source_url` (solo modo `rows`) ya es del sandbox, registra las filas por su `url`. Modo `sql`, `view` o formas desconocidas: no registra nada.
 - Respuesta malformada o sin `ancestor-path` → no registra nada.
 - Un texto con más de un `<ancestor-path>` o más de un `<data-sources>` (por ejemplo, un título con tags inyectados) es ambiguo: falla cerrado y no registra nada.
 
@@ -83,8 +83,40 @@ Nunca agregar lógica `if nombre == ...` en `filter.py`: las reglas van en la ta
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py
+uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py
 uv run --with pytest-cov pytest --cov=jarvis.tools   # cobertura (evidencia, no gate)
 ```
 
 Los tests usan dobles en memoria; `test_tools_provenance.py` también usa SQLite real con `tmp_path`. Ninguno toca conectores, `data/` ni `config/` reales. Los lectores de Notion se prueban con los fixtures de `backend/tests/fixtures/notion/`.
+
+## Formas de entrada de Notion (fase 2, plan § 1.4)
+
+Los extractores de destino leen las formas reales del conector (`backend/tests/test_tools_targets.py` las prueba con esas formas exactas):
+
+| Herramienta | Destino |
+| --- | --- |
+| `notion-create-pages` | `parent` (`page_id`, `database_id`, `data_source_id`). Sin `parent`, con `"memory"`, con `teamspace_id` o con `creation_mode: "draft"` → `workspace` (fuera del sandbox). |
+| `notion-create-database` | `parent.page_id`, o `workspace` si no hay padre. |
+| `notion-create-view` | Exactamente uno de `database_id` o `parent_page_id`. `dashboard_view_id` o más de un contenedor → `TargetError` (rechazo). |
+| `notion-update-page` | `page_id` (id o URL). |
+| `notion-delete-pages`, `notion-restore-pages` | Cada id de `page_ids`. |
+| `notion-query-data-sources` (lectura) | No es destino. `notion_query_source` da el data source solo en `data.mode == "rows"` con un único `data.data_source_url`; `sql`, `view` o cualquier otra forma dan `None`. |
+
+Todas pueden traer `workspace`: el extractor lo ignora para el destino.
+
+## Presupuesto del lote exacto (D-055)
+
+- `ExactBudget(calls)` se crea por orden. Cada llamada de la lista es un cupo; dos idénticas son dos cupos. `has` mira, `consume` gasta.
+- `ToolFilter.decide` **mira** el cupo en la capa 3 y lo **gasta** solo cuando la decisión final es `allow` (después de guards y perfil). Un rechazo posterior deja el cupo intacto.
+- Sin presupuesto en contexto `exact` → `context`. Un JSON que no se puede comparar nunca coincide (falla cerrado).
+
+## Herramientas locales (D-056)
+
+- Nombres `mcp__jarvis__<tool>` en `names.py` (`TODOS_LIST`, `TODO_SET_STATUS`, `TODOS_REFRESH`, `PROJECT_CREATE`, `PROJECT_FINISH`, `LOCAL_TOOL_NAMES`).
+- En `CATALOG` con capacidad `todos_notion`: `todos_list` es lectura; las otras cuatro son escrituras con destino `local`. Pasan por las mismas capas (D-041).
+- `Provenance.is_sandbox` considera dentro del sandbox todo destino `local` (en staging pasan). En production, la liberación de `todos_notion` decide (D-028).
+- Un nombre `mcp__jarvis__*` que no esté en el catálogo se rechaza con `catalog`.
+
+## Respuestas tal como llegan por el hook
+
+El SDK entrega el resultado de una herramienta MCP como texto JSON, a veces dentro de una lista de bloques de texto o de un `CallToolResult`. `responses.normalize_tool_response` deshace esa envoltura una sola vez, en `ToolGate.post_tool_use`, antes de la procedencia, del colector del lote y de `on_executed` (así el registro de acciones también ve `isError`). Nunca lanza; una forma que no reconoce pasa sin cambios.
