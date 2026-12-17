@@ -23,6 +23,7 @@ from jarvis.tools.targets import (
 # `<ancestor-N-…>` and `<mention-page …>` tags never match.
 _DATABASE_URL = re.compile(r'<database\s+url="([^"]*)"')
 _DATA_SOURCE_URL = re.compile(r'<data-source\s+url="([^"]*)"')
+_DATA_SOURCES_BLOCK = re.compile(r"<data-sources>(.*?)</data-sources>", re.DOTALL)
 _ANCESTOR_PATH = re.compile(r"<ancestor-path>(.*?)</ancestor-path>", re.DOTALL)
 # Ancestor tags inside the path: `<parent-page>`, `<ancestor-N-page|database|data-source>`.
 _ANCESTOR_URL = re.compile(
@@ -39,6 +40,19 @@ class NotionDatabaseCreation:
 
     database_id: str
     data_source_id: str
+    ancestor_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NotionDatabaseFetch:
+    """What a ``notion-fetch`` of a database names: the base, its data sources, ancestors.
+
+    Only the data sources inside the ``<data-sources>`` block count. A data source named
+    inside a schema (for example a relation target) is not one of the base's.
+    """
+
+    database_id: str
+    data_source_ids: tuple[str, ...]
     ancestor_ids: tuple[str, ...]
 
 
@@ -146,6 +160,34 @@ def notion_fetched_page_id(response: Any) -> str | None:
         return None
     url = response.get("url")
     return _notion_id(url) if isinstance(url, str) else None
+
+
+def notion_fetched_database(response: Any) -> NotionDatabaseFetch | None:
+    """Base, data sources and ancestors of a ``notion-fetch`` of a database.
+
+    None unless ``metadata.type`` is ``database``, the base tag appears once, the
+    ``<data-sources>`` block is present and the ancestor-path is readable.
+    """
+    if not isinstance(response, Mapping):
+        return None
+    metadata = response.get("metadata")
+    if not isinstance(metadata, Mapping) or metadata.get("type") != "database":
+        return None
+    text = _text_of(response)
+    if text is None:
+        return None
+    databases = _DATABASE_URL.findall(text)
+    block = _DATA_SOURCES_BLOCK.search(text)
+    if len(databases) != 1 or block is None:
+        return None
+    database_id = _notion_id(databases[0])
+    data_source_ids = [_notion_id(url) for url in _DATA_SOURCE_URL.findall(block.group(1))]
+    ancestors = _ancestor_ids(text)
+    if database_id is None or ancestors is None or any(item is None for item in data_source_ids):
+        return None
+    return NotionDatabaseFetch(
+        database_id, tuple(item for item in data_source_ids if item is not None), ancestors
+    )
 
 
 def notion_query_rows(response: Any) -> tuple[NotionRow, ...] | None:

@@ -1,13 +1,17 @@
+import json
 from collections.abc import Iterator
 from pathlib import Path
+from pathlib import Path as _Path
 from typing import Any
 
 import pytest
 
-from jarvis.config.schemas import Sandbox
+from jarvis.config.schemas import Releases, Sandbox
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
 from jarvis.store.repositories import ObservedResourcesRepository
+from jarvis.tools.catalog import CATALOG
+from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Context, FilterContext, Target, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
@@ -18,6 +22,21 @@ from jarvis.tools.names import (
     NOTION_QUERY_DATA_SOURCES,
 )
 from jarvis.tools.provenance import Provenance
+
+FIXTURE_DIR = _Path(__file__).parent / "fixtures" / "notion"
+FIXTURE_ROOT = "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6"
+FIXTURE_DB = "4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9"
+FIXTURE_DS = "5e6f47a8b9c0d1e2f3a4b5c6d7e8f9a0"
+FIXTURE_ROW = "9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f"
+FIXTURE_RELATION_DS = "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+NOTION_UPDATE_PAGE = "mcp__claude_ai_Notion__notion-update-page"
+FIXTURE_SANDBOX = Sandbox(notion_root=FIXTURE_ROOT, calendar_id=None, gmail_label="jarvis-test")
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads((FIXTURE_DIR / name).read_text(encoding="utf-8"))
+    return data
+
 
 # Response shapes are assumed (see responses.py). Confirm in phase 2.
 
@@ -440,3 +459,82 @@ def test_creation_with_an_unreadable_destination_registers_nothing() -> None:
     provenance.observe(call, {"pages": [{"id": CHILD}]}, STAGING)
 
     assert store.rows == []
+
+
+# ---- fetch of a database (D-043, the sandbox's own bases) ---------------------
+
+
+def test_fetch_of_a_database_under_the_root_registers_base_and_data_sources() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    call = ToolCall(NOTION_FETCH, {"id": FIXTURE_DB})
+
+    provenance.observe(call, _fixture("fetch_database.json"), STAGING)
+
+    assert store.rows == [
+        ("notion", FIXTURE_DB, NOTION_FETCH),
+        ("notion", FIXTURE_DS, NOTION_FETCH),
+    ]
+
+
+def test_fetch_of_a_database_outside_the_root_registers_nothing() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+    response = _fixture("fetch_database.json")
+    response["text"] = response["text"].replace(FIXTURE_ROOT, OUTSIDE)
+
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), response, STAGING)
+
+    assert store.rows == []
+
+
+def test_the_relation_data_source_of_a_database_is_not_registered() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _fixture("fetch_database.json"), STAGING
+    )
+
+    assert FIXTURE_RELATION_DS not in {row[1] for row in store.rows}
+    assert provenance.is_sandbox(Target("notion", FIXTURE_RELATION_DS)) is False
+
+
+def test_fetch_of_a_data_source_registers_nothing() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DS}), _fixture("fetch_data_source.json"), STAGING
+    )
+
+    assert store.rows == []
+
+
+def test_fetch_of_the_root_page_registers_nothing_from_its_content() -> None:
+    provenance, store = _provenance(sandbox=FIXTURE_SANDBOX)
+
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_ROOT}), _fixture("fetch_root_page.json"), STAGING
+    )
+
+    assert store.rows == []
+
+
+def test_flow_fetch_database_then_query_rows_then_update_a_row() -> None:
+    provenance, _ = _provenance(sandbox=FIXTURE_SANDBOX)
+    filters = ToolFilter(
+        catalog=CATALOG,
+        releases=Releases(),
+        provenance=provenance,
+        jarvis_created_events=lambda _event_id: False,
+    )
+    chat = FilterContext(Context.CHAT, "staging", None)
+    update = ToolCall(NOTION_UPDATE_PAGE, {"page_id": FIXTURE_ROW, "command": "update_properties"})
+
+    assert filters.decide(update, chat).allow is False
+
+    provenance.observe(
+        ToolCall(NOTION_FETCH, {"id": FIXTURE_DB}), _fixture("fetch_database.json"), STAGING
+    )
+    query = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{FIXTURE_DS}"})
+    provenance.observe(query, _fixture("query_rows.json"), STAGING)
+
+    assert provenance.is_sandbox(Target("notion", FIXTURE_ROW)) is True
+    assert filters.decide(update, chat).allow is True

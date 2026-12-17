@@ -6,6 +6,7 @@ import pytest
 
 from jarvis.tools.responses import (
     NotionDatabaseCreation,
+    NotionDatabaseFetch,
     NotionDateValue,
     NotionRow,
     calendar_event_id,
@@ -14,6 +15,7 @@ from jarvis.tools.responses import (
     notion_created_ids,
     notion_database_created,
     notion_deleted_ids,
+    notion_fetched_database,
     notion_fetched_page_id,
     notion_query_rows,
     notion_relation_ids,
@@ -152,6 +154,46 @@ def test_fetched_page_id_comes_from_the_url() -> None:
 )
 def test_fetched_page_id_is_none_when_not_a_page(response: Any) -> None:
     assert notion_fetched_page_id(response) is None
+
+
+# ---- notion-fetch of a database and of a data source -------------------------
+
+RELATION_DS = "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d"
+
+
+def test_fetched_database_reads_base_and_its_data_sources() -> None:
+    fetched = notion_fetched_database(_fixture("fetch_database.json"))
+
+    assert fetched == NotionDatabaseFetch(DB, (DS,), (ROOT,))
+
+
+def test_fetched_database_ignores_the_relation_data_source_of_the_schema() -> None:
+    fetched = notion_fetched_database(_fixture("fetch_database.json"))
+
+    assert fetched is not None
+    assert RELATION_DS not in fetched.data_source_ids
+
+
+@pytest.mark.parametrize("name", ["fetch_page.json", "fetch_data_source.json"])
+def test_fetched_database_is_none_for_other_types(name: str) -> None:
+    assert notion_fetched_database(_fixture(name)) is None
+
+
+def test_fetched_database_is_none_without_the_data_sources_block() -> None:
+    response = _fixture("fetch_database.json")
+    response["text"] = response["text"].replace("<data-sources>", "").replace("</data-sources>", "")
+
+    assert notion_fetched_database(response) is None
+
+
+def test_fetched_page_id_is_none_for_a_database_and_a_data_source() -> None:
+    assert notion_fetched_page_id(_fixture("fetch_database.json")) is None
+    assert notion_fetched_page_id(_fixture("fetch_data_source.json")) is None
+
+
+def test_root_page_fetch_has_an_empty_ancestor_path() -> None:
+    assert notion_ancestor_ids(_fixture("fetch_root_page.json")) == ()
+    assert notion_fetched_page_id(_fixture("fetch_root_page.json")) == ROOT
 
 
 # ---- notion-query-data-sources, mode rows ------------------------------------

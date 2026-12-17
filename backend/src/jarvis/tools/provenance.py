@@ -27,6 +27,7 @@ from jarvis.tools.responses import (
     notion_ancestor_ids,
     notion_created_ids,
     notion_database_created,
+    notion_fetched_database,
     notion_fetched_page_id,
     notion_query_rows,
 )
@@ -137,7 +138,18 @@ class Provenance:
         self._observed.add("notion", created.data_source_id, NOTION_CREATE_DATABASE)
 
     def _observe_notion_fetch(self, call: ToolCall, response: Any) -> None:
-        """A fetched page is sandbox when its ancestor-path reaches the root (only the page)."""
+        """A fetched page or database is sandbox when its ancestor-path reaches the root.
+
+        A page registers only itself. A database registers its base and the data sources
+        inside its ``<data-sources>`` block. A data source has no ancestor-path: nothing.
+        """
+        database = notion_fetched_database(response)
+        if database is not None:
+            if self._under_sandbox_root(database.ancestor_ids):
+                self._observed.add("notion", database.database_id, call.name)
+                for data_source_id in database.data_source_ids:
+                    self._observed.add("notion", data_source_id, call.name)
+            return
         page_id = notion_fetched_page_id(response)
         ancestors = notion_ancestor_ids(response)
         if page_id is None or ancestors is None or not self._under_sandbox_root(ancestors):
