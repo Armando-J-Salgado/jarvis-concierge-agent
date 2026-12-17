@@ -19,7 +19,7 @@ from support_actions import (
     open_store,
 )
 
-from jarvis.actions.registry import ActionsRegistry, canonical_call_json
+from jarvis.actions.registry import ActionsRegistry, canonical_call_json, is_connector_error
 from jarvis.brain.base import BrainEvent, BrainRequest, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionsRepository
 from jarvis.tools.model import Context, FilterContext, ToolCall
@@ -346,3 +346,13 @@ def test_staging_trash_inside_the_sandbox_is_done_with_untrash_as_inverse(
         "name": GMAIL_PREFIX + "untrash_message",
         "input": {"messageId": "msg_1"},
     }
+
+
+def test_is_connector_error_recognizes_code_and_message() -> None:
+    error = {"code": "validation_error", "message": "Invalid value", "request_id": "req_1"}
+
+    assert is_connector_error(error) is True
+    assert is_connector_error({"isError": True}) is True
+    assert is_connector_error({"error": "boom"}) is True
+    assert is_connector_error({"result": "ok"}) is False
+    assert is_connector_error({"code": "only-code"}) is False

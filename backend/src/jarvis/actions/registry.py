@@ -111,13 +111,19 @@ def parse_call_json(raw: str) -> ToolCall:
 
 
 def is_connector_error(response: Any) -> bool:
-    """True if a connector response reports a failure: MCP ``isError`` or a dict ``error``."""
+    """True if a connector response reports a failure.
+
+    Recognized forms: MCP ``isError``, a dict ``error``, and the Notion validation shape
+    ``{"code": ..., "message": ...}``.
+    """
     if not isinstance(response, Mapping):
         return False
     if response.get("isError") is True:
         return True
     error = response.get("error")
-    return error is not None and error is not False
+    if error is not None and error is not False:
+        return True
+    return isinstance(response.get("code"), str) and isinstance(response.get("message"), str)
 
 
 class ActionsRegistry:

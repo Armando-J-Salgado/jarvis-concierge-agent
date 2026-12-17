@@ -24,16 +24,42 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 - `names.py`: nombres completos de las herramientas que otros módulos referencian (D-033).
 - `prohibitions.py`: prohibiciones globales (D-037). `PROHIBITED_TOOL_NAMES` es la lista explícita de nombres completos para `disallowed_tools` (D-031). Los prefijos de conectores completos (Docs, Sheets, Drive, Claude Docs y `notion-calendar-`) se cubren solo por prefijo.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
-- `targets.py`: normalización de IDs de Notion (32 hex en minúsculas) y extractores de destino. Fallan con `TargetError`.
+- `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`) y extractores de destino (`notion-create-view` destino = `parent_page_id` o `database_id`). Fallan con `TargetError`.
 - `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios).
 - `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa.
-- `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado).
-- `provenance.py`: `Provenance.is_sandbox(target)` y `Provenance.observe(call, response, context)` sobre `ObservedResourcesRepository` (D-043). En `production` no registra nada.
+- `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
+- `provenance.py`: `Provenance.is_sandbox(target)` y `Provenance.observe(call, response, context)` sobre `ObservedResourcesRepository` (D-043). En `production` no registra nada. Reglas de Notion en la sección siguiente.
 - `filter.py`: `ToolFilter`, que une las capas.
 
-## Formas de respuesta supuestas
+## Lectores de Notion y procedencia (fase 2, plan § 1.4)
 
-Ninguna respuesta real de los conectores se ha capturado todavía. Los lectores de `responses.py` y los inputs de lectura de `targets.notion_source_id` están marcados con `# assumed shape, confirm in phase 2`. Hasta confirmarlos, una forma distinta provoca que no se registre nada (y, al no registrar, las escrituras sobre esos IDs se rechazan).
+Las formas de Notion son las capturadas en staging; los IDs de los fixtures son ficticios (`backend/tests/fixtures/notion/*.json`). Cada lector devuelve `None` (o una tupla vacía) ante cualquier forma inesperada; nunca lanza ni infiere IDs.
+
+| Lector | Forma | Qué devuelve |
+| --- | --- | --- |
+| `notion_created_ids` | `notion-create-pages`: `{"pages": [{"id"}]}` | Ids de las páginas nuevas |
+| `notion_database_created` | `notion-create-database`: `{"result": texto}` con `<database url>`, `<data-source url="collection://…">` y `<ancestor-path>` | Base, data source y ancestros. Base y data source tienen IDs distintos |
+| `notion_ancestor_ids` | `ancestor-path` de un `notion-fetch` (o de create-database) | Ids de los ancestros, o `None` si no hay `ancestor-path` |
+| `notion_fetched_page_id` | `notion-fetch` de página: `url` y `metadata.type == "page"` | Id de la página |
+| `notion_fetched_database` | `notion-fetch` de base: `metadata.type == "database"`, `<database url>`, `<data-sources>` y `ancestor-path` | Id de la base e ids de sus `<data-source url="collection://…">` (solo los de `<data-sources>`; un `dataSourceUrl` dentro del schema JSON, como el de una relación, no cuenta) |
+| `notion_query_rows` | `notion-query-data-sources` modo `rows`: `{"results": [...]}` | `NotionRow` con `id` (de `url`; las filas no traen `id`), valores escalares, fechas (`date:<Prop>:start`; una fecha vacía no es error) |
+| `notion_relation_ids` | Propiedad relación como texto JSON (`"Project"`) | Ids; JSON inválido → tupla vacía, sin excepción |
+| `notion_view_id` | `notion-create-view`: `view://<uuid>` | Id de la vista (debe aparecer una sola vez) |
+| `notion_updated_page_id`, `notion_restored_ids` | `notion-update-page` (`page_id`), `notion-restore-pages` (`results[].id`) | Ids |
+| `notion_deleted_ids` | `notion-delete-pages` confirmado | Siempre `None`: forma sin capturar (se captura en la feature 7) |
+
+Las fórmulas (`formulaResult://…`) se ignoran en las filas.
+
+Procedencia (`Provenance.observe`, solo en `staging`):
+- `notion-create-pages`: registra sus páginas nuevas si el destino de entrada es del sandbox (la respuesta no trae `ancestor-path`).
+- `notion-create-database`: registra la base y su data source solo si el `ancestor-path` contiene `notion_root`.
+- `notion-fetch` de página: registra la página solo si el `ancestor-path` contiene `notion_root`.
+- `notion-fetch` de base: si el `ancestor-path` contiene `notion_root`, registra la base y sus data sources (así las filas de `All TO-DOs` pasan a ser del sandbox). Un fetch de data source (`collection://`) no tiene `ancestor-path` y no registra nada. Un fetch de la página raíz no registra sus hijos desde el contenido.
+- `notion-query-data-sources`: si el data source de entrada ya es del sandbox, registra las filas por su `url`.
+- Respuesta malformada o sin `ancestor-path` → no registra nada.
+- Un texto con más de un `<ancestor-path>` o más de un `<data-sources>` (por ejemplo, un título con tags inyectados) es ambiguo: falla cerrado y no registra nada.
+
+Los tags del `ancestor-path` traen `url` (captura real), también autocerrados con `title`, como `<parent-page url="…" title="…"/>`. Si un tag no trae `url`, esa entrada no cuenta y la procedencia falla cerrado.
 
 ## Cómo agregar una herramienta
 
@@ -61,4 +87,4 @@ uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/te
 uv run --with pytest-cov pytest --cov=jarvis.tools   # cobertura (evidencia, no gate)
 ```
 
-Los tests usan dobles en memoria; `test_tools_provenance.py` también usa SQLite real con `tmp_path`. Ninguno toca conectores, `data/` ni `config/` reales.
+Los tests usan dobles en memoria; `test_tools_provenance.py` también usa SQLite real con `tmp_path`. Ninguno toca conectores, `data/` ni `config/` reales. Los lectores de Notion se prueban con los fixtures de `backend/tests/fixtures/notion/`.

@@ -153,6 +153,7 @@ def test_prohibited_connector_prefix_is_rejected_even_when_unknown_to_the_catalo
         "NotebookEdit",
         "mcp__unknown_server__do_thing",
         "mcp__claude_ai_Gmail__not_a_real_tool",
+        "mcp__claude_ai_Notion__notion-update-view",
     ],
 )
 @pytest.mark.parametrize("context", [Context.CHAT, Context.NEWS])

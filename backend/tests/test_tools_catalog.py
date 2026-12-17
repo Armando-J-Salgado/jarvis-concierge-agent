@@ -51,6 +51,7 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     N + "notion-create-pages": (NOT, W, True, True, True),
     N + "notion-update-page": (NOT, W, True, True, False),
     N + "notion-create-database": (NOT, W, True, False, False),
+    N + "notion-create-view": (NOT, W, True, False, False),
     N + "notion-update-data-source": (NOT, W, True, True, False),
     N + "notion-move-pages": (NOT, W, True, False, False),
     N + "notion-delete-pages": (NOT, D, True, True, True),

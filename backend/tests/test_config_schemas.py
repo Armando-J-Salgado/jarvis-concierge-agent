@@ -15,24 +15,34 @@ from jarvis.config.schemas import (
 )
 
 NOTION_VALID: dict[str, Any] = {
-    "databases": [
-        {
-            "id": "abc123",
-            "name": "Tasks",
-            "status_map": {
-                "pending": ["Not started"],
-                "in_progress": ["In progress"],
-                "finished": ["Done"],
-            },
-            "dates": {
-                "start_estimated": "Start (estimated)",
-                "start_actual": "Start (actual)",
-                "end_estimated": "End (estimated)",
-                "end_actual": "End (actual)",
-            },
-        }
-    ]
+    "root_page_id": "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6",
+    "projects": {
+        "database_id": "2b3c4d5e6f47a8b9c0d1e2f3a4b5c6d7",
+        "data_source_id": "3c4d5e6f-47a8-b9c0-d1e2-f3a4b5c6d7e8",
+        "status_map": {
+            "pending": ["Planned"],
+            "in_progress": ["Active"],
+            "finished": ["Finished"],
+        },
+    },
+    "todos": {
+        "database_id": "4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9",
+        "data_source_id": "5e6f47a8-b9c0-d1e2-f3a4-b5c6d7e8f9a0",
+        "project_property": "Project",
+        "status_map": {
+            "pending": ["Pending"],
+            "in_progress": ["In progress"],
+            "finished": ["Finished"],
+        },
+        "dates": {
+            "start_estimated": "Start (estimated)",
+            "start_actual": "Start (actual)",
+            "end_estimated": "End (estimated)",
+            "end_actual": "End (actual)",
+        },
+    },
 }
+
 
 MAIL_VALID: dict[str, Any] = {
     "always_important": [{"sender": "boss@example.com"}],
@@ -79,32 +89,50 @@ def _deep_set(data: dict[str, Any], path: list[Any], value: Any) -> dict[str, An
 # ---- Notion sources ---------------------------------------------------------
 
 
-def test_notion_sources_accepts_valid_file() -> None:
+def test_notion_sources_accepts_valid_v2_file() -> None:
     sources = NotionSources.model_validate(NOTION_VALID)
 
-    assert sources.databases[0].status_map.in_progress == ("In progress",)
-    assert sources.databases[0].dates.end_actual == "End (actual)"
+    assert sources.root_page_id == "1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6"
+    assert sources.projects is not None
+    assert sources.projects.status_map.in_progress == ("Active",)
+    assert sources.todos is not None
+    assert sources.todos.project_property == "Project"
+    assert sources.todos.dates.end_actual == "End (actual)"
 
 
-def test_notion_sources_rejects_extra_field() -> None:
-    data = _deep_set(NOTION_VALID, ["databases", 0, "colour"], "red")
+def test_notion_sources_rejects_the_old_databases_list() -> None:
+    with pytest.raises(ValidationError):
+        NotionSources.model_validate({"databases": [{"id": "abc123", "name": "Tasks"}]})
+
+
+def test_notion_sources_rejects_extra_field_inside_todos() -> None:
+    data = _deep_set(NOTION_VALID, ["todos", "colour"], "red")
 
     with pytest.raises(ValidationError):
         NotionSources.model_validate(data)
 
 
-def test_notion_sources_rejects_wrong_type() -> None:
-    data = _deep_set(NOTION_VALID, ["databases", 0, "status_map", "pending"], "Not started")
+def test_notion_sources_rejects_wrong_type_inside_todos() -> None:
+    data = _deep_set(NOTION_VALID, ["todos", "status_map", "pending"], "Pending")
+
+    with pytest.raises(ValidationError):
+        NotionSources.model_validate(data)
+
+
+def test_notion_sources_todos_need_their_data_source() -> None:
+    data = copy.deepcopy(NOTION_VALID)
+    del data["todos"]["data_source_id"]
 
     with pytest.raises(ValidationError):
         NotionSources.model_validate(data)
 
 
 def test_notion_sources_empty_is_valid() -> None:
-    assert NotionSources().databases == ()
+    sources = NotionSources()
 
-
-# ---- Mail rules --------------------------------------------------------------
+    assert sources.root_page_id is None
+    assert sources.projects is None
+    assert sources.todos is None
 
 
 def test_mail_rules_accepts_valid_file() -> None:

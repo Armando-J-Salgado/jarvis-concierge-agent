@@ -1,12 +1,15 @@
 """Tolerant readers of connector responses, used for provenance and inverses (D-043, D-049).
 
-Every reader returns None when the response cannot be interpreted, and the caller then
-records or inverts nothing (fail closed). The response shapes are ASSUMED until a real
-capture exists: each reader is marked and must be confirmed in phase 2.
+Every reader returns None (or an empty value where that is the honest answer) when the
+response cannot be interpreted, and the caller then records or inverts nothing (fail
+closed). The Notion shapes are the ones captured in staging (plan phase 2, § 1.4); the
+Calendar and Gmail shapes are still assumed. Readers never log what they read (D-050).
 """
 
+import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from jarvis.tools.targets import (
@@ -16,66 +19,304 @@ from jarvis.tools.targets import (
     normalize_notion_id,
 )
 
-# Structural tags only: `<page url=…>`, `<database url=…>`, `<data-source url=…>`.
-# `<mention-page …>` does not match because the tag name must start right after `<`.
-_STRUCTURAL_TAG = re.compile(r'<(?:page|database|data-source)\s+url="([^"]*)"')
+# Structural tags of a result text. The tag name must start right after `<`, so the
+# `<ancestor-N-…>` and `<mention-page …>` tags never match.
+_DATABASE_URL = re.compile(r'<database\s+url="([^"]*)"')
+_DATA_SOURCE_URL = re.compile(r'<data-source\s+url="([^"]*)"')
+_DATA_SOURCES_BLOCK = re.compile(r"<data-sources>(.*?)</data-sources>", re.DOTALL)
+_ANCESTOR_PATH = re.compile(r"<ancestor-path>(.*?)</ancestor-path>", re.DOTALL)
+# Ancestor tags inside the path: `<parent-page>`, `<ancestor-N-page|database|data-source>`.
+_ANCESTOR_URL = re.compile(
+    r'<(?:parent-page|ancestor-\d+-(?:page|database|data-source))\b[^>]*?\burl="([^"]*)"'
+)
+_VIEW_ID = re.compile(r"view://([0-9a-fA-F-]{32,36})")
+_FORMULA_REFERENCE = "formulaResult://"
+_DATE_PARTS = ("start", "end", "is_datetime")
+
+
+@dataclass(frozen=True)
+class NotionDatabaseCreation:
+    """What a ``notion-create-database`` response names: the base, its data source, ancestors."""
+
+    database_id: str
+    data_source_id: str
+    ancestor_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NotionDatabaseFetch:
+    """What a ``notion-fetch`` of a database names: the base, its data sources, ancestors.
+
+    Only the data sources inside the ``<data-sources>`` block count. A data source named
+    inside a schema (for example a relation target) is not one of the base's.
+    """
+
+    database_id: str
+    data_source_ids: tuple[str, ...]
+    ancestor_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NotionDateValue:
+    """A date property of a row. ``end`` is None for a single date."""
+
+    start: str
+    end: str | None
+    is_datetime: bool
+
+
+@dataclass(frozen=True)
+class NotionRow:
+    """A row of ``notion-query-data-sources`` (mode ``rows``), identified by its url.
+
+    ``values`` keeps the scalar properties as the connector sends them (a relation comes
+    as JSON text; see ``notion_relation_ids``). Formula references are left out, and so
+    are the date properties, which are in ``dates``. Empty dates are not in ``dates``.
+    """
+
+    id: str
+    values: Mapping[str, str | int | float | bool | None]
+    dates: Mapping[str, NotionDateValue] = field(default_factory=dict)
 
 
 def _text_of(response: Any) -> str | None:
+    """The text of a response: a plain string, or the ``text`` or ``result`` field."""
     if isinstance(response, str):
         return response
-    if isinstance(response, Mapping) and isinstance(response.get("text"), str):
-        return str(response["text"])
+    if isinstance(response, Mapping):
+        for key in ("text", "result"):
+            value = response.get(key)
+            if isinstance(value, str):
+                return value
     return None
 
 
-def _ids_from_rows(rows: Any) -> list[str] | None:
-    if not isinstance(rows, list):
+def _notion_id(value: object) -> str | None:
+    try:
+        return normalize_notion_id(value)
+    except TargetError:
         return None
-    ids: list[str] = []
-    for row in rows:
-        if not isinstance(row, Mapping) or "id" not in row:
-            return None
-        try:
-            ids.append(normalize_notion_id(row["id"]))
-        except TargetError:
-            return None
-    return ids
+
+
+def _ancestor_ids(text: str) -> tuple[str, ...] | None:
+    """Ids named in the ancestor-path of a text, or None when the path is absent."""
+    if text.count("<ancestor-path>") != 1 or text.count("</ancestor-path>") != 1:
+        return None
+    path = _ANCESTOR_PATH.search(text)
+    if path is None:
+        return None
+    ids = (_notion_id(url) for url in _ANCESTOR_URL.findall(path.group(1)))
+    return tuple(found for found in ids if found is not None)
 
 
 def notion_created_ids(response: Any) -> list[str] | None:
-    """Ids of the pages or databases a create call made.
-
-    # assumed shape, confirm in phase 2: {"pages": [{"id": ...}]} or {"results": [...]}
-    """
-    if not isinstance(response, Mapping):
+    """Ids of the pages a ``notion-create-pages`` call made (``{"pages": [{"id"}]}``)."""
+    if not isinstance(response, Mapping) or not isinstance(response.get("pages"), list):
         return None
-    if "pages" in response:
-        return _ids_from_rows(response["pages"])
-    if "results" in response:
-        return _ids_from_rows(response["results"])
-    return None
+    ids: list[str] = []
+    for page in response["pages"]:
+        found = _notion_id(page.get("id")) if isinstance(page, Mapping) else None
+        if found is None:
+            return None
+        ids.append(found)
+    return ids
 
 
-def notion_structural_ids(response: Any) -> list[str] | None:
-    """Ids a read shows in structural positions: result rows or structural tags.
+def notion_database_created(response: Any) -> NotionDatabaseCreation | None:
+    """Base, data source and ancestors of a ``notion-create-database`` response.
 
-    # assumed shape, confirm in phase 2: rows under "results", or text with the tags
-    `<page url=…>`, `<database url=…>` and `<data-source url="collection://…">`.
-    Mentions and links inside the text are never returned.
+    The base and the data source have different ids. Both tags must appear exactly once
+    at the top level of the text (the ancestor tags are not counted), and the
+    ancestor-path must be present: without it nothing can be proven about the parent.
     """
-    if isinstance(response, Mapping) and "results" in response:
-        return _ids_from_rows(response["results"])
     text = _text_of(response)
     if text is None:
         return None
-    ids: list[str] = []
-    for match in _STRUCTURAL_TAG.finditer(text):
-        try:
-            ids.append(normalize_notion_id(match.group(1)))
-        except TargetError:
+    databases = _DATABASE_URL.findall(text)
+    data_sources = _DATA_SOURCE_URL.findall(text)
+    if len(databases) != 1 or len(data_sources) != 1:
+        return None
+    database_id = _notion_id(databases[0])
+    data_source_id = _notion_id(data_sources[0])
+    ancestors = _ancestor_ids(text)
+    if database_id is None or data_source_id is None or ancestors is None:
+        return None
+    return NotionDatabaseCreation(database_id, data_source_id, ancestors)
+
+
+def notion_ancestor_ids(response: Any) -> tuple[str, ...] | None:
+    """Ids in the ``ancestor-path`` of a read (``notion-fetch``), or None when absent."""
+    text = _text_of(response)
+    return None if text is None else _ancestor_ids(text)
+
+
+def notion_fetched_page_id(response: Any) -> str | None:
+    """Id of the page a ``notion-fetch`` returned, taken from its ``url``.
+
+    A response that declares another type (for example a database) is not a page.
+    """
+    if not isinstance(response, Mapping):
+        return None
+    metadata = response.get("metadata")
+    if isinstance(metadata, Mapping) and metadata.get("type") != "page":
+        return None
+    url = response.get("url")
+    return _notion_id(url) if isinstance(url, str) else None
+
+
+def notion_fetched_database(response: Any) -> NotionDatabaseFetch | None:
+    """Base, data sources and ancestors of a ``notion-fetch`` of a database.
+
+    None unless ``metadata.type`` is ``database``, the base tag appears once, the
+    ``<data-sources>`` block is present and the ancestor-path is readable.
+    """
+    if not isinstance(response, Mapping):
+        return None
+    metadata = response.get("metadata")
+    if not isinstance(metadata, Mapping) or metadata.get("type") != "database":
+        return None
+    text = _text_of(response)
+    if text is None:
+        return None
+    databases = _DATABASE_URL.findall(text)
+    if text.count("<data-sources>") != 1 or text.count("</data-sources>") != 1:
+        return None
+    block = _DATA_SOURCES_BLOCK.search(text)
+    if len(databases) != 1 or block is None:
+        return None
+    database_id = _notion_id(databases[0])
+    data_source_ids = [_notion_id(url) for url in _DATA_SOURCE_URL.findall(block.group(1))]
+    ancestors = _ancestor_ids(text)
+    if database_id is None or ancestors is None or any(item is None for item in data_source_ids):
+        return None
+    return NotionDatabaseFetch(
+        database_id, tuple(item for item in data_source_ids if item is not None), ancestors
+    )
+
+
+def notion_query_rows(response: Any) -> tuple[NotionRow, ...] | None:
+    """Rows of a ``notion-query-data-sources`` response in mode ``rows``.
+
+    Rows have no ``id``: their id comes from ``url``. One row that cannot be read makes
+    the whole response unreadable (None), so nothing is recorded from a partial answer.
+    """
+    if not isinstance(response, Mapping) or not isinstance(response.get("results"), list):
+        return None
+    rows: list[NotionRow] = []
+    for raw in response["results"]:
+        row = _row(raw)
+        if row is None:
             return None
+        rows.append(row)
+    return tuple(rows)
+
+
+def _row(raw: object) -> NotionRow | None:
+    if not isinstance(raw, Mapping) or not isinstance(raw.get("url"), str):
+        return None
+    row_id = _notion_id(raw["url"])
+    if row_id is None:
+        return None
+    values: dict[str, str | int | float | bool | None] = {}
+    date_parts: dict[str, dict[str, object]] = {}
+    for key, value in raw.items():
+        if not isinstance(key, str) or key == "url":
+            continue
+        if key.startswith("date:"):
+            name, _, part = key[len("date:") :].rpartition(":")
+            if name and part in _DATE_PARTS:
+                date_parts.setdefault(name, {})[part] = value
+            continue
+        if isinstance(value, str) and value.startswith(_FORMULA_REFERENCE):
+            continue
+        if value is None or isinstance(value, str | int | float | bool):
+            values[key] = value
+    dates = {name: _date(parts) for name, parts in date_parts.items()}
+    return NotionRow(
+        id=row_id,
+        values=values,
+        dates={name: value for name, value in dates.items() if value is not None},
+    )
+
+
+def _date(parts: Mapping[str, object]) -> NotionDateValue | None:
+    """A date property, or None when it is empty (no ``start``): that is not an error."""
+    start = parts.get("start")
+    if not isinstance(start, str) or not start:
+        return None
+    end = parts.get("end")
+    return NotionDateValue(
+        start=start,
+        end=end if isinstance(end, str) and end else None,
+        is_datetime=parts.get("is_datetime") in (1, True),
+    )
+
+
+def notion_relation_ids(value: object) -> tuple[str, ...]:
+    """Ids of a relation property sent as JSON text, such as ``["https://app.notion.com/p/<hex>"]``.
+
+    Invalid JSON, a value that is not a list of Notion urls, or any unreadable item gives
+    an empty tuple: the relation is then unknown and nothing is inferred from it.
+    """
+    if not isinstance(value, str):
+        return ()
+    try:
+        items: object = json.loads(value)
+    except ValueError:
+        return ()
+    if not isinstance(items, list):
+        return ()
+    ids: list[str] = []
+    for item in items:
+        found = _notion_id(item)
+        if found is None:
+            return ()
+        ids.append(found)
+    return tuple(ids)
+
+
+def notion_view_id(response: Any) -> str | None:
+    """Id of the view a ``notion-create-view`` call made, from its ``view://<uuid>``.
+
+    The text may name the view twice; it must name exactly one view.
+    """
+    text = _text_of(response)
+    if text is None:
+        return None
+    found = set(_VIEW_ID.findall(text))
+    if len(found) != 1:
+        return None
+    return _notion_id(found.pop())
+
+
+def notion_updated_page_id(response: Any) -> str | None:
+    """Id of the page a ``notion-update-page`` call changed (``{"page_id"}``)."""
+    if not isinstance(response, Mapping):
+        return None
+    return _notion_id(response.get("page_id"))
+
+
+def notion_restored_ids(response: Any) -> list[str] | None:
+    """Ids of the pages a ``notion-restore-pages`` call brought back."""
+    if not isinstance(response, Mapping) or not isinstance(response.get("results"), list):
+        return None
+    ids: list[str] = []
+    for item in response["results"]:
+        found = _notion_id(item.get("id")) if isinstance(item, Mapping) else None
+        if found is None:
+            return None
+        ids.append(found)
     return ids
+
+
+def notion_deleted_ids(_response: Any) -> list[str] | None:
+    """Ids a confirmed ``notion-delete-pages`` reports.
+
+    No confirmed response is captured yet (the delete was blocked in the development
+    session; it is captured in feature 7 with Jarvis itself in staging). Until then this
+    reader interprets nothing and returns None (fail closed).
+    """
+    return None
 
 
 def calendar_event_id(response: Any) -> str | None:

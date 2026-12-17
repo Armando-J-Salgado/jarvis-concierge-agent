@@ -27,6 +27,7 @@ _TRAILING_ID = re.compile(
 )
 _NOTION_PARENT_KEYS = ("page_id", "database_id", "data_source_id", "teamspace_id")
 _NOTION_SOURCE_KEYS = ("id", "data_source_id", "data_source_url", "url")
+_NOTION_HOSTS = ("notion.so", "app.notion.com")
 
 
 class TargetError(Exception):
@@ -37,7 +38,8 @@ def normalize_notion_id(value: object) -> str:
     """Return the 32 lowercase hex digits of a Notion id.
 
     Accepts the id with or without dashes, ``collection://<uuid>`` and https URLs on
-    notion.so (the id is the trailing part of the path, or the ``p`` query value).
+    notion.so or app.notion.com (the id is the trailing part of the path, or the ``p``
+    query value).
     """
     if not isinstance(value, str):
         raise TargetError("Notion id is not a string")
@@ -55,7 +57,7 @@ def normalize_notion_id(value: object) -> str:
 def _id_from_notion_url(url: str) -> str:
     parts = urlsplit(url)
     host = parts.hostname or ""
-    if host != "notion.so" and not host.endswith(".notion.so"):
+    if host not in _NOTION_HOSTS and not host.endswith(".notion.so"):
         raise TargetError("URL is not a notion.so address")
     query_ids = parse_qs(parts.query).get("p")
     if query_ids:
@@ -148,6 +150,14 @@ def notion_database_parent(input: Mapping[str, Any]) -> list[Target]:
     if not isinstance(parent, Mapping) or "page_id" not in parent:
         raise TargetError("database parent must be a page")
     return [Target("notion", normalize_notion_id(parent["page_id"]))]
+
+
+def notion_view_destination(input: Mapping[str, Any]) -> list[Target]:
+    """Destination of ``notion-create-view``: its ``parent_page_id`` or ``database_id``."""
+    keys = [key for key in ("parent_page_id", "database_id") if input.get(key) is not None]
+    if len(keys) != 1:
+        raise TargetError("a view needs exactly one container")
+    return [Target("notion", normalize_notion_id(input[keys[0]]))]
 
 
 def notion_move_destinations(input: Mapping[str, Any]) -> list[Target]:

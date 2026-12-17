@@ -1,0 +1,6 @@
+{
+  "metadata": {"type": "database"},
+  "title": "All TO-DOs",
+  "url": "https://app.notion.com/p/4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9?pvs=204",
+  "text": "<database url=\"https://app.notion.com/p/4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9\" inline=\"true\">\nThe title of this Database is: All TO-DOs\n<ancestor-path>\n<parent-page url=\"https://app.notion.com/p/1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6\" title=\"Jarvis Sandbox\"/>\n</ancestor-path>\nHere are the Database's Data Sources:\n<data-sources>\n<data-source url=\"collection://5e6f47a8-b9c0-d1e2-f3a4-b5c6d7e8f9a0\">\n{\"name\":\"All TO-DOs\",\"properties\":{\"Name\":{\"type\":\"title\"},\"Project\":{\"type\":\"relation\",\"relation\":{\"dataSourceUrl\":\"collection://7a8b9c0d-1e2f-3a4b-5c6d-7e8f9a0b1c2d\"}}}}\n</data-source>\n</data-sources>\nHere are the Database's Views:\n<views>\n<view url=\"view://8b9c0d1e-2f3a-4b5c-8d7e-8f9a0b1c2d3e\">{\"type\": \"table\"}</view>\n</views>\n</database>"
+}

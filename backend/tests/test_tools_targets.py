@@ -16,6 +16,7 @@ from jarvis.tools.targets import (
     notion_id_list,
     notion_move_destinations,
     notion_source_id,
+    notion_view_destination,
 )
 
 HEX = "0123456789abcdef0123456789abcdef"
@@ -35,6 +36,8 @@ DASHED = "01234567-89ab-cdef-0123-456789abcdef"
         f"https://www.notion.so/Mi-pagina-{HEX}",
         f"https://notion.so/workspace/Mi-pagina-{DASHED}",
         f"https://www.notion.so/?p={DASHED}",
+        f"https://app.notion.com/p/{HEX}?pvs=204",
+        f"https://app.notion.com/p/{DASHED}",
         f"  {HEX}  ",
     ],
 )
@@ -52,6 +55,7 @@ def test_normalize_notion_id_accepts_the_supported_forms(raw: str) -> None:
         f"http://www.notion.so/Page-{HEX}",
         f"https://example.com/Page-{HEX}",
         f"https://notion.so.example.com/Page-{HEX}",
+        f"https://app.notion.com.example.com/p/{HEX}",
         "https://www.notion.so/no-id-here",
         123,
         None,
@@ -206,3 +210,23 @@ def test_notion_source_id_reads_the_first_known_key() -> None:
 @pytest.mark.parametrize("value", [{}, {"id": "bad"}, {"id": None}])
 def test_notion_source_id_returns_none_when_unusable(value: dict[str, Any]) -> None:
     assert notion_source_id(value) is None
+
+
+# ---- destination of notion-create-view (D-041) --------------------------------
+
+
+def test_view_destination_is_its_parent_page() -> None:
+    assert notion_view_destination({"parent_page_id": DASHED}) == [Target("notion", HEX)]
+
+
+def test_view_destination_is_its_database() -> None:
+    assert notion_view_destination({"database_id": HEX}) == [Target("notion", HEX)]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [{}, {"parent_page_id": HEX, "database_id": HEX}, {"parent_page_id": "bad"}],
+)
+def test_view_destination_needs_exactly_one_readable_container(value: dict[str, Any]) -> None:
+    with pytest.raises(TargetError):
+        notion_view_destination(value)

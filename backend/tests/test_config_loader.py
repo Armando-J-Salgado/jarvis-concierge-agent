@@ -7,18 +7,27 @@ from jarvis.settings import ConfigError
 
 VALID_FILES: dict[str, str] = {
     "fuentes-notion.yaml": """
-databases:
-  - id: abc123
-    name: Tasks
-    status_map:
-      pending: ["Not started"]
-      in_progress: ["In progress"]
-      finished: ["Done"]
-    dates:
-      start_estimated: "Start (estimated)"
-      start_actual: "Start (actual)"
-      end_estimated: "End (estimated)"
-      end_actual: "End (actual)"
+root_page_id: 1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6
+projects:
+  database_id: 2b3c4d5e6f47a8b9c0d1e2f3a4b5c6d7
+  data_source_id: 3c4d5e6f-47a8-b9c0-d1e2-f3a4b5c6d7e8
+  status_map:
+    pending: ["Planned"]
+    in_progress: ["Active"]
+    finished: ["Finished"]
+todos:
+  database_id: 4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9
+  data_source_id: 5e6f47a8-b9c0-d1e2-f3a4-b5c6d7e8f9a0
+  project_property: "Project"
+  status_map:
+    pending: ["Pending"]
+    in_progress: ["In progress"]
+    finished: ["Finished"]
+  dates:
+    start_estimated: "Start (estimated)"
+    start_actual: "Start (actual)"
+    end_estimated: "End (estimated)"
+    end_actual: "End (actual)"
 """,
     "reglas-correo.yaml": """
 junk:
@@ -54,7 +63,8 @@ def test_valid_profile_loads_all_five_files(tmp_path: Path) -> None:
     config = load_profile_config(tmp_path / "staging", "staging")
 
     assert isinstance(config, ProfileConfig)
-    assert config.notion_sources.databases[0].name == "Tasks"
+    assert config.notion_sources.todos is not None
+    assert config.notion_sources.todos.project_property == "Project"
     assert config.mail_rules.junk[0].pattern == "unsubscribe"
     assert config.news_interests.topics[0].max_headlines == 3
     assert config.releases.capabilities.calendar.released is False
@@ -83,7 +93,8 @@ def test_missing_files_give_empty_defaults(tmp_path: Path) -> None:
 
     config = load_profile_config(profile, "staging")
 
-    assert config.notion_sources.databases == ()
+    assert config.notion_sources.todos is None
+    assert config.notion_sources.projects is None
     assert config.mail_rules.junk == ()
     assert config.news_interests.topics == ()
     assert config.releases.capabilities.todos_notion.released is False
@@ -94,7 +105,7 @@ def test_missing_files_give_empty_defaults(tmp_path: Path) -> None:
 def test_missing_profile_directory_is_all_defaults(tmp_path: Path) -> None:
     config = load_profile_config(tmp_path / "does-not-exist", "production")
 
-    assert config.notion_sources.databases == ()
+    assert config.notion_sources.todos is None
     assert config.sandbox is None
 
 
@@ -124,7 +135,7 @@ def test_invalid_yaml_or_not_a_mapping_raises_with_path(
 
 def test_schema_error_names_file_and_field(tmp_path: Path) -> None:
     bad_notion = VALID_FILES["fuentes-notion.yaml"].replace(
-        "name: Tasks", "name: Tasks\n    colour: red"
+        'project_property: "Project"', 'project_property: "Project"\n  colour: red'
     )
     _write_profile(tmp_path, "staging", {"fuentes-notion.yaml": bad_notion})
 
@@ -134,6 +145,19 @@ def test_schema_error_names_file_and_field(tmp_path: Path) -> None:
     message = str(info.value)
     assert "fuentes-notion.yaml" in message
     assert "colour" in message
+    assert "todos" in message
+
+
+def test_notion_sources_error_names_the_missing_todos_field(tmp_path: Path) -> None:
+    bad_notion = VALID_FILES["fuentes-notion.yaml"].replace(
+        "  dates:\n    start_estimated", "  dates_missing:\n    start_estimated"
+    )
+    _write_profile(tmp_path, "staging", {"fuentes-notion.yaml": bad_notion})
+
+    with pytest.raises(ConfigError) as info:
+        load_profile_config(tmp_path / "staging", "staging")
+
+    assert "todos.dates" in str(info.value)
 
 
 def test_wrong_type_error_names_the_field(tmp_path: Path) -> None:

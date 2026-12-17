@@ -24,8 +24,12 @@ from jarvis.tools.names import (
 from jarvis.tools.responses import (
     calendar_event_id,
     gmail_search_ids,
+    notion_ancestor_ids,
     notion_created_ids,
-    notion_structural_ids,
+    notion_database_created,
+    notion_fetched_database,
+    notion_fetched_page_id,
+    notion_query_rows,
 )
 from jarvis.tools.targets import (
     Extractor,
@@ -33,7 +37,6 @@ from jarvis.tools.targets import (
     calendar_or_primary,
     normalize_notion_id,
     notion_create_parent,
-    notion_database_parent,
     notion_source_id,
 )
 
@@ -55,9 +58,7 @@ def _event_ids(response: Any) -> list[str] | None:
 _CREATIONS: Mapping[str, tuple[Extractor, Callable[[Any], list[str] | None], str]] = {
     CALENDAR_CREATE_EVENT: (calendar_or_primary, _event_ids, "calendar_event"),
     NOTION_CREATE_PAGES: (notion_create_parent, notion_created_ids, "notion"),
-    NOTION_CREATE_DATABASE: (notion_database_parent, notion_created_ids, "notion"),
 }
-_NOTION_READS = (NOTION_FETCH, NOTION_QUERY_DATA_SOURCES)
 
 # Search operators that could bring in threads outside the label: OR, NOT, groups.
 _UNSAFE_QUERY = re.compile(r"\b(?:OR|NOT)\b|[(){}]", re.IGNORECASE)
@@ -84,8 +85,12 @@ class Provenance:
             return
         if call.name in _CREATIONS:
             self._observe_creation(call, response)
-        elif call.name in _NOTION_READS:
-            self._observe_notion_read(call, response)
+        elif call.name == NOTION_CREATE_DATABASE:
+            self._observe_database_created(response)
+        elif call.name == NOTION_FETCH:
+            self._observe_notion_fetch(call, response)
+        elif call.name == NOTION_QUERY_DATA_SOURCES:
+            self._observe_notion_query(call, response)
         elif call.name == GMAIL_SEARCH_THREADS:
             self._observe_gmail_search(call, response)
 
@@ -121,12 +126,43 @@ class Provenance:
         for resource_id in parse(response) or []:
             self._observed.add(resource_type, resource_id, call.name)
 
-    def _observe_notion_read(self, call: ToolCall, response: Any) -> None:
+    def _under_sandbox_root(self, ancestor_ids: tuple[str, ...]) -> bool:
+        return any(self._is_fixed(Target("notion", ancestor)) for ancestor in ancestor_ids)
+
+    def _observe_database_created(self, response: Any) -> None:
+        """A new base and its data source are sandbox when the ancestor-path reaches the root."""
+        created = notion_database_created(response)
+        if created is None or not self._under_sandbox_root(created.ancestor_ids):
+            return
+        self._observed.add("notion", created.database_id, NOTION_CREATE_DATABASE)
+        self._observed.add("notion", created.data_source_id, NOTION_CREATE_DATABASE)
+
+    def _observe_notion_fetch(self, call: ToolCall, response: Any) -> None:
+        """A fetched page or database is sandbox when its ancestor-path reaches the root.
+
+        A page registers only itself. A database registers its base and the data sources
+        inside its ``<data-sources>`` block. A data source has no ancestor-path: nothing.
+        """
+        database = notion_fetched_database(response)
+        if database is not None:
+            if self._under_sandbox_root(database.ancestor_ids):
+                self._observed.add("notion", database.database_id, call.name)
+                for data_source_id in database.data_source_ids:
+                    self._observed.add("notion", data_source_id, call.name)
+            return
+        page_id = notion_fetched_page_id(response)
+        ancestors = notion_ancestor_ids(response)
+        if page_id is None or ancestors is None or not self._under_sandbox_root(ancestors):
+            return
+        self._observed.add("notion", page_id, call.name)
+
+    def _observe_notion_query(self, call: ToolCall, response: Any) -> None:
+        """Rows of a data source already observed inside the sandbox, identified by url."""
         source = notion_source_id(call.input)
         if source is None or not self.is_sandbox(Target("notion", source)):
             return
-        for resource_id in notion_structural_ids(response) or []:
-            self._observed.add("notion", resource_id, call.name)
+        for row in notion_query_rows(response) or ():
+            self._observed.add("notion", row.id, call.name)
 
     def _observe_gmail_search(self, call: ToolCall, response: Any) -> None:
         query = call.input.get("query")
