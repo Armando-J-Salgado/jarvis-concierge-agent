@@ -77,7 +77,8 @@ class DonePayload(_Strict):
 
 
 class PanelPayload(_Strict):
-    """Defined for phase 2; no component emits it yet."""
+    """A panel's data. The TO-DOs panel (plan § 6) sends ``today``, ``tomorrow``, ``updated_at``,
+    ``pending_sync`` and ``stale``."""
 
     panel: str
     data: dict[str, Any]

@@ -6,7 +6,7 @@ Error bodies are fixed English sentences (D-051) and never echo the request.
 """
 
 from collections.abc import Callable
-from typing import Annotated, Any, get_args
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -17,6 +17,13 @@ from jarvis.api.command_queue import Accepted, QueueFullError
 from jarvis.api.security import require_token
 from jarvis.api.state import Services, get_services
 from jarvis.store.repositories import ActionRecord, ActionStatus
+from jarvis.todos.model import todo_to_json
+from jarvis.todos.service import (
+    WRITES_BLOCKED_CODE,
+    WRITES_BLOCKED_REASON,
+    UnknownTodoError,
+    WritesBlockedError,
+)
 
 MAX_COMMAND_LENGTH = 4000
 UNDOABLE_STATUSES: frozenset[str] = frozenset({"done", "accepted", "undo_failed"})
@@ -32,6 +39,12 @@ class CommandIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=MAX_COMMAND_LENGTH)
+
+
+class TodoStatusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["pending", "in_progress", "finished"]
 
 
 class AcceptedOut(BaseModel):
@@ -127,6 +140,51 @@ async def get_quota(services: ServicesDep) -> dict[str, Any]:
     if quota is None:
         return {"status": "unknown"}
     return quota.payload.model_dump()
+
+
+# ---- TO-DOs (plan § 6, § 7) ---------------------------------------------------
+
+
+def _require_writes(services: Services) -> None:
+    """Production refuses TO-DO writes until ``todos_notion`` is released (D-028)."""
+    if not services.todos.writes_allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": WRITES_BLOCKED_CODE, "reason": WRITES_BLOCKED_REASON},
+        )
+
+
+@protected.get("/todos")
+async def get_todos(services: ServicesDep) -> dict[str, Any]:
+    return services.todos.panel_data()
+
+
+@protected.post("/todos/refresh", status_code=202, response_model=AcceptedOut)
+async def post_todos_refresh(services: ServicesDep) -> AcceptedOut:
+    return _accepted(lambda: services.queue.enqueue_job(services.todos.refresh))
+
+
+@protected.post("/todos/sync", status_code=202, response_model=AcceptedOut)
+async def post_todos_sync(services: ServicesDep) -> AcceptedOut:
+    _require_writes(services)
+    return _accepted(lambda: services.queue.enqueue_job(services.todos.sync))
+
+
+@protected.post("/todos/{todo_id}/status")
+async def post_todo_status(
+    todo_id: str, body: TodoStatusIn, services: ServicesDep
+) -> dict[str, Any]:
+    _require_writes(services)
+    try:
+        todo = services.todos.set_status(todo_id, body.status)
+    except UnknownTodoError:
+        raise HTTPException(status_code=404, detail="the TO-DO is not in the cache") from None
+    except WritesBlockedError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": WRITES_BLOCKED_CODE, "reason": WRITES_BLOCKED_REASON},
+        ) from None
+    return todo_to_json(todo)
 
 
 # ---- public ------------------------------------------------------------------

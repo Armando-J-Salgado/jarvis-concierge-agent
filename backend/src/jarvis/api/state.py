@@ -11,6 +11,7 @@ from jarvis.api.command_queue import CommandQueue
 from jarvis.events.bus import EventBus
 from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
+from jarvis.todos.service import TodosService
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,7 @@ class Services:
     actions: ActionsService
     registry: ActionsRegistry
     actions_repo: ActionsRepository
+    todos: TodosService
 
 
 def get_services(connection: HTTPConnection) -> Services:
