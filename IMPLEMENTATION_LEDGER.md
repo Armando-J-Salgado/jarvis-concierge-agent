@@ -1,15 +1,15 @@
-﻿# Ledger de implementación
+# Ledger de implementación
 
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
-Inicio: 2026-12-16 · Última actualización: 2026-12-16 · Cuota 5 h / semanal: 41 % / 17 %
+Inicio: 2026-12-16 · Última actualización: 2026-12-17 · Cuota 5 h / semanal: 1 % / 18 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan de la fase 2, sandbox de Notion y decisiones D-053 a D-058 | terminada | Orchestrator | feature/plan-fase-2 | #25 | 2026-12-16 | Plan aprobado por el usuario; D-053 a D-058 registradas. Sandbox en Notion: Projects, base global All TO-DOs con 6 TO-DOs de prueba, tablero por proyecto y 9 gráficos de métricas en plegables (Education Plus; el dashboard de widgets exige Business) |
-| Lectores reales de Notion y `fuentes-notion` v2 | pendiente | Coder | feature/notion-lectores | — | — | — |
+| Lectores reales de Notion y `fuentes-notion` v2 | en curso | Coder | feature/notion-lectores | — | 2026-12-17 | Coder lanzado con la § 4 del plan |
 | Llamadas exactas en lote y herramientas locales | pendiente | Coder | feature/exact-lote | — | — | — |
 | TO-DOs: lectura, caché, cola local y sincronización | pendiente | Coder | feature/todos-backend | — | — | — |
 | Proyectos de Notion: crear, finalizar y eliminar con propuesta | pendiente | Coder | feature/proyectos-notion | — | — | — |

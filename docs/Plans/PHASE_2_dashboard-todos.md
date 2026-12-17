@@ -129,7 +129,7 @@ Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartid
 - **Errores del conector:** `is_connector_error` reconoce `{"code", "message"}` además de `isError` y `error`.
 - **`fuentes-notion` v2** (D-054): `root_page_id`, `projects: {database_id, data_source_id, status_map}`, `todos: {database_id, data_source_id, project_property, status_map, dates}`. Archivo ausente → vacío válido. Solo lectura desde código.
 - **Catálogo:** se agrega `notion-create-view` (escritura, capacidad `todos_notion`, destino = `parent_page_id` o `database_id`; la usa crear un proyecto) y `notion-update-view` queda prohibida en el runtime (el dashboard de métricas no lo toca Jarvis).
-- **Tests:** cada lector con su fixture real; una URL `app.notion.com`; procedencia dentro y fuera del sandbox (un `ancestor-path` sin la raíz no registra nada); respuesta malformada → nada; el escritor conserva el resto del archivo, valida contra el esquema antes de escribir y deja `.bak`.
+- **Tests:** cada lector con su fixture real; una URL `app.notion.com`; procedencia dentro y fuera del sandbox (un `ancestor-path` sin la raíz no registra nada); respuesta malformada → nada; `fuentes-notion` v2 válido, ausente (vacío) e inválido (error con ruta y campo). No hay escritor del archivo (D-054: solo lectura desde código).
 
 ## 5. Feature 3 — Llamadas exactas en lote y herramientas locales (Coder; el Orchestrator revisa el filtro)
 
