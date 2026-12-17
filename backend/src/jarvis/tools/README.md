@@ -113,7 +113,7 @@ Todas pueden traer `workspace`: el extractor lo ignora para el destino.
 ## Herramientas locales (D-056)
 
 - Nombres `mcp__jarvis__<tool>` en `names.py` (`TODOS_LIST`, `TODO_SET_STATUS`, `TODOS_REFRESH`, `PROJECT_CREATE`, `PROJECT_FINISH`, `LOCAL_TOOL_NAMES`).
-- En `CATALOG` con capacidad `todos_notion`: `todos_list` es lectura; las otras cuatro son escrituras con destino `local`. Pasan por las mismas capas (D-041).
+- En `CATALOG` con capacidad `todos_notion`: `todos_list` es lectura; `todos_refresh` también es lectura (solo agenda una lectura de Notion, D-057). `todo_set_status`, `project_create` y `project_finish` son escrituras con destino `local`. Pasan por las mismas capas (D-041).
 - `Provenance.is_sandbox` considera dentro del sandbox todo destino `local` (en staging pasan). En production, la liberación de `todos_notion` decide (D-028).
 - Un nombre `mcp__jarvis__*` que no esté en el catálogo se rechaza con `catalog`.
 

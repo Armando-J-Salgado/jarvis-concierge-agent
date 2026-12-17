@@ -37,7 +37,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 | --- | --- | --- |
 | `todos_list` | lectura | — |
 | `todo_set_status` (`todo_id`, `status`) | escritura local | `local:<todo_id>` |
-| `todos_refresh` | escritura local | `local:todos` |
+| `todos_refresh` | lectura (agenda un Refresh) | — |
 | `project_create` (`name`) | escritura local | `local:projects` |
 | `project_finish` (`project_id`) | escritura local | `local:<project_id>` |
 

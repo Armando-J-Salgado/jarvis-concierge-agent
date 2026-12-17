@@ -284,12 +284,8 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=local_field("todo_id"),
         ),
-        ToolSpec(
-            TODOS_REFRESH,
-            Capability.TODOS_NOTION,
-            Kind.WRITE,
-            targets=local_fixed("todos"),
-        ),
+        # Only schedules a read of Notion: it writes nothing, so it is a read (D-057).
+        ToolSpec(TODOS_REFRESH, Capability.TODOS_NOTION, Kind.READ),
         ToolSpec(
             PROJECT_CREATE,
             Capability.TODOS_NOTION,
