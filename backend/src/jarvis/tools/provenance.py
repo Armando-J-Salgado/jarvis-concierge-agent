@@ -37,7 +37,7 @@ from jarvis.tools.targets import (
     calendar_or_primary,
     normalize_notion_id,
     notion_create_parent,
-    notion_source_id,
+    notion_query_source,
 )
 
 
@@ -71,6 +71,8 @@ class Provenance:
 
     def is_sandbox(self, target: Target) -> bool:
         """True if the destination is inside the staging sandbox."""
+        if target.kind == "local":
+            return True  # Jarvis local tools (D-056) run inside the sandbox in staging.
         if target.kind == "workspace":
             return False
         if target.kind == "gmail_label_name":
@@ -158,7 +160,7 @@ class Provenance:
 
     def _observe_notion_query(self, call: ToolCall, response: Any) -> None:
         """Rows of a data source already observed inside the sandbox, identified by url."""
-        source = notion_source_id(call.input)
+        source = notion_query_source(call.input)
         if source is None or not self.is_sandbox(Target("notion", source)):
             return
         for row in notion_query_rows(response) or ():

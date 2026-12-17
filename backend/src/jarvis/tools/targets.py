@@ -18,6 +18,7 @@ WORKSPACE = Target("workspace", "workspace")
 
 GMAIL_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 CALENDAR_ID_PATTERN = re.compile(r"\S{1,256}")
+LOCAL_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
 LABEL_NAME_MAX = 256
 
 _HEX32 = re.compile(r"[0-9a-f]{32}")
@@ -26,7 +27,6 @@ _TRAILING_ID = re.compile(
     r"(?:^|[-/])([0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
 )
 _NOTION_PARENT_KEYS = ("page_id", "database_id", "data_source_id", "teamspace_id")
-_NOTION_SOURCE_KEYS = ("id", "data_source_id", "data_source_url", "url")
 _NOTION_HOSTS = ("notion.so", "app.notion.com")
 
 
@@ -134,10 +134,13 @@ def _parent_target(parent: object) -> Target:
 def notion_create_parent(input: Mapping[str, Any]) -> list[Target]:
     """Destination of ``notion-create-pages``: the parent, or the workspace (D-043).
 
-    A missing parent or ``creation_mode: "draft"`` creates the page in the workspace.
+    No parent, the string ``"memory"``, a ``teamspace_id`` parent and ``creation_mode: "draft"``
+    all create the page outside the sandbox, so they are the workspace.
     """
     parent = input.get("parent")
-    if parent is None or input.get("creation_mode") == "draft":
+    if parent is None or parent == "memory" or input.get("creation_mode") == "draft":
+        return [WORKSPACE]
+    if isinstance(parent, Mapping) and "teamspace_id" in parent:
         return [WORKSPACE]
     return [_parent_target(parent)]
 
@@ -152,12 +155,18 @@ def notion_database_parent(input: Mapping[str, Any]) -> list[Target]:
     return [Target("notion", normalize_notion_id(parent["page_id"]))]
 
 
+_VIEW_CONTAINERS = ("database_id", "parent_page_id", "dashboard_view_id")
+
+
 def notion_view_destination(input: Mapping[str, Any]) -> list[Target]:
-    """Destination of ``notion-create-view``: its ``parent_page_id`` or ``database_id``."""
-    keys = [key for key in ("parent_page_id", "database_id") if input.get(key) is not None]
-    if len(keys) != 1:
-        raise TargetError("a view needs exactly one container")
-    return [Target("notion", normalize_notion_id(input[keys[0]]))]
+    """Destination of ``notion-create-view``: exactly one of ``database_id`` or ``parent_page_id``.
+
+    ``dashboard_view_id`` (or any second container) does not name a destination: it is refused.
+    """
+    given = [key for key in _VIEW_CONTAINERS if input.get(key) is not None]
+    if len(given) != 1 or given[0] == "dashboard_view_id":
+        raise TargetError("a view needs exactly one page or database container")
+    return [Target("notion", normalize_notion_id(input[given[0]]))]
 
 
 def notion_move_destinations(input: Mapping[str, Any]) -> list[Target]:
@@ -171,16 +180,39 @@ def notion_move_destinations(input: Mapping[str, Any]) -> list[Target]:
     return [*items, _parent_target(new_parent)]
 
 
-def notion_source_id(input: Mapping[str, Any]) -> str | None:
-    """Id of the resource a read asks for, or None when it cannot be read.
+def notion_query_source(input: Mapping[str, Any]) -> str | None:
+    """Data source id of a ``notion-query-data-sources`` call, or None (D-043, plan § 1.4).
 
-    Only used to decide whether a read happened inside the sandbox (D-043). The first
-    key present wins. The exact input keys of each read are assumed; confirm in phase 2.
+    Only the ``rows`` mode with one ``data_source_url`` names a source. ``sql`` and ``view``
+    queries, several sources and unknown shapes give None, so the read registers nothing.
     """
-    for key in _NOTION_SOURCE_KEYS:
-        if key in input:
-            try:
-                return normalize_notion_id(input[key])
-            except TargetError:
-                return None
-    return None
+    data = input.get("data")
+    if not isinstance(data, Mapping) or data.get("mode") != "rows":
+        return None
+    if "data_source_urls" in data:
+        return None
+    url = data.get("data_source_url")
+    if not isinstance(url, str):
+        return None
+    try:
+        return normalize_notion_id(url)
+    except TargetError:
+        return None
+
+
+def local_field(key: str) -> Extractor:
+    """Extractor for a local identifier, such as ``todo_id``. Local targets are D-056 tools."""
+
+    def extract(input: Mapping[str, Any]) -> list[Target]:
+        return [Target("local", _required_str(input, key, LOCAL_ID_PATTERN))]
+
+    return extract
+
+
+def local_fixed(identifier: str) -> Extractor:
+    """Extractor for a local tool whose destination is one fixed local resource."""
+
+    def extract(input: Mapping[str, Any]) -> list[Target]:
+        return [Target("local", identifier)]
+
+    return extract
