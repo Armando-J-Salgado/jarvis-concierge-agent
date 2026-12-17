@@ -1,0 +1,6 @@
+{
+  "code": "validation_error",
+  "message": "Nothing was moved to Trash. Confirm the deletion before retrying.",
+  "additional_data": {"page_ids": ["6f47a8b9-c0d1-e2f3-a4b5-c6d7e8f9a0b1"]},
+  "request_id": "req_0000000002"
+}

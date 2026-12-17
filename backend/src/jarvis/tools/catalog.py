@@ -51,6 +51,7 @@ from jarvis.tools.targets import (
     notion_field,
     notion_id_list,
     notion_move_destinations,
+    notion_view_destination,
 )
 
 
@@ -233,6 +234,12 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=notion_field("data_source_id"),
             guard=notion_update_data_source_guard,
+        ),
+        ToolSpec(
+            NOTION_PREFIX + "notion-create-view",
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=notion_view_destination,
         ),
         ToolSpec(
             NOTION_PREFIX + "notion-move-pages",

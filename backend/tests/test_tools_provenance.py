@@ -134,13 +134,49 @@ def test_created_page_under_the_sandbox_is_registered() -> None:
     assert store.rows == [("notion", CHILD, NOTION_CREATE_PAGES)]
 
 
-def test_created_database_under_an_observed_parent_is_registered() -> None:
-    provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
-    call = ToolCall(NOTION_CREATE_DATABASE, {"parent": {"page_id": OBSERVED_DB}})
+def _database_text(root: str, database: str, data_source: str, ancestor: bool = True) -> str:
+    path = (
+        f'<ancestor-path>\n<parent-page url="https://app.notion.com/p/{root}"></parent-page>\n'
+        "</ancestor-path>"
+        if ancestor
+        else ""
+    )
+    return (
+        f'Created database "Base" in <parent-page url="https://app.notion.com/p/{root}"></parent-page>\n'
+        f'<database url="https://app.notion.com/p/{database}"></database>\n'
+        f'<data-source url="collection://{data_source}"></data-source>\n{path}'
+    )
 
-    provenance.observe(call, {"results": [{"id": CHILD}]}, STAGING)
 
-    assert store.rows == [("notion", CHILD, NOTION_CREATE_DATABASE)]
+def test_created_database_under_the_sandbox_registers_base_and_data_source() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_DATABASE, {"parent": {"page_id": ROOT}})
+
+    provenance.observe(call, {"result": _database_text(ROOT_HEX, CHILD, CHILD_2)}, STAGING)
+
+    assert store.rows == [
+        ("notion", CHILD, NOTION_CREATE_DATABASE),
+        ("notion", CHILD_2, NOTION_CREATE_DATABASE),
+    ]
+
+
+def test_created_database_without_the_root_in_ancestor_path_registers_nothing() -> None:
+    provenance, store = _provenance()
+    text = _database_text(OUTSIDE, CHILD, CHILD_2)
+    call = ToolCall(NOTION_CREATE_DATABASE, {"parent": {"page_id": OUTSIDE}})
+
+    provenance.observe(call, {"result": text}, STAGING)
+
+    assert store.rows == []
+
+
+def test_created_database_without_ancestor_path_registers_nothing() -> None:
+    provenance, store = _provenance()
+    call = ToolCall(NOTION_CREATE_DATABASE, {"parent": {"page_id": ROOT}})
+
+    provenance.observe(call, {"result": _database_text(ROOT_HEX, CHILD, CHILD_2, False)}, STAGING)
+
+    assert store.rows == []
 
 
 def test_created_page_outside_the_sandbox_is_not_registered() -> None:
@@ -192,44 +228,82 @@ def test_malformed_creation_response_registers_nothing(response: Any) -> None:
 # ---- reads inside the sandbox -------------------------------------------------
 
 
-def test_fetch_of_the_sandbox_registers_structural_children_only() -> None:
+def test_fetch_of_a_page_under_the_root_registers_that_page_only() -> None:
     provenance, store = _provenance()
     text = (
-        f'<page url="https://www.notion.so/Hijo-{CHILD}">x</page>\n'
-        f'<mention-page url="https://www.notion.so/Mencion-{MENTION}"></mention-page>\n'
-        f"[enlace](https://www.notion.so/Link-{LINKED})\n"
-        f'<database url="https://www.notion.so/Base-{CHILD_2}"></database>'
+        f'<page url="https://app.notion.com/p/{CHILD}">\n<ancestor-path>\n'
+        f'<parent-page url="https://app.notion.com/p/{ROOT_HEX}"></parent-page>\n'
+        "</ancestor-path>\n</page>"
     )
+    response = {
+        "metadata": {"type": "page"},
+        "url": f"https://app.notion.com/p/{CHILD}",
+        "text": text,
+    }
 
-    provenance.observe(ToolCall(NOTION_FETCH, {"id": ROOT}), {"text": text}, STAGING)
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": CHILD}), response, STAGING)
 
-    assert {row[1] for row in store.rows} == {CHILD, CHILD_2}
-    assert all(row[2] == NOTION_FETCH for row in store.rows)
+    assert store.rows == [("notion", CHILD, NOTION_FETCH)]
 
 
-def test_fetch_outside_the_sandbox_registers_nothing() -> None:
+def test_fetch_whose_ancestor_path_lacks_the_root_registers_nothing() -> None:
     provenance, store = _provenance()
-    text = f'<page url="https://www.notion.so/Hijo-{CHILD}">x</page>'
+    text = (
+        "<ancestor-path>\n"
+        f'<parent-page url="https://app.notion.com/p/{OUTSIDE}"></parent-page>\n'
+        "</ancestor-path>"
+    )
+    response = {
+        "metadata": {"type": "page"},
+        "url": f"https://app.notion.com/p/{CHILD}",
+        "text": text,
+    }
 
-    provenance.observe(ToolCall(NOTION_FETCH, {"id": OUTSIDE}), {"text": text}, STAGING)
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": CHILD}), response, STAGING)
 
     assert store.rows == []
 
 
-def test_query_of_an_observed_database_registers_result_rows() -> None:
+def test_malformed_fetch_response_registers_nothing() -> None:
+    provenance, store = _provenance()
+    response = {"metadata": {"type": "page"}, "url": "https://app.notion.com/p/bad", "text": "x"}
+
+    provenance.observe(ToolCall(NOTION_FETCH, {"id": ROOT}), response, STAGING)
+
+    assert store.rows == []
+
+
+def test_query_of_an_observed_data_source_registers_rows_by_url() -> None:
     provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
     call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OBSERVED_DB}"})
+    response = {
+        "results": [
+            {"url": f"https://app.notion.com/p/{CHILD}?pvs=204"},
+            {"url": f"https://app.notion.com/p/{CHILD_2}"},
+        ]
+    }
 
-    provenance.observe(call, {"results": [{"id": CHILD}, {"id": CHILD_2}]}, STAGING)
+    provenance.observe(call, response, STAGING)
 
     assert [row[1] for row in store.rows] == [CHILD, CHILD_2]
 
 
-def test_malformed_fetch_response_registers_nothing() -> None:
+def test_query_of_an_unknown_data_source_registers_nothing() -> None:
     provenance, store = _provenance()
-    text = f'<page url="https://www.notion.so/Hijo-{CHILD}">\n<page url="no es un id">'
+    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OUTSIDE}"})
 
-    provenance.observe(ToolCall(NOTION_FETCH, {"id": ROOT}), {"text": text}, STAGING)
+    provenance.observe(call, {"results": [{"url": f"https://app.notion.com/p/{CHILD}"}]}, STAGING)
+
+    assert store.rows == []
+
+
+def test_malformed_query_response_registers_nothing() -> None:
+    provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data_source_url": f"collection://{OBSERVED_DB}"})
+
+    provenance.observe(
+        call, {"results": [{"url": f"https://app.notion.com/p/{CHILD}"}, {}]}, STAGING
+    )
 
     assert store.rows == []
 
