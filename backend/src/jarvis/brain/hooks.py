@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Any
 
-from jarvis.brain.base import ExactResult
+from jarvis.brain.base import ExactResult, ExactStatus
 from jarvis.logging_setup import log_tool_event
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
@@ -78,6 +78,16 @@ class ToolGate:
             )
         return chosen, decision
 
+    def tool_failed(self, call: ToolCall, collector: "ExactCollector | None") -> None:
+        """A call that the hooks allowed failed in the connector (D-060). The exact batch marks
+        it ``failed``. The log has the tool name and the word ``failed``, never the error (D-050).
+        """
+        if collector is not None:
+            collector.fail(call)
+        self._logger.warning(
+            "tool call failed", extra={"event": "brain", "tool": call.name, "reason": "failed"}
+        )
+
     def post_tool_use(
         self,
         call: ToolCall,
@@ -114,17 +124,25 @@ class ExactCollector:
     def __init__(self, calls: Sequence[ToolCall]) -> None:
         self._calls = tuple(calls)
         self._keys = [call_key(call) for call in self._calls]
-        self._filled = [False] * len(self._calls)
+        self._statuses: list[ExactStatus] = ["not_executed"] * len(self._calls)
         self._responses: list[Any] = [None] * len(self._calls)
 
     def record(self, call: ToolCall, response: Any) -> None:
+        """A call of the batch ran and its response came back."""
+        self._settle(call, "executed", response)
+
+    def fail(self, call: ToolCall) -> None:
+        """A call of the batch failed in the connector (D-060). It is not retried."""
+        self._settle(call, "failed", None)
+
+    def _settle(self, call: ToolCall, status: ExactStatus, response: Any) -> None:
         try:
             key = call_key(call)
             if key is None:
                 return
             for index, slot_key in enumerate(self._keys):
-                if slot_key == key and not self._filled[index]:
-                    self._filled[index] = True
+                if slot_key == key and self._statuses[index] == "not_executed":
+                    self._statuses[index] = status
                     self._responses[index] = response
                     return
         except Exception:
@@ -132,11 +150,9 @@ class ExactCollector:
 
     def results(self) -> list[ExactResult]:
         return [
-            ExactResult(call, "executed", response)
-            if filled
-            else ExactResult(call, "not_executed", None)
-            for call, filled, response in zip(
-                self._calls, self._filled, self._responses, strict=True
+            ExactResult(call, status, response)
+            for call, status, response in zip(
+                self._calls, self._statuses, self._responses, strict=True
             )
         ]
 

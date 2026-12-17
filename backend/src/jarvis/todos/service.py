@@ -212,7 +212,8 @@ class TodosService:
             results = await self._exact([call for _kind, call in batch])
             for (kind, _call), result in zip(batch, results, strict=True):
                 if result.status != "executed":
-                    return RefreshOutcome(ok=False, reason="not_executed")
+                    reason = "failed" if result.status == "failed" else "not_executed"
+                    return RefreshOutcome(ok=False, reason=reason)
                 if kind == "fetch":
                     continue
                 page = _read_page(result)

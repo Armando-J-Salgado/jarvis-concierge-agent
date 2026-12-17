@@ -23,12 +23,13 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 
 - `status="executed"` con la respuesta que dio `PostToolUse` (las lecturas incluidas). `response` nunca se loguea.
 - `status="not_executed"` si la llamada no llegó (no la pidió el modelo, la rechazó el filtro o el turno no terminó).
+- `status="failed"` si el filtro la permitió pero el conector la rechazó: el hook `PostToolUseFailure` lo registra (D-060). Ese estado **no se reintenta**: un reintento gastaría otra vez el cupo compartido del conector. Se loguea solo el nombre de la herramienta y `failed`; el texto del error no se lee ni se loguea (D-050).
 - Dos llamadas idénticas en el lote son dos cupos: la segunda pasa solo si el lote la lista dos veces.
 - Cada llamada autorizada pasa **una sola vez** (`ExactBudget` en `tools/model.py`, creado por orden). El cupo se gasta solo si la decisión final es `allow`; una prohibición, un guard o el perfil que la rechazan no lo gastan.
 - `run_exact` nunca lanza. Un error, un cliente que no arranca o un turno que excede `timeout` (segundos, por defecto `DEFAULT_EXACT_TIMEOUT` = 60) dejan sus llamadas como `not_executed`. Se loguea solo el motivo (`timeout` o el nombre de la excepción).
 - Lo usan `ExactCollector` y `drain_exact` de `hooks.py`: el colector recibe `(call, response)` de cada `PostToolUse` y lo acomoda en su ranura.
 - **Lo autorizado se ejecuta, no lo del modelo (D-059).** El modelo elige la herramienta; los argumentos que corren y pasan las capas 4 y 5 son siempre los autorizados. `ExactBudget.choose` toma la llamada autorizada: la idéntica si tiene cupo; si no, la primera de la lista con el mismo nombre que aún tenga cupo; si no hay ninguna, la llamada queda sin reemplazo y la capa `context` la rechaza. En `sdk.py`, el `PreToolUse` devuelve `updatedInput` con el input autorizado solo en `EXACT` (en chat nunca se reescribe) y guarda la elección por `tool_use_id`, para que el `PostToolUse` registre la llamada autorizada. `ToolGate.decide` hace la elección en ambos brains. Los logs no llevan argumentos (D-050).
-- `run_missing_once_more` (`base.py`) reintenta **una vez**, en un lote nuevo, solo las llamadas que quedaron `not_executed`; el resultado final sale en el orden original del lote.
+- `run_missing_once_more` (`base.py`) reintenta **una vez**, en un lote nuevo, solo las llamadas que quedaron `not_executed` (nunca las `failed`); el resultado final sale en el orden original del lote.
 - La instrucción del modelo (`sdk.py`, `_exact_instruction`) está fija en inglés, enumera las llamadas en orden con sus argumentos JSON y pide no envolverlos en una clave ni en un string (D-059). El cliente es efímero, como antes; no toca el hilo de la conversación. `run` con `EXACT` (una sola llamada o un lote) sigue por la misma vía.
 
 ## Herramientas locales (D-056)

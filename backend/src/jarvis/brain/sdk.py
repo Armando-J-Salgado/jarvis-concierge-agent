@@ -288,6 +288,9 @@ class SdkBrain:
             hooks={
                 "PreToolUse": [HookMatcher(matcher=None, hooks=[self._pre_hook(channel)])],
                 "PostToolUse": [HookMatcher(matcher=None, hooks=[self._post_hook(channel)])],
+                "PostToolUseFailure": [
+                    HookMatcher(matcher=None, hooks=[self._failure_hook(channel)])
+                ],
             },
             can_use_tool=self._safety_net(channel),
             system_prompt={
@@ -346,6 +349,32 @@ class SdkBrain:
             return {}
 
         return post_tool_use
+
+    def _failure_hook(self, channel: _Channel) -> HookCallback:
+        """A call the hooks allowed failed in the connector (D-060). Its entry in ``chosen`` goes,
+        and an exact batch marks the authorized call ``failed``, which is never retried. The error
+        text is not read or logged (D-050)."""
+
+        async def post_tool_use_failure(
+            input_data: HookInput, tool_use_id: str | None, context: HookContext
+        ) -> HookJSONOutput:
+            if input_data["hook_event_name"] != "PostToolUseFailure":
+                return {}
+            try:
+                call = channel.chosen.pop(tool_use_id, None) if tool_use_id is not None else None
+                if call is None:
+                    call = ToolCall(
+                        name=str(input_data["tool_name"]), input=dict(input_data["tool_input"])
+                    )
+                self._gate.tool_failed(call, channel.collector)
+            except Exception:
+                self._logger.warning(
+                    "tool failure not recorded",
+                    extra={"event": "brain", "reason": "internal_error"},
+                )
+            return {}
+
+        return post_tool_use_failure
 
     def _decide(
         self, name: str, tool_input: Any, channel: _Channel

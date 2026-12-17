@@ -9,7 +9,9 @@ import datetime as dt
 import re
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from jarvis.tools.targets import notion_view_url_ids
 
 DECISION_ID_PATTERN = re.compile(r"D-[0-9]{3}")
 
@@ -38,22 +40,40 @@ class NotionDateProperties(_Schema):
     end_actual: str
 
 
+def _check_view_url(value: str) -> str:
+    """The saved view Refresh reads (D-060): a Notion URL with the base in its path and ``v=``."""
+    if notion_view_url_ids(value) is None:
+        raise ValueError(
+            "open_view_url must be a notion.so or app.notion.com view URL with the database "
+            "in the path and a v= view id in the query"
+        )
+    return value
+
+
 class NotionProjects(_Schema):
-    """The Projects base: one row per project (D-053, D-054)."""
+    """The Projects base: one row per project (D-053, D-054). Refresh reads its saved view
+    ``open_view_url`` in mode ``view`` (D-060)."""
 
     database_id: str
     data_source_id: str
+    open_view_url: str
     status_map: NotionStatusMap
+
+    _check_open_view_url = field_validator("open_view_url")(_check_view_url)
 
 
 class NotionTodos(_Schema):
-    """The global TO-DOs base: one row per TO-DO (D-053, D-054)."""
+    """The global TO-DOs base: one row per TO-DO (D-053, D-054). Refresh reads its saved view
+    ``open_view_url`` in mode ``view`` (D-060)."""
 
     database_id: str
     data_source_id: str
+    open_view_url: str
     project_property: str
     status_map: NotionStatusMap
     dates: NotionDateProperties
+
+    _check_open_view_url = field_validator("open_view_url")(_check_view_url)
 
 
 class NotionSources(_Schema):

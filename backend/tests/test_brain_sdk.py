@@ -527,17 +527,27 @@ async def test_exact_order_with_a_different_argument_runs_the_authorized_call(
 
 
 async def _model_call(
-    client: ScriptedClient, name: str, model_input: dict[str, Any], response: Any, tool_use_id: str
+    client: ScriptedClient,
+    name: str,
+    model_input: dict[str, Any],
+    response: Any,
+    tool_use_id: str,
+    *,
+    fail: bool = False,
 ) -> dict[str, Any]:
-    """One call the model makes, as the CLI runs it: PreToolUse, then PostToolUse with the input
-    the call runs with (the authorized one when the hook replaced it). Returns the verdict."""
+    """One call the model makes, as the CLI runs it: PreToolUse, then PostToolUse (or
+    PostToolUseFailure when ``fail``) with the input the call runs with (the authorized one when
+    the hook replaced it). Returns the verdict."""
     pre = await client.call_hook("PreToolUse", name, dict(model_input), tool_use_id=tool_use_id)
     verdict: dict[str, Any] = pre["hookSpecificOutput"]
     if verdict["permissionDecision"] == "allow":
         ran = verdict.get("updatedInput", dict(model_input))
-        await client.call_hook(
-            "PostToolUse", name, dict(ran), tool_response=response, tool_use_id=tool_use_id
-        )
+        if fail:
+            await client.call_hook("PostToolUseFailure", name, dict(ran), tool_use_id=tool_use_id)
+        else:
+            await client.call_hook(
+                "PostToolUse", name, dict(ran), tool_response=response, tool_use_id=tool_use_id
+            )
     return verdict
 
 
@@ -885,3 +895,34 @@ async def test_exact_batch_instruction_forbids_every_other_tool_including_tool_s
         "Do not call any other tool, including ToolSearch or Skill"
         in (harness.clients[0].queries[0])
     )
+
+
+async def test_exact_call_that_fails_in_the_connector_is_failed_and_not_retried(
+    settings: Settings, personal_dir: Path
+) -> None:
+    async def step(client: ScriptedClient) -> list[Any]:
+        await _model_call(client, LIST_NAME, {"calendarId": "a"}, None, "t1", fail=True)
+        await _model_call(client, LIST_NAME, {"calendarId": "b"}, {"b": 1}, "t2")
+        return [result()]
+
+    harness = Harness([step])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    results = await brain.run_exact((READ_A, READ_B))
+
+    assert results == [
+        ExactResult(READ_A, "failed", None),
+        ExactResult(READ_B, "executed", {"b": 1}),
+    ]
+    assert len(harness.clients) == 1
+
+
+async def test_failure_outside_an_exact_batch_is_not_an_error(
+    settings: Settings, personal_dir: Path
+) -> None:
+    steps = HookSteps(("PostToolUseFailure", LIST_NAME, {"calendarId": "zz"}))
+    brain = _brain(settings, build_filter_kit(), Harness([steps]))
+
+    events = await _collect(brain, BrainRequest(text="lista"))
+
+    assert not [event for event in events if isinstance(event, Error)]

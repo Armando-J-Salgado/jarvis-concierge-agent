@@ -5,7 +5,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 ## Modelo y vistas
 
 - `model.py`: `Todo` (id, base, proyecto, nombre, estado `pending | in_progress | finished`, las cuatro fechas de D-002 como días, url), la forma de caché (`todo_to_json`/`todo_from_json`), el cambio en cola (`QueuedChange`, `Original`) y `as_status`.
-- `parse.py`: convierte las filas `rows` (`NotionRow`) en TO-DOs con `status_map` y `dates` de `fuentes-notion` v2. Una fila que no se entiende (sin nombre, estado fuera del mapa, fecha ilegible) se **descarta y se cuenta**; nunca se loguea su contenido (D-050). Una relación `Project` que no resuelve deja el proyecto vacío sin descartar la fila.
+- `parse.py`: convierte las filas (`NotionRow`) de la vista guardada en TO-DOs con `status_map` y `dates` de `fuentes-notion` v2. Las terminadas (`finished`) se descartan sin contarlas (D-060). Una fila que no se entiende (sin nombre, estado fuera del mapa, fecha ilegible) se **descarta y se cuenta**; nunca se loguea su contenido (D-050). Una relación `Project` que no resuelve deja el proyecto vacío sin descartar la fila.
 - `views.py` (puro): `today(todos, now, tz)` = fin estimado ≤ hoy (los atrasados se marcan con `is_overdue`) más los `in_progress` sin fin estimado; `tomorrow(...)` = fin estimado mañana. Nunca `finished` (D-001). `now` y `tz` se inyectan.
 
 ## Lecturas de Notion (Refresh)
@@ -23,6 +23,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - `sync.py` → `sync_pending`: lotes exactos de hasta **5** `notion-update-page` (`SYNC_BATCH_SIZE`). `Status` se escribe con el primer nombre del grupo del `status_map`. Al pasar a `in_progress` se escribe `Start (actual)` con hoy si estaba vacía; al pasar a `finished`, `End (actual)` con hoy si estaba vacía. Una fecha real ya existente nunca se pisa.
 - La inversa de cada cambio pone el estado anterior (de la cola: el valor de Notion antes del primer cambio) y limpia las fechas que la sincronización escribió. Cada cambio subido queda **una vez** como acción `done` con su inversa (`ActionsRegistry.record_done`).
 - Un fallo parcial no detiene a los demás. Una llamada `not_executed` o con error de conector deja su cambio `failed`, y se reintenta en la siguiente sincronización.
+- Refresh lee cada base con su **vista guardada** `open_view_url` (modo `view`, `page_size` 100, paginación con `start_cursor`), no con `rows` ni `sql`: el cupo de consultas de esos dos modos del workspace se agota (D-060). Una consulta `failed` (el conector rechazó la llamada) deja la caché como estaba y marca `stale`, como cualquier fallo de Refresh.
 - **En vuelo:** mientras su lote corre, la fila está `syncing`. Un `set_status` sobre ese TO-DO no la toca: el cambio nuevo queda en su propia fila pendiente, calculada contra lo que el lote dejará en Notion (`expected_after`). Al terminar el lote, la fila en vuelo se borra (subida) o pasa a `failed`; si el lote se cancela o falla, también pasa a `failed` antes de propagar el error.
 - **Reinicio:** las filas `syncing` que dejó un proceso muerto vuelven a `failed` al arrancar (`recover_interrupted`) y se reenvían; la actualización es idempotente.
 - Un refresco mientras hay un lote en vuelo muestra el estado en vuelo y no reajusta esas filas.

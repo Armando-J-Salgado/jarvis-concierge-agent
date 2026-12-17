@@ -55,7 +55,7 @@ Procedencia (`Provenance.observe`, solo en `staging`):
 - `notion-create-database`: registra la base y su data source solo si el `ancestor-path` contiene `notion_root`.
 - `notion-fetch` de página: registra la página solo si el `ancestor-path` contiene `notion_root`.
 - `notion-fetch` de base: si el `ancestor-path` contiene `notion_root`, registra la base y sus data sources (así las filas de `All TO-DOs` pasan a ser del sandbox). Un fetch de data source (`collection://`) no tiene `ancestor-path` y no registra nada. Un fetch de la página raíz no registra sus hijos desde el contenido.
-- `notion-query-data-sources`: si el data source de `data.data_source_url` (solo modo `rows`) ya es del sandbox, registra las filas por su `url`. Modo `sql`, `view` o formas desconocidas: no registra nada.
+- `notion-query-data-sources`: en modo `rows`, si el data source de `data.data_source_url` ya es del sandbox, registra las filas por su `url`. En modo `view` (D-060), la fuente es la base de la `view_url` (el id de su ruta, `notion_view_url_ids`): las filas se registran solo si esa base ya está observada dentro del sandbox. Modo `sql` o formas desconocidas: no registra nada.
 - Respuesta malformada o sin `ancestor-path` → no registra nada.
 - Un texto con más de un `<ancestor-path>` o más de un `<data-sources>` (por ejemplo, un título con tags inyectados) es ambiguo: falla cerrado y no registra nada.
 
@@ -100,7 +100,7 @@ Los extractores de destino leen las formas reales del conector (`backend/tests/t
 | `notion-create-view` | Exactamente uno de `database_id` o `parent_page_id`. `dashboard_view_id` o más de un contenedor → `TargetError` (rechazo). |
 | `notion-update-page` | `page_id` (id o URL). |
 | `notion-delete-pages`, `notion-restore-pages` | Cada id de `page_ids`. |
-| `notion-query-data-sources` (lectura) | No es destino. `notion_query_source` da el data source solo en `data.mode == "rows"` con un único `data.data_source_url`; `sql`, `view` o cualquier otra forma dan `None`. |
+| `notion-query-data-sources` (lectura) | No es destino. `notion_query_source` da la fuente en `data.mode == "rows"` con un único `data.data_source_url`, o la base de `data.view_url` en `mode == "view"` (D-060); `sql` o cualquier otra forma dan `None`. |
 
 Todas pueden traer `workspace`: el extractor lo ignora para el destino.
 

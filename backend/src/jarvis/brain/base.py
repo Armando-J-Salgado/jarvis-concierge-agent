@@ -47,7 +47,7 @@ EXACT_BATCH_TEXT = "exact batch"
 # the batch: the calls not executed by then come back as ``not_executed`` (D-055).
 DEFAULT_EXACT_TIMEOUT = 60.0
 
-ExactStatus = Literal["executed", "not_executed"]
+ExactStatus = Literal["executed", "not_executed", "failed"]
 
 
 @dataclass(frozen=True)
@@ -133,6 +133,8 @@ async def run_missing_once_more(
     if not calls:
         return []
     first = await run_batch(calls)
+    # Only the calls that never ran are retried. A failed call (the connector refused it, D-060)
+    # is not, because a retry would spend the same allowance again.
     missing = [index for index, result in enumerate(first) if result.status == "not_executed"]
     if not missing:
         return first

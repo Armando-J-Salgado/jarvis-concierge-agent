@@ -1,8 +1,9 @@
 """The exact calls of the TO-DO reads and writes (plan § 1.4, § 6, D-055).
 
 Each function returns the ``ToolCall`` the backend dictates; the brain runs it as is. The forms are
-the ones captured in the sandbox. Pagination uses ``start_cursor`` inside ``data``, the same level
-as ``limit``.
+the ones captured in the sandbox. Reads use the saved views (mode ``view``, D-060) because the
+``rows`` and ``sql`` modes share a workspace allowance that runs out. Pagination uses
+``start_cursor`` inside ``data``, the same level as ``page_size``.
 """
 
 from collections.abc import Mapping
@@ -17,42 +18,23 @@ PAGE_LIMIT = 100
 STATUS_PROPERTY = "Status"
 
 
-def _not_complete_filter() -> dict[str, Any]:
-    return {
-        "type": "group",
-        "operator": "and",
-        "filters": [
-            {
-                "type": "property",
-                "property": STATUS_PROPERTY,
-                "propertyType": "status",
-                "operator": "status_is_not",
-                "value": {"type": "is_group", "value": "complete"},
-            }
-        ],
-    }
-
-
-def _rows_query(data_source_id: str, cursor: str | None) -> ToolCall:
-    data: dict[str, Any] = {
-        "mode": "rows",
-        "data_source_url": f"collection://{data_source_id}",
-        "filter": _not_complete_filter(),
-        "limit": PAGE_LIMIT,
-    }
+def _view_query(view_url: str, cursor: str | None) -> ToolCall:
+    """One page of a saved view (D-060). The view filters out the finished rows; the parser
+    drops them again, so a changed view in Notion does not show them."""
+    data: dict[str, Any] = {"mode": "view", "view_url": view_url, "page_size": PAGE_LIMIT}
     if cursor is not None:
         data["start_cursor"] = cursor
     return ToolCall(name=NOTION_QUERY_DATA_SOURCES, input={"data": data})
 
 
 def todos_query(config: NotionTodos, cursor: str | None) -> ToolCall:
-    """Rows of the global TO-DOs base that are not finished (one page)."""
-    return _rows_query(config.data_source_id, cursor)
+    """One page of the saved "Jarvis · Open" view of the global TO-DOs base (D-060)."""
+    return _view_query(config.open_view_url, cursor)
 
 
 def projects_query(config: NotionProjects, cursor: str | None) -> ToolCall:
-    """Rows of the Projects base that are not finished (one page)."""
-    return _rows_query(config.data_source_id, cursor)
+    """One page of the saved "Jarvis · Open" view of the Projects base (D-060)."""
+    return _view_query(config.open_view_url, cursor)
 
 
 def fetch_call(database_id: str) -> ToolCall:

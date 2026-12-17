@@ -16,6 +16,7 @@ PROJECT_ID = "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"
 CONFIG = NotionTodos(
     database_id=DATABASE_ID,
     data_source_id="collection-todos",
+    open_view_url="https://app.notion.com/p/ffffffffffffffffffffffffffffffff?v=0123456789abcdef0123456789abcdef",
     project_property="Project",
     status_map=NotionStatusMap(
         pending=("Pending",), in_progress=("In progress",), finished=("Finished",)
@@ -139,3 +140,26 @@ def test_projects_map_their_id_to_their_name() -> None:
     }
 
     assert parse_projects(_rows(raw)) == {PROJECT_ID: "Sandbox Project A"}
+
+
+def test_finished_row_is_dropped_without_counting_it_as_discarded() -> None:
+    raw: dict[str, Any] = {
+        "results": [
+            {
+                "Name": "Ya terminada",
+                "Status": "Finished",
+                "url": "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5e",
+            },
+            {
+                "Name": "Pendiente",
+                "Status": "Pending",
+                "url": "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5f",
+            },
+        ],
+        "has_more": False,
+    }
+
+    parsed = parse_todos(_rows(raw), CONFIG, {})
+
+    assert [item.name for item in parsed.items] == ["Pendiente"]
+    assert parsed.discarded == 0

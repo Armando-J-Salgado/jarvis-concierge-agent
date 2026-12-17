@@ -1,9 +1,9 @@
-"""Turns ``notion-query-data-sources`` rows into TO-DOs and Projects (plan § 6, § 1.4).
+"""Turns the rows of the saved views into TO-DOs and Projects (plan § 6, § 1.4, D-060).
 
 A row that cannot be interpreted (no name, a status that is not in ``status_map``, an
-unreadable date) is discarded and only counted: its content is never logged (D-050). A relation
-(``Project``) that does not resolve to a known project leaves ``project`` empty; it does not
-discard the row.
+unreadable date) is discarded and only counted: its content is never logged (D-050). Finished
+rows are dropped without being counted. A relation (``Project``) that does not resolve to a
+known project leaves ``project`` empty; it does not discard the row.
 """
 
 from collections.abc import Mapping, Sequence
@@ -30,6 +30,8 @@ def parse_todos(
     items: list[Todo] = []
     discarded = 0
     for row in rows:
+        if status_of(row.values.get(STATUS_PROPERTY), config.status_map) == "finished":
+            continue  # the saved view leaves them out already; this keeps the panel right anyway
         todo = _todo(row, config, project_names)
         if todo is None:
             discarded += 1

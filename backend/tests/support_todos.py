@@ -29,6 +29,12 @@ TODO_DB = "1111111111111111111111111111aaaa"
 TODO_DS = "2222222222222222222222222222bbbb"
 PROJECT_DB = "3333333333333333333333333333cccc"
 PROJECT_DS = "4444444444444444444444444444dddd"
+TODO_VIEW_URL = (
+    "https://app.notion.com/p/1111111111111111111111111111aaaa?v=5555555555555555555555555555eeee"
+)
+PROJECT_VIEW_URL = (
+    "https://app.notion.com/p/3333333333333333333333333333cccc?v=6666666666666666666666666666ffff"
+)
 PROJECT_ID = "1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b"
 
 TODO_STATUS_MAP = NotionStatusMap(
@@ -50,6 +56,7 @@ root_page_id: "5555555555555555555555555555eeee"
 projects:
   database_id: "{PROJECT_DB}"
   data_source_id: "{PROJECT_DS}"
+  open_view_url: "{PROJECT_VIEW_URL}"
   status_map:
     pending: ["Planned"]
     in_progress: ["Active"]
@@ -57,6 +64,7 @@ projects:
 todos:
   database_id: "{TODO_DB}"
   data_source_id: "{TODO_DS}"
+  open_view_url: "{TODO_VIEW_URL}"
   project_property: "Project"
   status_map:
     pending: ["Pending"]
@@ -79,7 +87,10 @@ def sources(*, todos: bool = True, projects: bool = True) -> NotionSources:
         root_page_id="5555555555555555555555555555eeee",
         projects=(
             NotionProjects(
-                database_id=PROJECT_DB, data_source_id=PROJECT_DS, status_map=PROJECT_STATUS_MAP
+                database_id=PROJECT_DB,
+                data_source_id=PROJECT_DS,
+                open_view_url=PROJECT_VIEW_URL,
+                status_map=PROJECT_STATUS_MAP,
             )
             if projects
             else None
@@ -88,6 +99,7 @@ def sources(*, todos: bool = True, projects: bool = True) -> NotionSources:
             NotionTodos(
                 database_id=TODO_DB,
                 data_source_id=TODO_DS,
+                open_view_url=TODO_VIEW_URL,
                 project_property="Project",
                 status_map=TODO_STATUS_MAP,
                 dates=DATES,
@@ -174,7 +186,7 @@ def notion_script(
     def respond(call: ToolCall) -> Answer:
         data = call.input.get("data")
         if call.name.endswith("notion-query-data-sources") and isinstance(data, dict):
-            if data.get("data_source_url") == f"collection://{TODO_DS}":
+            if data.get("view_url") == TODO_VIEW_URL:
                 return answer(query_response(todos))
             return answer(query_response(projects))
         if call.name.endswith("notion-update-page"):

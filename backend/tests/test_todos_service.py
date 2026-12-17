@@ -18,6 +18,7 @@ from support_todos import (
     TODAY,
     TODO_DB,
     TODO_DS,
+    TODO_VIEW_URL,
     Answer,
     Harness,
     answer,
@@ -55,9 +56,9 @@ def _local_day(day: date) -> datetime:
     return datetime(day.year, day.month, day.day, 12, 0).astimezone()
 
 
-def _data_source(call: ToolCall) -> str:
+def _view_url(call: ToolCall) -> str:
     data: Any = call.input.get("data")
-    return str(data.get("data_source_url", "")) if isinstance(data, dict) else ""
+    return str(data.get("view_url", "")) if isinstance(data, dict) else ""
 
 
 # ---- Refresh: what is read and when ------------------------------------------
@@ -104,7 +105,7 @@ async def test_pagination_asks_for_the_next_page_with_its_cursor(conn: sqlite3.C
     }
 
     def respond(call: ToolCall) -> Answer:
-        if _data_source(call) == f"collection://{TODO_DS}":
+        if _view_url(call) == TODO_VIEW_URL:
             return answer(pages[call.input["data"].get("start_cursor")])
         return answer(query_response([project_row()]))
 
@@ -141,7 +142,7 @@ async def test_not_executed_query_is_a_failed_refresh(conn: sqlite3.Connection) 
     base = notion_script()
 
     def respond(call: ToolCall) -> Answer:
-        if _data_source(call) == f"collection://{TODO_DS}":
+        if _view_url(call) == TODO_VIEW_URL:
             return ("not_executed", None)
         return base(call)
 
@@ -277,3 +278,24 @@ async def test_unknown_todo_and_invalid_status_are_refused(conn: sqlite3.Connect
     with pytest.raises(InvalidStatusError):
         harness.service.set_status(todo_id(1), "archived")
     assert _queued(conn) == 0
+
+
+async def test_failed_query_is_a_failed_refresh_that_keeps_the_cache_and_marks_stale(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    base = notion_script()
+
+    def respond(call: ToolCall) -> Answer:
+        if _view_url(call) == TODO_VIEW_URL:
+            return ("failed", None)
+        return base(call)
+
+    harness = Harness(conn, FakeClock(), respond=respond)
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is False
+    assert outcome.reason == "failed"
+    assert harness.panels()[-1]["stale"] is True
+    assert list(harness.service.cached_todos()) == []

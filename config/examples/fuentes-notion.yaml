@@ -8,6 +8,9 @@ root_page_id: "REPLACE_WITH_ROOT_PAGE_ID"   # the Jarvis page that holds the das
 projects:                                   # the Projects base (one row per project)
   database_id: "REPLACE_WITH_PROJECTS_DATABASE_ID"
   data_source_id: "REPLACE_WITH_PROJECTS_DATA_SOURCE_ID"
+  # Saved view "Jarvis · Open" of this base (Status != Finished). Refresh reads it in mode view
+  # (D-060). Copy the URL of the view: the base is in the path, the view in ?v=.
+  open_view_url: "https://app.notion.com/p/00000000000000000000000000000000?v=00000000000000000000000000000000"
   status_map:                               # Notion status names grouped in three states
     pending: ["Planned"]
     in_progress: ["Active"]
@@ -16,6 +19,7 @@ projects:                                   # the Projects base (one row per pro
 todos:                                      # the global TO-DOs base (one row per TO-DO)
   database_id: "REPLACE_WITH_TODOS_DATABASE_ID"
   data_source_id: "REPLACE_WITH_TODOS_DATA_SOURCE_ID"
+  open_view_url: "https://app.notion.com/p/00000000000000000000000000000000?v=00000000000000000000000000000000"
   project_property: "Project"               # relation property to the Projects base
   status_map:
     pending: ["Pending"]

@@ -19,6 +19,7 @@ from jarvis.tools.targets import (
     notion_move_destinations,
     notion_query_source,
     notion_view_destination,
+    notion_view_url_ids,
 )
 
 HEX = "0123456789abcdef0123456789abcdef"
@@ -228,9 +229,17 @@ def test_create_parent_with_database_id_targets_that_database() -> None:
 
 # ---- query source: real shapes of notion-query-data-sources (plan § 1.4) ------
 
+VIEW_URL = f"https://app.notion.com/p/{HEX}?v=4396ca635937813eabd2000c5b25fa74"
+
 
 def test_query_source_of_rows_mode_is_its_single_data_source() -> None:
     value = {"data": {"mode": "rows", "data_source_url": f"collection://{DASHED}", "limit": 100}}
+
+    assert notion_query_source(value) == HEX
+
+
+def test_query_source_of_view_mode_is_the_database_of_its_view_url() -> None:
+    value = {"data": {"mode": "view", "view_url": VIEW_URL, "page_size": 100}}
 
     assert notion_query_source(value) == HEX
 
@@ -241,6 +250,7 @@ def test_query_source_of_rows_mode_is_its_single_data_source() -> None:
         {"data": {"mode": "sql", "data_source_urls": [f"collection://{DASHED}"], "query": "x"}},
         {"data": {"data_source_urls": [f"collection://{DASHED}"], "query": "x"}},
         {"data": {"mode": "view", "view_url": f"view://{DASHED}"}},
+        {"data": {"mode": "view", "view_url": f"https://app.notion.com/p/{HEX}"}},
         {
             "data": {
                 "mode": "rows",
@@ -300,3 +310,34 @@ def test_local_field_fails_on_missing_or_malformed_id(value: Any) -> None:
 
 def test_local_fixed_targets_its_fixed_identifier() -> None:
     assert local_fixed("projects")({"anything": 1}) == [Target("local", "projects")]
+
+
+# ---- view URLs of Projects and TO-DOs (D-060) ------------------------------------
+
+VIEW_ID = "4396ca635937813eabd2000c5b25fa74"
+
+
+def test_view_url_gives_the_database_and_the_view_ids() -> None:
+    assert notion_view_url_ids(f"https://app.notion.com/p/{HEX}?v={VIEW_ID}") == (HEX, VIEW_ID)
+
+
+def test_view_url_accepts_a_workspace_title_before_the_id() -> None:
+    url = f"https://www.notion.so/team/Open-{HEX}?v={VIEW_ID}"
+
+    assert notion_view_url_ids(url) == (HEX, VIEW_ID)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"http://app.notion.com/p/{HEX}?v={VIEW_ID}",
+        f"https://example.com/p/{HEX}?v={VIEW_ID}",
+        f"https://app.notion.com/p/{HEX}",
+        f"https://app.notion.com/p/{HEX}?v=bad",
+        f"https://app.notion.com/?v={VIEW_ID}",
+        f"https://app.notion.com/p/nothex?v={VIEW_ID}",
+        "",
+    ],
+)
+def test_view_url_without_a_database_or_a_view_is_none(url: str) -> None:
+    assert notion_view_url_ids(url) is None

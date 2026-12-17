@@ -87,6 +87,8 @@ class ScriptedClient:
         }
         if event == "PostToolUse":
             payload["tool_response"] = tool_response
+        if event == "PostToolUseFailure":
+            payload["error"] = "the connector refused the call"
         output = await hook(cast(HookInput, payload), tool_use_id, {"signal": None})
         return dict(output)
 
