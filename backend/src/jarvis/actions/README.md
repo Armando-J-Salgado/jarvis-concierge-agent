@@ -57,7 +57,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 - Escritura o borrado normal: `done`, con `call_json` canónico, `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
 - Nunca lanza: un error interno se loguea con el nombre de la excepción, sin contenido.
 
-**Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la inversa en `exact` (`BrainRequest(context=EXACT, exact_call=inversa)`). Éxito solo si el filtro permitió esa llamada exacta **y** el registro recibió su respuesta sin error: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed` o `brain_error`).
+**Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la inversa en `exact` (`BrainRequest(context=EXACT, exact_calls=(inversa,))`). Éxito solo si el filtro permitió esa llamada exacta **y** el registro recibió su respuesta sin error: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed` o `brain_error`).
 
 **Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre la llamada de la propuesta en `exact`. Éxito: calcula la inversa con la respuesta, guarda `inverse_json` y pasa a `accepted`. Fallo: `failed` con el motivo.
 

@@ -19,7 +19,7 @@ from jarvis.tools.model import Context, FilterContext, ToolCall
 from jarvis.tools.names import GMAIL_PREFIX
 
 LABEL = GMAIL_PREFIX + "label_message"
-CHAT = FilterContext(context=Context.CHAT, profile="staging", exact_call=None)
+CHAT = FilterContext(context=Context.CHAT, profile="staging", exact_budget=None)
 
 
 @pytest.fixture

@@ -155,7 +155,7 @@ class ActionsService:
         try:
             brain = self._get_brain()
             async for event in brain.run(
-                BrainRequest(text=text, context=Context.EXACT, exact_call=call)
+                BrainRequest(text=text, context=Context.EXACT, exact_calls=(call,))
             ):
                 if isinstance(event, ToolUse):
                     if not event.allowed:

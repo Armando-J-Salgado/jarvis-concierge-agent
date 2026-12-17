@@ -22,7 +22,7 @@ from support_actions import (
 from jarvis.actions.registry import ActionsRegistry, canonical_call_json, is_connector_error
 from jarvis.brain.base import BrainEvent, BrainRequest, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionsRepository
-from jarvis.tools.model import Context, FilterContext, ToolCall
+from jarvis.tools.model import Context, ExactBudget, FilterContext, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
@@ -166,7 +166,7 @@ def test_record_executed_never_raises_on_bad_input(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal", "summary": object()})
-    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_call=None)
+    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_budget=None)
 
     registry.record_executed(call, {"id": "evt_2"}, ctx)
 
@@ -178,7 +178,7 @@ def test_exact_context_creates_no_action_but_keeps_the_response(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
-    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_budget=ExactBudget([call]))
 
     registry.record_executed(call, {"ok": True}, ctx)
 
@@ -195,7 +195,7 @@ def test_exact_context_keeps_no_response_on_connector_error(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
-    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_budget=ExactBudget([call]))
 
     registry.record_executed(call, {"isError": True}, ctx)
 

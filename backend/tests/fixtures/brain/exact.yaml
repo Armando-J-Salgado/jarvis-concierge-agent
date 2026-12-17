@@ -1,4 +1,4 @@
-# Fallback for an exact request with no cassette of its own: the authorized call runs
-# as a tool step with this response (configurable).
+# Fallback for an exact request with no cassette of its own: each authorized call runs as a
+# tool step. `responses` maps a tool name to its response; `response` is used for the rest.
 profile: staging
 response: {id: "evt_1"}

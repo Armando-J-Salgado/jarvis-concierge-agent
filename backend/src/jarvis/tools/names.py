@@ -25,3 +25,21 @@ NOTION_CREATE_DATABASE = f"{NOTION_PREFIX}notion-create-database"
 NOTION_DELETE_PAGES = f"{NOTION_PREFIX}notion-delete-pages"
 NOTION_DELETE_DATABASES = f"{NOTION_PREFIX}notion-delete-databases"
 NOTION_RESTORE_PAGES = f"{NOTION_PREFIX}notion-restore-pages"
+
+# Jarvis local tools (D-056): an in-process MCP server named "jarvis" in the SDK.
+LOCAL_SERVER_NAME = "jarvis"
+LOCAL_PREFIX = f"mcp__{LOCAL_SERVER_NAME}__"
+
+TODOS_LIST = f"{LOCAL_PREFIX}todos_list"
+TODO_SET_STATUS = f"{LOCAL_PREFIX}todo_set_status"
+TODOS_REFRESH = f"{LOCAL_PREFIX}todos_refresh"
+PROJECT_CREATE = f"{LOCAL_PREFIX}project_create"
+PROJECT_FINISH = f"{LOCAL_PREFIX}project_finish"
+
+LOCAL_TOOL_NAMES: tuple[str, ...] = (
+    TODOS_LIST,
+    TODO_SET_STATUS,
+    TODOS_REFRESH,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
+)
