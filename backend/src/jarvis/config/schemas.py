@@ -52,12 +52,15 @@ def _check_view_url(value: str) -> str:
 
 class NotionProjects(_Schema):
     """The Projects base: one row per project (D-053, D-054). Refresh reads its saved view
-    ``open_view_url`` in mode ``view`` (D-060)."""
+    ``open_view_url`` in mode ``view`` (D-060). ``todos_property`` is the relation of each project
+    to the TO-DOs (the inverse of ``Project``); without it, finishing a project proposes no
+    deletion (plan § 7)."""
 
     database_id: str
     data_source_id: str
     open_view_url: str
     status_map: NotionStatusMap
+    todos_property: str | None = None
 
     _check_open_view_url = field_validator("open_view_url")(_check_view_url)
 

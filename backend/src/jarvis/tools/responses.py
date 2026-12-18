@@ -258,19 +258,25 @@ def notion_relation_ids(value: object) -> tuple[str, ...]:
     Invalid JSON, a value that is not a list of Notion urls, or any unreadable item gives
     an empty tuple: the relation is then unknown and nothing is inferred from it.
     """
+    return notion_relation_or_none(value) or ()
+
+
+def notion_relation_or_none(value: object) -> tuple[str, ...] | None:
+    """Like ``notion_relation_ids``, but tells an empty relation (``()``) from an unreadable one
+    (``None``): an absent value, invalid JSON, or an item that is not a Notion url."""
     if not isinstance(value, str):
-        return ()
+        return None
     try:
         items: object = json.loads(value)
     except ValueError:
-        return ()
+        return None
     if not isinstance(items, list):
-        return ()
+        return None
     ids: list[str] = []
     for item in items:
         found = _notion_id(item)
         if found is None:
-            return ()
+            return None
         ids.append(found)
     return tuple(ids)
 

@@ -44,6 +44,7 @@ Las formas de Notion son las capturadas en staging; los IDs de los fixtures son 
 | `notion_fetched_database` | `notion-fetch` de base: `metadata.type == "database"`, `<database url>`, `<data-sources>` y `ancestor-path` | Id de la base e ids de sus `<data-source url="collection://…">` (solo los de `<data-sources>`; un `dataSourceUrl` dentro del schema JSON, como el de una relación, no cuenta) |
 | `notion_query_rows` | `notion-query-data-sources` modo `rows`: `{"results": [...]}` | `NotionRow` con `id` (de `url`; las filas no traen `id`), valores escalares, fechas (`date:<Prop>:start`; una fecha vacía no es error) |
 | `notion_relation_ids` | Propiedad relación como texto JSON (`"Project"`) | Ids; JSON inválido → tupla vacía, sin excepción |
+| `notion_relation_or_none` | Igual, pero distingue relación vacía (`()`) de ilegible (`None`) | Lo usa Refresh de Projects para la relación con los TO-DOs (plan § 7) |
 | `notion_view_id` | `notion-create-view`: `view://<uuid>` | Id de la vista (debe aparecer una sola vez) |
 | `notion_updated_page_id`, `notion_restored_ids` | `notion-update-page` (`page_id`), `notion-restore-pages` (`results[].id`) | Ids |
 | `notion_deleted_ids` | `notion-delete-pages` confirmado | Siempre `None`: forma sin capturar (se captura en la feature 7) |

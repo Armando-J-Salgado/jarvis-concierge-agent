@@ -4,7 +4,7 @@ Esquemas pydantic y cargador de los archivos YAML de cada perfil (D-040).
 
 ## Archivos clave
 
-- `schemas.py`: un modelo por archivo (`NotionSources` v2 con `root_page_id`, `projects` y `todos`, D-054; `MailRules`, `NewsInterests`, `Releases`, `Sandbox`). Inmutables y con `extra="forbid"`. Las liberaciones exigen `date` y `decision` (`D-NNN`).
+- `schemas.py`: un modelo por archivo (`NotionSources` v2 con `root_page_id`, `projects` (con `todos_property`, plan § 7) y `todos`, D-054; `MailRules`, `NewsInterests`, `Releases`, `Sandbox`). Inmutables y con `extra="forbid"`. Las liberaciones exigen `date` y `decision` (`D-NNN`).
 - `loader.py`: `load_profile_config(config_dir, env) -> ProfileConfig`. Archivo ausente → valor vacío; YAML inválido o que no cumple el esquema → `ConfigError` con ruta y campo. `sandbox` solo en staging. Usa `yaml.safe_load`.
 
 ## Cómo probar

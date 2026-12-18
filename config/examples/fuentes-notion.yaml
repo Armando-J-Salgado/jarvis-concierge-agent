@@ -11,6 +11,9 @@ projects:                                   # the Projects base (one row per pro
   # Saved view "Jarvis · Open" of this base (Status != Finished). Refresh reads it in mode view
   # (D-060). Copy the URL of the view: the base is in the path, the view in ?v=.
   open_view_url: "https://app.notion.com/p/00000000000000000000000000000000?v=00000000000000000000000000000000"
+  # Relation of each project to its TO-DOs (the inverse of Project). Finishing a project proposes
+  # deleting it with all of them; without this property, no deletion is proposed (plan § 7).
+  todos_property: "TO-DOs"
   status_map:                               # Notion status names grouped in three states
     pending: ["Planned"]
     in_progress: ["Active"]
