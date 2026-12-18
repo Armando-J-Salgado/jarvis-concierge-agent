@@ -15,13 +15,15 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse)` (registro de la sincronización de TO-DOs, con la inversa que arma ella), `is_jarvis_event` (consulta del filtro), `propose`, `get`, `transition`, `set_inverse`, y la ranura de la respuesta en contexto exact (`start_exact`, `take_exact`, `inverse_for`).
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama), `is_jarvis_event` (consulta del filtro), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`).
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
 ## Estados
 
 Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pending` (`propose`).
+
+**Propuesta de borrado de un proyecto (plan § 7).** Tipo `proposed`, capacidad `todos_notion`, descripción fija con el nombre del proyecto y su número de TO-DOs ("Delete <proyecto> and its N TO-DOs"). Su lote son llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (el proyecto y todos sus TO-DOs, terminados incluidos). Al aceptar, cada llamada corre en exacto con sus argumentos idénticos; la inversa es un lote de `notion-restore-pages` con los mismos IDs, de a 20. Al rechazar no se borra nada.
 
 ```
 done ──undo ok──────────▶ undone
@@ -55,12 +57,12 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 - `todo_set_status` y `todos_refresh` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
 - Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
 - Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.
-- Escritura o borrado normal: `done`, con `call_json` canónico, `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
+- Escritura o borrado normal: `done`, con `call_json` canónico (`canonical_call_json`; un lote de varias llamadas, `canonical_calls_json`, es un arreglo JSON, y una sola llamada conserva la forma de objeto), `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
 - Nunca lanza: un error interno se loguea con el nombre de la excepción, sin contenido.
 
-**Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la inversa en `exact` (`BrainRequest(context=EXACT, exact_calls=(inversa,))`). Éxito solo si el filtro permitió esa llamada exacta **y** el registro recibió su respuesta sin error: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed` o `brain_error`).
+**Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la(s) inversa(s) en `exact` (`BrainRequest(context=EXACT, exact_calls=(...))`, una o varias llamadas). Éxito solo si el filtro permitió **cada** llamada exacta **y** el registro recibió su respuesta: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed`, `partial` o `brain_error`). Tras un éxito, avisa al dueño de la acción con el callback `settled` (la app pide un Refresh de TO-DOs si la capacidad es `todos_notion`, D-057).
 
-**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre la llamada de la propuesta en `exact`. Éxito: calcula la inversa con la respuesta, guarda `inverse_json` y pasa a `accepted`. Fallo: `failed` con el motivo.
+**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre las llamadas de la propuesta en `exact` como un lote. Éxito solo si ejecutó **todas** (cada una una vez, en cualquier orden): calcula la inversa de cada una, guarda `inverse_json` y pasa a `accepted`. Si ejecutó parte: `failed` con `partial` (la parte que sí corrió no tiene inversa guardada: queda como known gap de la feature 5). Fallo: `failed` con el motivo.
 
 **Rechazar y caducar.** `reject` pasa `pending` a `rejected`. `expire_stale()` pasa a `expired` todas las `pending` vencidas (reloj inyectado, sin `sleep`).
 

@@ -183,11 +183,10 @@ def test_exact_context_creates_no_action_but_keeps_the_response(
     registry.record_executed(call, {"ok": True}, ctx)
 
     assert all_actions(conn) == []
-    kept = registry.take_exact()
-    assert kept is not None
+    [kept] = registry.take_exact()
     assert kept.call == call
     assert kept.response == {"ok": True}
-    assert registry.take_exact() is None
+    assert registry.take_exact() == []
 
 
 def test_exact_context_keeps_no_response_on_connector_error(
@@ -199,7 +198,7 @@ def test_exact_context_keeps_no_response_on_connector_error(
 
     registry.record_executed(call, {"isError": True}, ctx)
 
-    assert registry.take_exact() is None
+    assert registry.take_exact() == []
 
 
 # ---- is_jarvis_event and the delete guard -------------------------------------
