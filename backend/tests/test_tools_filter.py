@@ -934,11 +934,34 @@ def test_exact_tool_search_with_an_empty_select_is_rejected() -> None:
     assert (decision.allow, decision.rule) == (False, "context")
 
 
-def test_exact_tool_search_with_extra_input_is_rejected() -> None:
+def test_exact_tool_search_with_max_results_is_allowed() -> None:
+    # The real model sends max_results with the select query (staging smoke of feature 5).
     update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
 
     decision = _filter().decide(
         ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "max_results": 5}),
+        _exact_listing(update),
+    )
+
+    assert decision.allow is True
+
+
+def test_exact_tool_search_with_a_non_integer_max_results_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "max_results": "5"}),
+        _exact_listing(update),
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_exact_tool_search_with_other_extra_input_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "extra": True}),
         _exact_listing(update),
     )
 

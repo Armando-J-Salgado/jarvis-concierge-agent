@@ -129,6 +129,8 @@ def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
 
 _SELECT_PREFIX = "select:"
 _TOOL_SEARCH_REASON = "exact context allows ToolSearch only with a select: query for listed tools"
+# The model sends ``max_results`` along with the query (seen in the staging smoke of feature 5).
+_TOOL_SEARCH_KEYS = frozenset({"query", "max_results"})
 
 
 def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
@@ -136,7 +138,10 @@ def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
     belongs to a listed call. It spends no quota and is not a listed call; it loads a deferred tool
     so that the listed call can run. Keyword queries and names outside the batch are rejected."""
     budget = context.exact_budget
-    if budget is None or set(call.input) != {"query"}:
+    if budget is None or "query" not in call.input or not set(call.input) <= _TOOL_SEARCH_KEYS:
+        return deny(_TOOL_SEARCH_REASON, "context")
+    max_results = call.input.get("max_results", 1)
+    if not isinstance(max_results, int) or isinstance(max_results, bool):
         return deny(_TOOL_SEARCH_REASON, "context")
     query = call.input["query"]
     if not isinstance(query, str) or not query.startswith(_SELECT_PREFIX):
