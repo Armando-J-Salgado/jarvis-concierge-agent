@@ -12,7 +12,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import date, tzinfo
 from typing import Any
@@ -32,12 +32,15 @@ from jarvis.todos import views
 from jarvis.todos.calls import fetch_call, projects_query, todos_query
 from jarvis.todos.model import (
     Original,
+    Project,
     QueuedChange,
     Todo,
     TodoStatus,
     as_status,
     change_from_json,
     change_to_json,
+    project_from_json,
+    project_to_json,
     todo_from_json,
     todo_to_json,
 )
@@ -146,6 +149,20 @@ class TodosService:
         snapshot = self._load_snapshot()
         return list(snapshot.items) if snapshot is not None else []
 
+    def cached_projects(self) -> list[Project]:
+        """The open projects of the last Refresh. A damaged entry reads as none (plan § 7)."""
+        entry = self._cache.get(PROJECTS_KEY)
+        if entry is None:
+            return []
+        try:
+            raw = json.loads(entry.value_json)["projects"]
+            return [project_from_json(item) for item in raw]
+        except (ValueError, KeyError, TypeError):
+            self._logger.error(
+                "projects cache is damaged", extra={"event": "todos", "reason": "cache"}
+            )
+            return []
+
     def panel_data(self) -> dict[str, Any]:
         snapshot = self._load_snapshot()
         items = snapshot.items if snapshot is not None else ()
@@ -162,15 +179,35 @@ class TodosService:
     def summary_text(self) -> str:
         """A short text for the model (English, D-051). It answers from the cache only."""
         snapshot = self._load_snapshot()
+        projects = _projects_block(self.cached_projects())
+        ids = self._data_source_ids_line()
         if snapshot is None:
-            return "There are no TO-DOs in the cache yet. A refresh is needed."
+            return "\n".join(
+                ["There are no TO-DOs in the cache yet. A refresh is needed.", projects, ids]
+            )
         now = self._clock()
         day = views.local_day(now, self._tz)
         today = views.today(snapshot.items, now, self._tz)
         tomorrow = views.tomorrow(snapshot.items, now, self._tz)
         return "\n".join(
-            [_summary_block("Today", today, day), _summary_block("Tomorrow", tomorrow, day)]
+            [
+                _summary_block("Today", today, day),
+                _summary_block("Tomorrow", tomorrow, day),
+                projects,
+                ids,
+            ]
         )
+
+    def _data_source_ids_line(self) -> str:
+        """Data source ids the skill needs to create TO-DOs and projects (plan § 7). Ids only."""
+        todos = self._sources.todos
+        projects = self._sources.projects
+        parts = []
+        if todos is not None:
+            parts.append(f"TO-DOs data source {todos.data_source_id}")
+        if projects is not None:
+            parts.append(f"Projects data source {projects.data_source_id}")
+        return "Notion ids: " + ", ".join(parts) + "." if parts else ""
 
     # ---- Refresh (plan § 6) -----------------------------------------------
 
@@ -228,8 +265,9 @@ class TodosService:
                     project_more, project_cursor = more, cursor
             first = False
             if not todo_more and not project_more:
-                projects = parse_projects(project_rows)
-                parsed = parse_todos(todo_rows, todos_config, projects)
+                projects = parse_projects(project_rows, projects_config)
+                names = {project.id: project.name for project in projects}
+                parsed = parse_todos(todo_rows, todos_config, names)
                 self._store_snapshot(parsed.items, parsed.discarded, projects)
                 return RefreshOutcome(ok=True, reason="ok")
         return RefreshOutcome(ok=False, reason="too_many_pages")
@@ -250,7 +288,7 @@ class TodosService:
         return calls
 
     def _store_snapshot(
-        self, items: Sequence[Todo], discarded: int, projects: Mapping[str, str]
+        self, items: Sequence[Todo], discarded: int, projects: Sequence[Project]
     ) -> None:
         """Replaces the cache with a fresh read and re-applies the queued changes on top of it."""
         refreshed_at = self._clock().isoformat()
@@ -290,7 +328,13 @@ class TodosService:
                 for todo in items
             )
             self._save_snapshot(shown, discarded, refreshed_at)
-            self._cache.put(PROJECTS_KEY, json.dumps({"names": dict(projects)}, ensure_ascii=False))
+            self._cache.put(
+                PROJECTS_KEY,
+                json.dumps(
+                    {"projects": [project_to_json(project) for project in projects]},
+                    ensure_ascii=False,
+                ),
+            )
             self._meta.set(STALE_KEY, "0")
 
     # ---- the local queue (plan § 6, D-056) --------------------------------
@@ -424,11 +468,7 @@ class TodosService:
         for config in (self._sources.todos, self._sources.projects):
             if config is not None:
                 known.update(_normalized([config.database_id, config.data_source_id]))
-        names_entry = self._cache.get(PROJECTS_KEY)
-        if names_entry is not None:
-            with suppress(ValueError, KeyError, TypeError):
-                names = json.loads(names_entry.value_json)["names"]
-                known.update(_normalized(list(names)))
+        known.update(_normalized([project.id for project in self.cached_projects()]))
         return known
 
     # ---- storage and publishing -------------------------------------------
@@ -552,4 +592,14 @@ def _summary_block(title: str, todos: Sequence[Todo], day: date) -> str:
         overdue = ", overdue" if views.is_overdue(todo, day) else ""
         project = todo.project or "no project"
         lines.append(f"- {todo.name} ({project}), {todo.status}, due {due}{overdue}")
+    return "\n".join(lines)
+
+
+def _projects_block(projects: Sequence[Project]) -> str:
+    """Open projects with their id, so the model can name them to ``project_finish`` (plan § 7)."""
+    if not projects:
+        return "Open projects: none in the cache."
+    lines = [f"Open projects ({len(projects)}):"]
+    for project in projects:
+        lines.append(f"- {project.name} (id {project.id}), {project.status or 'unknown status'}")
     return "\n".join(lines)

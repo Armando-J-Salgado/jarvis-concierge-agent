@@ -146,3 +146,40 @@ def as_status(value: object) -> TodoStatus | None:
         if value == state:
             return state
     return None
+
+
+@dataclass(frozen=True)
+class Project:
+    """An open project as the Projects refresh read it (plan § 7).
+
+    ``status`` is None when the Notion name is not in the status map. ``todo_ids`` lists every
+    TO-DO of the relation, finished ones included; None means the relation could not be read,
+    so finishing the project must not propose its deletion (NFR: no orphans without saying so).
+    """
+
+    id: str
+    name: str
+    status: TodoStatus | None
+    todo_ids: tuple[str, ...] | None
+
+
+def project_to_json(project: Project) -> dict[str, Any]:
+    return {
+        "id": project.id,
+        "name": project.name,
+        "status": project.status,
+        "todos": list(project.todo_ids) if project.todo_ids is not None else None,
+    }
+
+
+def project_from_json(raw: dict[str, Any]) -> Project:
+    """Inverse of ``project_to_json``. Raises ``ValueError`` or ``KeyError`` on a damaged entry."""
+    todos = raw["todos"]
+    if todos is not None and not isinstance(todos, list):
+        raise ValueError("stored project relation is not a list")
+    return Project(
+        id=str(raw["id"]),
+        name=str(raw["name"]),
+        status=as_status(raw["status"]),
+        todo_ids=None if todos is None else tuple(str(item) for item in todos),
+    )

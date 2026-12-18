@@ -10,9 +10,19 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
-from jarvis.config.schemas import NotionDateProperties, NotionStatusMap, NotionTodos
-from jarvis.todos.model import Todo, TodoStatus
-from jarvis.tools.responses import NotionDateValue, NotionRow, notion_relation_ids
+from jarvis.config.schemas import (
+    NotionDateProperties,
+    NotionProjects,
+    NotionStatusMap,
+    NotionTodos,
+)
+from jarvis.todos.model import Project, Todo, TodoStatus
+from jarvis.tools.responses import (
+    NotionDateValue,
+    NotionRow,
+    notion_relation_ids,
+    notion_relation_or_none,
+)
 
 NAME_PROPERTY = "Name"
 STATUS_PROPERTY = "Status"
@@ -40,14 +50,28 @@ def parse_todos(
     return ParsedTodos(items=tuple(items), discarded=discarded)
 
 
-def parse_projects(rows: Sequence[NotionRow]) -> dict[str, str]:
-    """Project id -> name. A row without a readable name is left out."""
-    names: dict[str, str] = {}
+def parse_projects(rows: Sequence[NotionRow], config: NotionProjects) -> tuple[Project, ...]:
+    """The open projects, with their status and their TO-DO relation (plan § 7). A row without a
+    readable name is left out; a relation that cannot be read is kept as None, not guessed."""
+    projects: list[Project] = []
     for row in rows:
         name = row.values.get(NAME_PROPERTY)
-        if isinstance(name, str) and name:
-            names[row.id] = name
-    return names
+        if not isinstance(name, str) or not name:
+            continue
+        relation = (
+            notion_relation_or_none(row.values.get(config.todos_property))
+            if config.todos_property is not None
+            else None
+        )
+        projects.append(
+            Project(
+                id=row.id,
+                name=name,
+                status=status_of(row.values.get(STATUS_PROPERTY), config.status_map),
+                todo_ids=relation,
+            )
+        )
+    return tuple(projects)
 
 
 def status_of(name: object, status_map: NotionStatusMap) -> TodoStatus | None:
