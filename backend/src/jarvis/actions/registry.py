@@ -21,6 +21,8 @@ from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
     TODO_SET_STATUS,
     TODOS_REFRESH,
 )
@@ -33,7 +35,9 @@ ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
 # Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
 # writes it to Notion (``record_done``), so the chat hook does not record them.
-QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset({TODO_SET_STATUS, TODOS_REFRESH})
+QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset(
+    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH}
+)
 
 # Every legal change of status. Anything else is refused without touching the store.
 ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
@@ -48,6 +52,9 @@ ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
         ("pending", "rejected"),
         ("pending", "expired"),
         ("pending", "failed"),
+        # A partial deletion is undoable (plan § 7): its undo is the restore of what did run.
+        ("failed", "undone"),
+        ("failed", "undo_failed"),
     }
 )
 

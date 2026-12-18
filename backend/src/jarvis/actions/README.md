@@ -54,7 +54,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 **Registro (hook).** Tras cada llamada permitida, `ToolGate` llama a `record_executed(call, response, ctx)`:
 - Lecturas y herramientas de sistema o noticias: no se registran.
-- `todo_set_status` y `todos_refresh` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
+- `todo_set_status`, `todos_refresh`, `project_create` y `project_finish` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat; solo agendan trabajo y el trabajo registra lo que escribe. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
 - Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
 - Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.
 - Escritura o borrado normal: `done`, con `call_json` canónico (`canonical_call_json`; un lote de varias llamadas, `canonical_calls_json`, es un arreglo JSON, y una sola llamada conserva la forma de objeto), `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
@@ -62,7 +62,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 **Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la(s) inversa(s) en `exact` (`BrainRequest(context=EXACT, exact_calls=(...))`, una o varias llamadas). Éxito solo si el filtro permitió **cada** llamada exacta **y** el registro recibió su respuesta: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed`, `partial` o `brain_error`). Tras un éxito, avisa al dueño de la acción con el callback `settled` (la app pide un Refresh de TO-DOs si la capacidad es `todos_notion`, D-057).
 
-**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre las llamadas de la propuesta en `exact` como un lote. Éxito solo si ejecutó **todas** (cada una una vez, en cualquier orden): calcula la inversa de cada una, guarda `inverse_json` y pasa a `accepted`. Si ejecutó parte: `failed` con `partial` (la parte que sí corrió no tiene inversa guardada: queda como known gap de la feature 5). Fallo: `failed` con el motivo.
+**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre las llamadas de la propuesta en `exact` como un lote. Éxito solo si ejecutó **todas** (cada una una vez, en cualquier orden): calcula la inversa de cada una, guarda `inverse_json` y pasa a `accepted`. Si ejecutó parte: `failed` con `partial` (la parte que sí corrió no tiene inversa guardada: queda como known gap de la feature 5). Si ejecutó parte: `failed` con motivo `partial` y `undoable: true`; la inversa es el lote de las llamadas que sí corrieron, y el panel puede deshacerla (`undo` acepta `failed` solo con motivo `partial` y con inversa). Fallo: `failed` con el motivo.
 
 **Rechazar y caducar.** `reject` pasa `pending` a `rejected`. `expire_stale()` pasa a `expired` todas las `pending` vencidas (reloj inyectado, sin `sleep`).
 

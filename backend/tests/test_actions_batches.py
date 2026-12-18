@@ -134,7 +134,7 @@ async def test_accepting_a_batch_runs_every_call_and_undo_restores_them(
     assert undone == ActionOutcome(ok=True, status="undone", reason=None)
 
 
-async def test_a_partial_batch_is_failed_and_keeps_no_inverse(
+async def test_a_partial_batch_is_failed_with_the_restore_of_what_ran(
     conn: sqlite3.Connection, clock: FakeClock
 ) -> None:
     registry = make_registry(conn, clock)
@@ -145,7 +145,29 @@ async def test_a_partial_batch_is_failed_and_keeps_no_inverse(
     outcome = await service.accept(proposal.id)
 
     assert outcome == ActionOutcome(ok=False, status="failed", reason="partial")
-    assert record_of(conn, proposal.id).inverse_json is None
+    stored = record_of(conn, proposal.id)
+    assert stored.inverse_json is not None
+    [restore] = parse_calls_json(stored.inverse_json)
+    assert restore.name == NOTION_RESTORE_PAGES
+    assert restore.input["page_ids"] == [page(1)]
+
+
+async def test_a_partial_batch_can_be_undone_from_the_panel(
+    conn: sqlite3.Connection, clock: FakeClock, tmp_path: Path
+) -> None:
+    registry = make_registry(conn, clock)
+    observed = make_observed(conn)
+    observed.add("notion", page(1), "test")
+    exact_cassette(tmp_path, response={"ok": True})
+    partial = make_service(registry, PartialBrain(registry), clock, [])
+    proposal = registry.propose_calls([delete_call(1), delete_call(2)], "Deleted two pages")
+    await partial.accept(proposal.id)
+    service = make_service(registry, make_brain(tmp_path, registry, observed), clock, [])
+
+    undone = await service.undo(proposal.id)
+
+    assert undone == ActionOutcome(ok=True, status="undone", reason=None)
+    assert record_of(conn, proposal.id).status == "undone"
 
 
 async def test_settled_is_called_once_per_successful_accept_and_undo(

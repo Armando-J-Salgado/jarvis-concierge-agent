@@ -86,7 +86,7 @@ def _action_out(record: ActionRecord) -> ActionOut:
         created_at=record.created_at.isoformat(),
         updated_at=record.updated_at.isoformat(),
         expires_at=record.expires_at.isoformat() if record.expires_at is not None else None,
-        undoable=record.status in UNDOABLE_STATUSES and record.inverse_json is not None,
+        undoable=_is_undoable(record),
     )
 
 
@@ -198,3 +198,12 @@ async def get_health(request: Request) -> dict[str, str]:
         "brain": services.settings.brain,
         "version": __version__,
     }
+
+
+def _is_undoable(record: ActionRecord) -> bool:
+    """Same rule as the service: ``failed`` is undoable only for a partial batch (plan § 7)."""
+    if record.inverse_json is None:
+        return False
+    if record.status in UNDOABLE_STATUSES:
+        return True
+    return record.status == "failed" and record.reason == "partial"

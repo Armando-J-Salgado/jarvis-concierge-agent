@@ -11,7 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from support_actions import FakeClock, make_service, open_store
+from support_actions import (
+    FakeClock,
+    exact_cassette,
+    make_brain,
+    make_observed,
+    make_service,
+    open_store,
+)
 from support_todos import (
     PROJECT_DS,
     PROJECT_ID,
@@ -476,3 +483,23 @@ async def test_todos_list_text_names_the_open_projects_with_their_ids(
 
     assert f"Open projects (1):\n- Sandbox Project A (id {PROJECT_ID}), in_progress" in text
     assert PROJECT_DS in text
+
+
+async def test_accepting_the_deletion_in_production_without_the_release_is_rejected(
+    conn: sqlite3.Connection, clock: FakeClock, tmp_path: Path
+) -> None:
+    """D-028: the deletion is an exact write; in production without todos_notion released the
+    filter rejects every call, so nothing is deleted even when the user accepts."""
+    harness, projects = build(conn, clock)
+    await _refreshed(harness)
+    await projects.finish(PROJECT_ID)
+    [proposal] = pending(conn)
+    exact_cassette(tmp_path, profile="production", response={"ok": True})
+    brain = make_brain(tmp_path, harness.registry, make_observed(conn), sandbox=None)
+    service = make_service(harness.registry, brain, clock, [])
+
+    outcome = await service.accept(proposal.id)
+
+    assert outcome == ActionOutcome(ok=False, status="failed", reason="profile")
+    stored = ActionsRepository(conn).get(proposal.id)
+    assert stored is not None and stored.inverse_json is None

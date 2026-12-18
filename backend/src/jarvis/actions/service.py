@@ -110,7 +110,7 @@ class ActionsService:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status not in _UNDOABLE:
+        if not _undoable(record):
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
         inverses = _parse_or_none(record.inverse_json)
         if inverses is None:
@@ -138,6 +138,8 @@ class ActionsService:
             return await self._move(record, "failed", "invalid_call", ok=False)
 
         run = await self._run_exact(calls, f"accept action {record.id}")
+        if not run.ok and run.reason == _PARTIAL:
+            return await self._settle_partial(record, run)
         if not run.ok:
             return await self._move(record, "failed", run.reason, ok=False)
 
@@ -148,6 +150,17 @@ class ActionsService:
             built = [inverse for inverse in inverses if inverse is not None]
             if built and len(built) == len(inverses):
                 self._registry.set_inverse(record.id, canonical_calls_json(built))
+        return outcome
+
+    async def _settle_partial(self, record: ActionRecord, run: _ExactRun) -> ActionOutcome:
+        """A batch that ran only in part: ``failed`` with reason ``partial``, and the inverse of the
+        calls that did run, so the user can undo what was changed (plan § 7)."""
+        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        outcome = await self._move(record, "failed", _PARTIAL, ok=False)
+        built = [inverse for inverse in inverses if inverse is not None]
+        moved = outcome.reason == _PARTIAL
+        if moved and built and len(built) == len(inverses):
+            self._registry.set_inverse(record.id, canonical_calls_json(built))
         return outcome
 
     async def _reject(self, action_id: int) -> ActionOutcome:
@@ -185,7 +198,9 @@ class ActionsService:
         if brain_error:
             return _ExactRun(ok=False, reason=_BRAIN_ERROR)
         if not _same_calls(executed, calls):
-            return _ExactRun(ok=False, reason=_PARTIAL if executed else _NOT_EXECUTED)
+            if executed:
+                return _ExactRun(ok=False, reason=_PARTIAL, executed=executed)
+            return _ExactRun(ok=False, reason=_NOT_EXECUTED)
         return _ExactRun(ok=True, reason=None, executed=executed)
 
     def _get_brain(self) -> Brain:
@@ -268,3 +283,13 @@ def _parse_or_none(raw: str | None) -> list[ToolCall] | None:
         return parse_calls_json(raw)
     except ValueError:
         return None
+
+
+def _undoable(record: ActionRecord) -> bool:
+    """Undo is allowed from the undoable statuses, and from ``failed`` only for a partial batch
+    that kept its inverse (plan § 7)."""
+    if record.status in _UNDOABLE:
+        return True
+    return (
+        record.status == "failed" and record.reason == _PARTIAL and record.inverse_json is not None
+    )
