@@ -1,0 +1,39 @@
+"""The runtime plugin and its skills (plan § 7, D-030, D-051): files exist, frontmatter is set,
+and the plugin manifest names the plugin the SDK loads. A smoke test: no brain is started."""
+
+import json
+
+from jarvis.brain.sdk import PLUGIN_DIR
+
+SKILL = PLUGIN_DIR / "skills" / "todos" / "SKILL.md"
+
+
+def _frontmatter(text: str) -> dict[str, str]:
+    lines = text.splitlines()
+    assert lines[0] == "---"
+    end = lines.index("---", 1)
+    fields: dict[str, str] = {}
+    for line in lines[1:end]:
+        key, _, value = line.partition(":")
+        fields[key.strip()] = value.strip()
+    return fields
+
+
+def test_plugin_manifest_names_the_jarvis_plugin() -> None:
+    manifest = json.loads((PLUGIN_DIR / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+
+    assert manifest["name"] == "jarvis"
+
+
+def test_todos_skill_exists_and_has_name_and_description() -> None:
+    fields = _frontmatter(SKILL.read_text(encoding="utf-8"))
+
+    assert fields["name"] == "todos"
+    assert fields["description"]
+
+
+def test_todos_skill_is_written_in_english() -> None:
+    text = SKILL.read_text(encoding="utf-8")
+
+    assert "todos_list" in text
+    assert " el " not in text and " los " not in text
