@@ -442,8 +442,9 @@ def _exact_instruction(calls: Sequence[ToolCall]) -> str:
     return (
         "Call these tools, each exactly once and in this order. Pass each JSON object as the "
         "tool's arguments, as top-level fields; do not wrap it in a key or a string. "
-        f"Calls: {listed}. Do not call any other tool, including ToolSearch or Skill, "
-        "and do not write anything else."
+        f"Calls: {listed}. If a listed tool is not available yet, load it first with ToolSearch "
+        "using a select: query with its exact name, then call it. Do not call Skill or any other "
+        "tool, and do not write anything else."
     )
 
 

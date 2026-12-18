@@ -70,6 +70,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 ### Decisiones de diseño del SDK
 
 - Opciones (D-030, D-031, D-042, D-047): `setting_sources=[]`, `plugins=[local: backend/runtime/plugin]`, `cwd=backend/runtime`, `env={"CLAUDE_CONFIG_DIR": ...}` (nunca `ANTHROPIC_API_KEY`), `tools=["ToolSearch", "Skill", "WebSearch", "WebFetch"]` (la opción `tools` existe en la versión fijada, 0.2.193), `disallowed_tools=PROHIBITED_TOOL_NAMES`, system prompt `claude_code` con `append` = `runtime/SYSTEM.md` más una línea con el perfil.
+- En exacto, la instrucción pide cargar con `ToolSearch` (`select:` y el nombre exacto) las herramientas del lote que no estén disponibles, y prohíbe `Skill` y cualquier otra herramienta (D-061).
 - El `PreToolUse` devuelve siempre `allow` o `deny` con el `reason` del filtro. Si una llamada llega a `can_use_tool`, se niega con `rule="safety_net"`.
 - Los hooks corren dentro del lector del SDK; reportan a la orden en curso por una cola. La orden se procesa en una tarea aparte que lee el cliente.
 - Una orden a la vez: un `asyncio.Lock` serializa `run` (D-048).

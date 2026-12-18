@@ -267,3 +267,17 @@ def test_failed_call_is_logged_by_tool_name_only(caplog: pytest.LogCaptureFixtur
         (READ_A.name, "failed")
     ]
     assert "calendarId" not in caplog.text
+
+
+def test_exact_tool_search_is_never_replaced_by_an_authorized_call(kit: FilterKit) -> None:
+    """D-061: the D-059 replacement does not apply to ToolSearch; it is decided as it is."""
+    gate = ToolGate(kit.tool_filter, kit.provenance)
+    listed = ToolCall(GMAIL_PREFIX + "trash_message", {"messageId": "m1"})
+    search = ToolCall("ToolSearch", {"query": f"select:{listed.name}"})
+    context = FilterContext(Context.EXACT, "staging", ExactBudget([listed]))
+
+    chosen, decision = gate.decide(search, context)
+
+    assert chosen == search
+    assert decision.allow is True
+    assert context.exact_budget is not None and context.exact_budget.has(listed)
