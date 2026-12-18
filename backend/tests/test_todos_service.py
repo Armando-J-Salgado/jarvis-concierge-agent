@@ -1,0 +1,301 @@
+"""TodosService: Refresh, the local queue and the panel (plan § 6, D-057).
+
+Runs against a real SQLite store with a scripted exact runner (no brain, no connector).
+"""
+
+import sqlite3
+from collections.abc import Iterator
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+from support_actions import FakeClock, open_store
+from support_todos import (
+    PROJECT_DB,
+    PROJECT_DS,
+    PROJECT_ID,
+    TODAY,
+    TODO_DB,
+    TODO_DS,
+    TODO_VIEW_URL,
+    Answer,
+    Harness,
+    answer,
+    notion_script,
+    project_row,
+    query_response,
+    todo_id,
+    todo_row,
+)
+
+from jarvis.store.repositories import CacheRepository, ObservedResourcesRepository, QueueRepository
+from jarvis.todos.service import InvalidStatusError, UnknownTodoError, WritesBlockedError
+from jarvis.tools.model import ToolCall
+from jarvis.tools.names import NOTION_FETCH, NOTION_QUERY_DATA_SOURCES
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = open_store(tmp_path / "jarvis.db")
+    yield connection
+    connection.close()
+
+
+def _observe_all(conn: sqlite3.Connection) -> None:
+    observed = ObservedResourcesRepository(conn)
+    for resource in (TODO_DB, TODO_DS, PROJECT_DB, PROJECT_DS):
+        observed.add("notion", resource, "notion-fetch")
+
+
+def _queued(conn: sqlite3.Connection) -> int:
+    return len(QueueRepository(conn).list_open("todo_status"))
+
+
+def _local_day(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, 12, 0).astimezone()
+
+
+def _view_url(call: ToolCall) -> str:
+    data: Any = call.input.get("data")
+    return str(data.get("view_url", "")) if isinstance(data, dict) else ""
+
+
+# ---- Refresh: what is read and when ------------------------------------------
+
+
+async def test_staging_without_observed_bases_fetches_both_bases_first(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = Harness(conn, FakeClock())
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is True
+    first = harness.exact.batches[0]
+    assert [(call.name, dict(call.input)) for call in first[:2]] == [
+        (NOTION_FETCH, {"id": TODO_DB}),
+        (NOTION_FETCH, {"id": PROJECT_DB}),
+    ]
+    assert [call.name for call in first[2:]] == [NOTION_QUERY_DATA_SOURCES] * 2
+
+
+async def test_observed_bases_are_not_fetched_again(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock())
+
+    await harness.service.refresh()
+
+    assert [call.name for call in harness.exact.batches[0]] == [NOTION_QUERY_DATA_SOURCES] * 2
+
+
+async def test_production_never_fetches_for_observation(conn: sqlite3.Connection) -> None:
+    harness = Harness(conn, FakeClock(), staging=False)
+
+    await harness.service.refresh()
+
+    assert NOTION_FETCH not in [call.name for call in harness.exact.batches[0]]
+
+
+async def test_pagination_asks_for_the_next_page_with_its_cursor(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    pages: dict[object, dict[str, Any]] = {
+        None: query_response([todo_row(1, "Primera")], has_more=True, next_cursor="cursor-2"),
+        "cursor-2": query_response([todo_row(2, "Segunda")]),
+    }
+
+    def respond(call: ToolCall) -> Answer:
+        if _view_url(call) == TODO_VIEW_URL:
+            return answer(pages[call.input["data"].get("start_cursor")])
+        return answer(query_response([project_row()]))
+
+    harness = Harness(conn, FakeClock(), respond=respond)
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is True
+    assert len(harness.exact.batches) == 2
+    second = harness.exact.batches[1]
+    assert len(second) == 1
+    assert second[0].input["data"]["start_cursor"] == "cursor-2"
+    assert [t.name for t in harness.service.cached_todos()] == ["Primera", "Segunda"]
+
+
+async def test_unreadable_answer_leaves_the_cache_alone_and_marks_stale(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), respond=notion_script([todo_row(1, "Antes")]))
+    await harness.service.refresh()
+    harness.exact.respond = notion_script([{"Status": "Pending"}])  # a row without a url
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is False
+    assert outcome.reason == "unreadable"
+    assert [t.name for t in harness.service.cached_todos()] == ["Antes"]
+    assert harness.panels()[-1]["stale"] is True
+
+
+async def test_not_executed_query_is_a_failed_refresh(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    base = notion_script()
+
+    def respond(call: ToolCall) -> Answer:
+        if _view_url(call) == TODO_VIEW_URL:
+            return ("not_executed", None)
+        return base(call)
+
+    harness = Harness(conn, FakeClock(), respond=respond)
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is False
+    assert outcome.reason == "not_executed"
+    assert harness.panels()[-1]["stale"] is True
+
+
+async def test_successful_refresh_fills_the_cache_and_emits_the_panel(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    rows = [
+        todo_row(1, "Hoy", "In progress", end="2026-12-17", project=PROJECT_ID),
+        todo_row(2, "Mañana", "Pending", end="2026-12-18"),
+        todo_row(3, "Atrasado", "Pending", end="2026-12-14"),
+        todo_row(4, "Terminada", "Finished", end="2026-12-17"),
+    ]
+    clock = FakeClock(_local_day(TODAY))
+    harness = Harness(conn, clock, respond=notion_script(rows, [project_row("Sandbox Project A")]))
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is True
+    panel = harness.panels()[-1]
+    assert [item["name"] for item in panel["today"]] == ["Atrasado", "Hoy"]
+    assert [item["name"] for item in panel["tomorrow"]] == ["Mañana"]
+    assert panel["today"][1]["project"] == "Sandbox Project A"
+    assert panel["today"][0]["overdue"] is True
+    assert panel["stale"] is False
+    assert panel["pending_sync"] == 0
+    assert panel["updated_at"] is not None
+    assert CacheRepository(conn).get("todos") is not None
+    assert CacheRepository(conn).get("projects") is not None
+
+
+async def test_refresh_keeps_a_queued_change_on_top_of_the_fresh_read(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), respond=notion_script([todo_row(1, "Tarea")]))
+    await harness.service.refresh()
+    harness.service.set_status(todo_id(1), "finished")
+
+    await harness.service.refresh()
+
+    assert [t.status for t in harness.service.cached_todos()] == ["finished"]
+    assert _queued(conn) == 1
+
+
+async def test_refresh_cancels_a_queued_change_already_true_in_notion(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), respond=notion_script([todo_row(1, "Tarea")]))
+    await harness.service.refresh()
+    harness.service.set_status(todo_id(1), "in_progress")
+    harness.exact.respond = notion_script([todo_row(1, "Tarea", "In progress")])
+
+    await harness.service.refresh()
+
+    assert _queued(conn) == 0
+
+
+# ---- the local queue (set_status) --------------------------------------------
+
+
+async def _with_one_todo(conn: sqlite3.Connection) -> Harness:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), respond=notion_script([todo_row(1, "Tarea")]))
+    await harness.service.refresh()
+    harness.events.clear()
+    return harness
+
+
+async def test_set_status_updates_the_cache_at_once_without_calling_notion(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _with_one_todo(conn)
+    batches_before = len(harness.exact.batches)
+
+    updated = harness.service.set_status(todo_id(1), "in_progress")
+
+    assert updated.status == "in_progress"
+    assert harness.service.cached_todos()[0].status == "in_progress"
+    assert _queued(conn) == 1
+    assert len(harness.exact.batches) == batches_before
+    assert harness.panels()[-1]["pending_sync"] == 1
+
+
+async def test_queue_coalesces_changes_and_the_last_one_wins(conn: sqlite3.Connection) -> None:
+    harness = await _with_one_todo(conn)
+
+    harness.service.set_status(todo_id(1), "in_progress")
+    harness.service.set_status(todo_id(1), "finished")
+
+    items = QueueRepository(conn).list_open("todo_status")
+    assert len(items) == 1
+    assert '"status":"finished"' in items[0].payload_json
+    assert '"status":"pending"' in items[0].payload_json  # the original stays
+
+
+async def test_returning_to_the_original_status_cancels_the_change(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _with_one_todo(conn)
+
+    harness.service.set_status(todo_id(1), "finished")
+    harness.service.set_status(todo_id(1), "pending")
+
+    assert _queued(conn) == 0
+    assert harness.panels()[-1]["pending_sync"] == 0
+
+
+async def test_production_refuses_writes_and_queues_nothing(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), writes_allowed=False, respond=notion_script([]))
+
+    with pytest.raises(WritesBlockedError):
+        harness.service.set_status(todo_id(1), "finished")
+    assert _queued(conn) == 0
+
+
+async def test_unknown_todo_and_invalid_status_are_refused(conn: sqlite3.Connection) -> None:
+    harness = await _with_one_todo(conn)
+
+    with pytest.raises(UnknownTodoError):
+        harness.service.set_status(todo_id(99), "finished")
+    with pytest.raises(InvalidStatusError):
+        harness.service.set_status(todo_id(1), "archived")
+    assert _queued(conn) == 0
+
+
+async def test_failed_query_is_a_failed_refresh_that_keeps_the_cache_and_marks_stale(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    base = notion_script()
+
+    def respond(call: ToolCall) -> Answer:
+        if _view_url(call) == TODO_VIEW_URL:
+            return ("failed", None)
+        return base(call)
+
+    harness = Harness(conn, FakeClock(), respond=respond)
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is False
+    assert outcome.reason == "failed"
+    assert harness.panels()[-1]["stale"] is True
+    assert list(harness.service.cached_todos()) == []

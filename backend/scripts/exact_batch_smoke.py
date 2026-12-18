@@ -4,7 +4,7 @@ Run it from backend/: ``uv run python scripts/exact_batch_smoke.py`` (add ``--dr
 print the plan, without starting the brain or touching any connector).
 
 The batch reads ``config/staging``: a ``notion-fetch`` of the TO-DOs base and of the Projects base,
-a rows query of each data source (TO-DOs with the status filter, ``limit 100``), and the local
+a read of the saved "Jarvis · Open" view of each base (mode ``view``, D-060), and the local
 ``mcp__jarvis__todos_list`` stub. It prints only tool names, the filter's decision for each call
 (``allowed`` and ``rule``), whether each call ran, and how many rows each query returned. It never
 prints input values or content (D-050). Data and logs go to a temporary folder.
@@ -35,20 +35,6 @@ from jarvis.tools.responses import notion_query_rows
 # backend/scripts/exact_batch_smoke.py -> repository root / config
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 TIMEOUT_SECONDS = 120.0
-# Rows-mode filter in the connector's own shape (not the Notion REST API shape).
-STATUS_FILTER = {
-    "type": "group",
-    "operator": "and",
-    "filters": [
-        {
-            "type": "property",
-            "property": "Status",
-            "propertyType": "status",
-            "operator": "status_is_not",
-            "value": {"type": "is_group", "value": "complete"},
-        }
-    ],
-}
 
 
 def build_batch(sources: NotionSources) -> list[ToolCall]:
@@ -61,24 +47,11 @@ def build_batch(sources: NotionSources) -> list[ToolCall]:
         ToolCall(NOTION_FETCH, {"id": projects.database_id}),
         ToolCall(
             NOTION_QUERY_DATA_SOURCES,
-            {
-                "data": {
-                    "mode": "rows",
-                    "data_source_url": f"collection://{todos.data_source_id}",
-                    "filter": STATUS_FILTER,
-                    "limit": 100,
-                }
-            },
+            {"data": {"mode": "view", "view_url": todos.open_view_url, "page_size": 100}},
         ),
         ToolCall(
             NOTION_QUERY_DATA_SOURCES,
-            {
-                "data": {
-                    "mode": "rows",
-                    "data_source_url": f"collection://{projects.data_source_id}",
-                    "limit": 100,
-                }
-            },
+            {"data": {"mode": "view", "view_url": projects.open_view_url, "page_size": 100}},
         ),
         ToolCall(TODOS_LIST, {}),
     ]

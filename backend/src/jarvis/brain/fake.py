@@ -37,6 +37,7 @@ from jarvis.brain.base import (
     Text,
     ToolUse,
     exact_batch_request,
+    run_missing_once_more,
 )
 from jarvis.brain.hooks import ExactCollector, OnExecuted, ToolGate, drain_exact
 from jarvis.tools.filter import ToolFilter
@@ -170,11 +171,12 @@ class FakeBrain:
     async def run_exact(
         self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
     ) -> list[ExactResult]:
-        if not calls:
-            return []
-        collector = ExactCollector(calls)
-        await drain_exact(self._turn(exact_batch_request(calls), collector), timeout)
-        return collector.results()
+        async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
+            collector = ExactCollector(batch)
+            await drain_exact(self._turn(exact_batch_request(batch), collector), timeout)
+            return collector.results()
+
+        return await run_missing_once_more(calls, once)
 
     async def reset_session(self) -> None:
         """A fake has no session to reset."""
@@ -236,14 +238,14 @@ class FakeBrain:
         self, step: _ToolStep, ctx: FilterContext, collector: ExactCollector | None
     ) -> Iterator[BrainEvent]:
         call = ToolCall(name=step.name, input=step.input)
-        decision = self._gate.pre_tool_use(call, ctx)
+        chosen, decision = self._gate.decide(call, ctx)
         yield Status(state="acting")
         yield ToolUse(
             name=call.name, allowed=decision.allow, reason=decision.reason, rule=decision.rule
         )
         # Runs when the consumer asks for the next event: the ToolUse has already been received.
         if decision.allow:
-            self._gate.post_tool_use(call, step.response, ctx, collector)
+            self._gate.post_tool_use(chosen, step.response, ctx, collector)
 
 
 def _select(loaded: _Loaded, text: str) -> _Cassette | None:

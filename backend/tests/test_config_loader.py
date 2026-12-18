@@ -11,6 +11,7 @@ root_page_id: 1a2b3c4d5e6f47a8b9c0d1e2f3a4b5c6
 projects:
   database_id: 2b3c4d5e6f47a8b9c0d1e2f3a4b5c6d7
   data_source_id: 3c4d5e6f-47a8-b9c0-d1e2-f3a4b5c6d7e8
+  open_view_url: "https://app.notion.com/p/2b3c4d5e6f47a8b9c0d1e2f3a4b5c6d7?v=6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f"
   status_map:
     pending: ["Planned"]
     in_progress: ["Active"]
@@ -18,6 +19,7 @@ projects:
 todos:
   database_id: 4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9
   data_source_id: 5e6f47a8-b9c0-d1e2-f3a4-b5c6d7e8f9a0
+  open_view_url: "https://app.notion.com/p/4d5e6f47a8b9c0d1e2f3a4b5c6d7e8f9?v=7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a"
   project_property: "Project"
   status_map:
     pending: ["Pending"]

@@ -180,13 +180,39 @@ def notion_move_destinations(input: Mapping[str, Any]) -> list[Target]:
     return [*items, _parent_target(new_parent)]
 
 
+_PATH_ID = re.compile(r"(?:^|[/-])([0-9a-f]{32})$")
+_VIEW_PARAM = "v"
+
+
+def notion_view_url_ids(view_url: str) -> tuple[str, str] | None:
+    """``(database id, view id)`` of a Notion view URL, or None (D-060).
+
+    The database is the 32-digit id at the end of the path (``https://app.notion.com/p/<db>``),
+    and the view is the 32-digit ``v`` query value (``?v=<view>``). Anything else is None.
+    """
+    parts = urlsplit(view_url.strip().lower())
+    host = parts.hostname or ""
+    if parts.scheme != "https" or (host not in _NOTION_HOSTS and not host.endswith(".notion.so")):
+        return None
+    path = _PATH_ID.search(parts.path.rstrip("/"))
+    views = parse_qs(parts.query).get(_VIEW_PARAM)
+    if path is None or not views or _HEX32.fullmatch(views[0]) is None:
+        return None
+    return path.group(1), views[0]
+
+
 def notion_query_source(input: Mapping[str, Any]) -> str | None:
     """Data source id of a ``notion-query-data-sources`` call, or None (D-043, plan § 1.4).
 
-    Only the ``rows`` mode with one ``data_source_url`` names a source. ``sql`` and ``view``
-    queries, several sources and unknown shapes give None, so the read registers nothing.
+    ``rows`` with one ``data_source_url`` names that source. ``view`` names the database of its
+    ``view_url`` (D-060). ``sql``, several sources and unknown shapes give None, so the read
+    registers nothing.
     """
     data = input.get("data")
+    if isinstance(data, Mapping) and data.get("mode") == "view":
+        view_url = data.get("view_url")
+        ids = notion_view_url_ids(view_url) if isinstance(view_url, str) else None
+        return ids[0] if ids is not None else None
     if not isinstance(data, Mapping) or data.get("mode") != "rows":
         return None
     if "data_source_urls" in data:

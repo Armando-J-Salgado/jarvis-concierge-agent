@@ -72,6 +72,13 @@ def test_the_local_read_is_allowed_in_chat() -> None:
     assert decision.allow is True
 
 
+def test_refresh_only_schedules_a_read_so_production_without_release_allows_it() -> None:
+    # "What is on my agenda today" must be able to refresh the cache (D-057, plan § 6).
+    decision = _filter().decide(ToolCall(TODOS_REFRESH, {}), _chat("production"))
+
+    assert decision.allow is True
+
+
 def test_a_local_write_is_allowed_in_staging() -> None:
     call = ToolCall(TODO_SET_STATUS, {"todo_id": "todo-1", "status": "Finished"})
 

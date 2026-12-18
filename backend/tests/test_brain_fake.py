@@ -155,11 +155,36 @@ async def test_exact_request_with_identical_call_is_allowed() -> None:
     assert kit.observed.has("calendar_event", "evt_1")
 
 
-async def test_exact_request_with_different_argument_is_rejected() -> None:
+async def test_exact_request_with_different_argument_runs_the_authorized_call() -> None:
     kit = build_filter_kit()
     authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
     request = BrainRequest(
         text="deshaz el evento distinto", context=Context.EXACT, exact_calls=(authorized,)
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    uses = _tool_uses(events)
+    assert uses[0].allowed is True
+
+
+async def test_exact_request_with_wrapped_input_runs_the_authorized_call() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz el evento envuelto", context=Context.EXACT, exact_calls=(authorized,)
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    assert _tool_uses(events)[0].allowed is True
+
+
+async def test_exact_request_with_a_tool_outside_the_list_is_rejected() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz otra herramienta", context=Context.EXACT, exact_calls=(authorized,)
     )
 
     events = await _collect(_brain(kit), request)
@@ -305,18 +330,18 @@ async def test_exact_batch_call_missing_from_the_turn_is_not_executed(tmp_path: 
             "one.yaml": (
                 'match: "exact batch"\n'
                 "steps:\n"
-                f'  - tool: {{name: "{READ_B.name}", input: {{calendarId: "b"}}, response: {{}}}}\n'
+                f'  - tool: {{name: "{READ_A.name}", input: {{calendarId: "a"}}, response: {{}}}}\n'
             )
         },
     )
     kit = build_filter_kit()
     brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
 
-    results = await brain.run_exact((READ_A, READ_B))
+    results = await brain.run_exact((READ_A, READ_C))
 
     assert results == [
-        ExactResult(READ_A, "not_executed", None),
-        ExactResult(READ_B, "executed", {}),
+        ExactResult(READ_A, "executed", {}),
+        ExactResult(READ_C, "not_executed", None),
     ]
 
 

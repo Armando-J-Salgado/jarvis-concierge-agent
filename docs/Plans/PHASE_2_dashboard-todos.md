@@ -77,7 +77,7 @@ Hallazgos: el filtro de una vista sobre una fórmula no se aplica (por eso `Over
 | Error de validación | `{"code":"validation_error","message":"...","request_id":"..."}` | `is_connector_error` debe reconocer `code` + `message`. |
 | `notion-delete-pages` confirmado | **sin capturar** (el control de permisos de la sesión de desarrollo bloqueó el borrado) | Se captura en la feature 7 con el propio Jarvis en staging. Hasta entonces, el lector falla cerrado. |
 
-Además: el modo `sql` de `notion-query-data-sources` tiene un límite compartido en planes que no son Business; el modo `rows` no tiene ese límite. **Jarvis usa siempre `rows`.**
+Además: los modos `sql` **y** `rows` de `notion-query-data-sources` comparten un cupo del workspace en planes que no son Business (se agotó en el smoke de la feature 4; corregido el 2026-12-17). El modo `view` no tiene ese cupo: **el Refresh consulta vistas guardadas "Jarvis · Open" (D-060).**
 
 ---
 

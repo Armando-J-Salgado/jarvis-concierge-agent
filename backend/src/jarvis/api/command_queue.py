@@ -13,6 +13,7 @@ events on the bus:
   (``NO_TRANSITION_REASONS``, or the guard's ``internal_error`` without status) becomes an
   ``error`` of kind ``action_rejected``. A refusal that
   did change the status only produces its ``action`` event.
+- ``enqueue_job`` runs a TO-DO read or sync in turn with the orders (plan § 6).
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
 plus one. So an order sent to an idle worker gets 1, and one sent while another runs gets 2.
@@ -144,6 +145,11 @@ class CommandQueue:
     def enqueue_reset_session(self) -> Accepted:
         return self._enqueue(self._brain.reset_session)
 
+    def enqueue_job(self, work: Callable[[], Awaitable[object]]) -> Accepted:
+        """Queues a job that reads Notion or syncs the TO-DO queue (plan § 6). It runs in turn
+        with the orders (D-048); its results reach the bus through the job itself."""
+        return self._enqueue(lambda: _await_job(work))
+
     def _enqueue(self, work: Callable[[], Awaitable[None]]) -> Accepted:
         if self._jobs.full():
             raise QueueFullError
@@ -225,6 +231,10 @@ class CommandQueue:
                 payload=StatusPayload(state="idle", position=None),
             )
         )
+
+
+async def _await_job(work: Callable[[], Awaitable[object]]) -> None:
+    await work()
 
 
 def _refused_without_transition(outcome: ActionOutcome) -> bool:

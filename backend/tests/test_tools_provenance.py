@@ -323,6 +323,27 @@ def test_query_of_an_unknown_data_source_registers_nothing() -> None:
     assert store.rows == []
 
 
+def test_view_query_of_an_observed_base_registers_rows_by_url() -> None:
+    provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
+    view_url = f"https://app.notion.com/p/{OBSERVED_DB}?v=bbbbbbbbccccddddeeeeffff00001111"
+    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data": {"mode": "view", "view_url": view_url}})
+    response = {"results": [{"url": f"https://app.notion.com/p/{CHILD}?pvs=204"}]}
+
+    provenance.observe(call, response, STAGING)
+
+    assert [row[1] for row in store.rows] == [CHILD]
+
+
+def test_view_query_of_a_base_outside_the_sandbox_registers_nothing() -> None:
+    provenance, store = _provenance()
+    view_url = f"https://app.notion.com/p/{OUTSIDE}?v=bbbbbbbbccccddddeeeeffff00001111"
+    call = ToolCall(NOTION_QUERY_DATA_SOURCES, {"data": {"mode": "view", "view_url": view_url}})
+
+    provenance.observe(call, {"results": [{"url": f"https://app.notion.com/p/{CHILD}"}]}, STAGING)
+
+    assert store.rows == []
+
+
 def test_malformed_query_response_registers_nothing() -> None:
     provenance, store = _provenance(InMemoryObserved((("notion", OBSERVED_DB),)))
     call = ToolCall(

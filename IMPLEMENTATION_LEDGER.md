@@ -4,14 +4,14 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
-Inicio: 2026-12-16 · Última actualización: 2026-12-17 · Cuota 5 h / semanal: 7 % / 18 %
+Inicio: 2026-12-16 · Última actualización: 2026-12-17 · Cuota 5 h / semanal: 17 % / 20 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | Plan de la fase 2, sandbox de Notion y decisiones D-053 a D-058 | terminada | Orchestrator | feature/plan-fase-2 | #25 | 2026-12-16 | Plan aprobado por el usuario; D-053 a D-058 registradas. Sandbox en Notion: Projects, base global All TO-DOs con 6 TO-DOs de prueba, tablero por proyecto y 9 gráficos de métricas en plegables (Education Plus; el dashboard de widgets exige Business) |
 | Lectores reales de Notion y `fuentes-notion` v2 | terminada | Coder | feature/notion-lectores | #26 | 2026-12-17 | Lectores con las formas reales; procedencia por ancestor-path (también fetch de base, que registra base y data source; falla cerrado si el texto trae el bloque repetido); `fuentes-notion` v2. `notion-update-view` queda rechazada por no estar en el catálogo (D-037 sin cambios) |
-| Llamadas exactas en lote y herramientas locales | en revisión | Coder | feature/exact-lote | #27 | 2026-12-17 | Lote exacto con cupo por llamada; herramientas locales `mcp__jarvis__*`; extractores con las formas reales de entrada; respuestas MCP normalizadas en el ToolGate. Smoke real OK: 4 TO-DOs + 1 proyecto leídos y 9 recursos observados. `config/staging/fuentes-notion.yaml` escrito por el Orchestrator |
-| TO-DOs: lectura, caché, cola local y sincronización | pendiente | Coder | feature/todos-backend | — | — | — |
+| Llamadas exactas en lote y herramientas locales | terminada | Coder | feature/exact-lote | #27 | 2026-12-17 | Lote exacto con cupo por llamada; herramientas locales `mcp__jarvis__*`; extractores con las formas reales de entrada; respuestas MCP normalizadas en el ToolGate. Smoke real OK: 4 TO-DOs + 1 proyecto leídos y 9 recursos observados. `config/staging/fuentes-notion.yaml` escrito por el Orchestrator |
+| TO-DOs: lectura, caché, cola local y sincronización | en revisión | Coder | feature/todos-backend | #28 | 2026-12-17 | Refresh por vistas guardadas "Jarvis · Open" (D-060), cola local con cambios en vuelo, sync en lotes de 5, production sin escrituras. D-059: en exacto se ejecuta el input autorizado. Smoke real en staging OK: Refresh (4 en Hoy), marcar, sincronizar (Start (actual) = hoy en Notion), deshacer (fecha borrada) |
 | Proyectos de Notion: crear, finalizar y eliminar con propuesta | pendiente | Coder | feature/proyectos-notion | — | — | — |
 | Dashboard base: distribución, barra de órdenes, cuota y acciones | pendiente | Coder | feature/dashboard-base | — | — | — |
 | Panel de TO-DOs y pruebas e2e | pendiente | Coder | feature/panel-todos | — | — | — |

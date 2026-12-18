@@ -3,7 +3,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
-from support_brain import FilterKit
+from support_brain import FilterKit, build_filter_kit
 
 from jarvis.brain.base import ExactResult
 from jarvis.brain.hooks import ExactCollector, ToolGate, drain_exact
@@ -230,3 +230,40 @@ def test_post_tool_use_of_a_connector_error_text_reaches_on_executed_as_an_error
 
 
 CALENDAR_CREATE_EVENT_CALL = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal"})
+
+
+# ---- a failed call of an exact batch (D-060) -------------------------------------
+
+
+def test_collector_marks_the_first_open_slot_of_a_failed_call() -> None:
+    collector = ExactCollector([READ_A, READ_B])
+
+    collector.fail(READ_A)
+
+    assert collector.results() == [
+        ExactResult(READ_A, "failed", None),
+        ExactResult(READ_B, "not_executed", None),
+    ]
+
+
+def test_collector_fills_a_later_slot_after_a_failed_one_with_the_same_call() -> None:
+    collector = ExactCollector([READ_A, READ_A])
+
+    collector.fail(READ_A)
+    collector.record(READ_A, {"n": 2})
+
+    assert [result.status for result in collector.results()] == ["failed", "executed"]
+
+
+def test_failed_call_is_logged_by_tool_name_only(caplog: pytest.LogCaptureFixture) -> None:
+    kit = build_filter_kit()
+    gate = ToolGate(kit.tool_filter, kit.provenance)
+
+    with caplog.at_level(logging.WARNING, logger="jarvis.brain"):
+        gate.tool_failed(READ_A, None)
+
+    records = [r for r in caplog.records if r.name == "jarvis.brain"]
+    assert [(getattr(r, "tool", None), getattr(r, "reason", None)) for r in records] == [
+        (READ_A.name, "failed")
+    ]
+    assert "calendarId" not in caplog.text

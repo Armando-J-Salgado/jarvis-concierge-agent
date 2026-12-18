@@ -2,8 +2,9 @@
 
 The model sees them as ``mcp__jarvis__<tool>``. They go through the same ``ToolFilter`` as any
 other tool (D-041): they are catalogued in ``tools/catalog.py`` with their capability and
-destination. Their handlers are injected: the real ones arrive with the TO-DOs and projects
-features; until then ``stub_handlers()`` answers every call with a fixed stub.
+destination. Their handlers are injected: the TO-DO handlers (``jarvis.todos.handlers``) are wired
+by the application; ``stub_handlers()`` answers every call with a fixed stub (tests and smoke).
+Projects (feature 5) still use the stubs.
 
 A handler receives the tool arguments as a dict and returns a JSON-able value. A handler that
 raises turns into an error result for the model; its message never reaches the logs, only its
@@ -49,7 +50,7 @@ _SPECS: tuple[_Spec, ...] = (
             "type": "object",
             "properties": {
                 "todo_id": {"type": "string"},
-                "status": {"type": "string"},
+                "status": {"type": "string", "enum": ["pending", "in_progress", "finished"]},
             },
             "required": ["todo_id", "status"],
         },

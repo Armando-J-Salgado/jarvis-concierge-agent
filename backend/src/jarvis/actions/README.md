@@ -15,7 +15,7 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `is_jarvis_event` (consulta del filtro), `propose`, `get`, `transition`, `set_inverse`, y la ranura de la respuesta en contexto exact (`start_exact`, `take_exact`, `inverse_for`).
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse)` (registro de la sincronización de TO-DOs, con la inversa que arma ella), `is_jarvis_event` (consulta del filtro), `propose`, `get`, `transition`, `set_inverse`, y la ranura de la respuesta en contexto exact (`start_exact`, `take_exact`, `inverse_for`).
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
@@ -52,6 +52,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 **Registro (hook).** Tras cada llamada permitida, `ToolGate` llama a `record_executed(call, response, ctx)`:
 - Lecturas y herramientas de sistema o noticias: no se registran.
+- `todo_set_status` y `todos_refresh` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
 - Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
 - Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.
 - Escritura o borrado normal: `done`, con `call_json` canónico, `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.

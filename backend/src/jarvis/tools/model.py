@@ -76,10 +76,30 @@ class ExactBudget:
 
     def __init__(self, calls: Iterable[ToolCall]) -> None:
         self._remaining: dict[str, int] = {}
+        self._calls: dict[str, ToolCall] = {}
+        self._order: list[str] = []
         for call in calls:
             key = call_key(call)
-            if key is not None:
-                self._remaining[key] = self._remaining.get(key, 0) + 1
+            if key is None:
+                continue
+            if key not in self._remaining:
+                self._calls[key] = call
+                self._order.append(key)
+            self._remaining[key] = self._remaining.get(key, 0) + 1
+
+    def choose(self, call: ToolCall) -> ToolCall | None:
+        """The authorized call that runs in place of ``call`` (D-059), or None.
+
+        An identical call with a quota left is itself. Otherwise it is the first authorized call
+        with the same tool name that still has a quota, in list order. Nothing is spent here.
+        """
+        if self.has(call):
+            key = call_key(call)
+            return self._calls[key] if key is not None else None
+        for key in self._order:
+            if self._calls[key].name == call.name and self._remaining.get(key, 0) > 0:
+                return self._calls[key]
+        return None
 
     def has(self, call: ToolCall) -> bool:
         """True if ``call`` still has a quota. Does not consume it."""

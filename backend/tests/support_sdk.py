@@ -71,6 +71,7 @@ class ScriptedClient:
         tool_name: str,
         tool_input: dict[str, Any],
         tool_response: Any = None,
+        tool_use_id: str = "tool-1",
     ) -> dict[str, Any]:
         """Run the first hook registered for ``event`` the way the CLI would."""
         hooks = self.options.hooks or {}
@@ -82,11 +83,13 @@ class ScriptedClient:
             "session_id": "sess-1",
             "transcript_path": "",
             "cwd": "",
-            "tool_use_id": "tool-1",
+            "tool_use_id": tool_use_id,
         }
         if event == "PostToolUse":
             payload["tool_response"] = tool_response
-        output = await hook(cast(HookInput, payload), "tool-1", {"signal": None})
+        if event == "PostToolUseFailure":
+            payload["error"] = "the connector refused the call"
+        output = await hook(cast(HookInput, payload), tool_use_id, {"signal": None})
         return dict(output)
 
     async def ask_permission(self, tool_name: str, tool_input: dict[str, Any]) -> PermissionResult:

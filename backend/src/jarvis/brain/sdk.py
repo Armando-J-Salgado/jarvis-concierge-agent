@@ -34,6 +34,7 @@ from claude_agent_sdk import (
     Message,
     PermissionResult,
     PermissionResultDeny,
+    PreToolUseHookSpecificOutput,
     RateLimitEvent,
     ResultMessage,
     TextBlock,
@@ -52,6 +53,7 @@ from jarvis.brain.base import (
     Text,
     ToolUse,
     exact_batch_request,
+    run_missing_once_more,
 )
 from jarvis.brain.hooks import BRAIN_LOGGER, ExactCollector, OnExecuted, ToolGate, drain_exact
 from jarvis.brain.local_tools import LocalHandlers, build_jarvis_server
@@ -90,11 +92,14 @@ class _Channel:
     """Where the hooks report: the context of the order in progress, its sink, and its batch.
 
     ``collector`` is set only for an exact batch (D-055): it receives every executed call.
+    ``chosen`` maps the ``tool_use_id`` of each allowed call to the call that ran in its place
+    (D-059), so that ``PostToolUse`` records the authorized call and not the model's.
     """
 
     def __init__(self, collector: ExactCollector | None = None) -> None:
         self.context: FilterContext | None = None
         self.collector = collector
+        self.chosen: dict[str, ToolCall] = {}
         self._sink: Callable[[BrainEvent], None] | None = None
 
     def open(self, context: FilterContext, sink: Callable[[BrainEvent], None]) -> None:
@@ -103,6 +108,7 @@ class _Channel:
 
     def close(self) -> None:
         self.context = None
+        self.chosen.clear()
         self._sink = None
 
     def emit(self, event: BrainEvent) -> None:
@@ -154,11 +160,13 @@ class SdkBrain:
         Never raises. A call whose response does not arrive in ``timeout`` seconds is
         ``not_executed``.
         """
-        if not calls:
-            return []
-        collector = ExactCollector(calls)
-        await drain_exact(self._turn(exact_batch_request(calls), collector), timeout)
-        return collector.results()
+
+        async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
+            collector = ExactCollector(batch)
+            await drain_exact(self._turn(exact_batch_request(batch), collector), timeout)
+            return collector.results()
+
+        return await run_missing_once_more(calls, once)
 
     async def reset_session(self) -> None:
         await self._session.reset()
@@ -280,6 +288,9 @@ class SdkBrain:
             hooks={
                 "PreToolUse": [HookMatcher(matcher=None, hooks=[self._pre_hook(channel)])],
                 "PostToolUse": [HookMatcher(matcher=None, hooks=[self._post_hook(channel)])],
+                "PostToolUseFailure": [
+                    HookMatcher(matcher=None, hooks=[self._failure_hook(channel)])
+                ],
             },
             can_use_tool=self._safety_net(channel),
             system_prompt={
@@ -295,19 +306,25 @@ class SdkBrain:
         ) -> HookJSONOutput:
             if input_data["hook_event_name"] != "PreToolUse":
                 return {}
+            chosen: ToolCall | None = None
             try:
-                decision = self._decide(
+                chosen, decision = self._decide(
                     str(input_data["tool_name"]), input_data["tool_input"], channel
                 )
             except Exception:
                 decision = deny("internal error while checking the call", "internal_error")
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow" if decision.allow else "deny",
-                    "permissionDecisionReason": decision.reason,
-                }
+            output: PreToolUseHookSpecificOutput = {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow" if decision.allow else "deny",
+                "permissionDecisionReason": decision.reason,
             }
+            if decision.allow and chosen is not None and tool_use_id is not None:
+                channel.chosen[tool_use_id] = chosen
+                if channel.context is not None and channel.context.context is Context.EXACT:
+                    # D-059: in an exact batch the call runs with the authorized input, whatever
+                    # the model wrote. Outside it the model's input is never rewritten.
+                    output["updatedInput"] = dict(chosen.input)
+            return {"hookSpecificOutput": output}
 
         return pre_tool_use
 
@@ -321,7 +338,11 @@ class SdkBrain:
             if ctx is None:
                 return {}
             try:
-                call = ToolCall(name=input_data["tool_name"], input=dict(input_data["tool_input"]))
+                call = channel.chosen.pop(tool_use_id, None) if tool_use_id is not None else None
+                if call is None:
+                    call = ToolCall(
+                        name=input_data["tool_name"], input=dict(input_data["tool_input"])
+                    )
                 self._gate.post_tool_use(call, input_data["tool_response"], ctx, channel.collector)
             except Exception:
                 channel.emit(Error(kind="post_tool_failed", message=SESSION_TOOL_FAILED))
@@ -329,20 +350,50 @@ class SdkBrain:
 
         return post_tool_use
 
-    def _decide(self, name: str, tool_input: Any, channel: _Channel) -> Decision:
+    def _failure_hook(self, channel: _Channel) -> HookCallback:
+        """A call the hooks allowed failed in the connector (D-060). Its entry in ``chosen`` goes,
+        and an exact batch marks the authorized call ``failed``, which is never retried. The error
+        text is not read or logged (D-050)."""
+
+        async def post_tool_use_failure(
+            input_data: HookInput, tool_use_id: str | None, context: HookContext
+        ) -> HookJSONOutput:
+            if input_data["hook_event_name"] != "PostToolUseFailure":
+                return {}
+            try:
+                call = channel.chosen.pop(tool_use_id, None) if tool_use_id is not None else None
+                if call is None:
+                    call = ToolCall(
+                        name=str(input_data["tool_name"]), input=dict(input_data["tool_input"])
+                    )
+                self._gate.tool_failed(call, channel.collector)
+            except Exception:
+                self._logger.warning(
+                    "tool failure not recorded",
+                    extra={"event": "brain", "reason": "internal_error"},
+                )
+            return {}
+
+        return post_tool_use_failure
+
+    def _decide(
+        self, name: str, tool_input: Any, channel: _Channel
+    ) -> tuple[ToolCall | None, Decision]:
+        """The call that runs in place of the model's (None if none), and the verdict."""
         ctx = channel.context
         if ctx is None:
-            return deny(NO_ORDER_REASON, "no_order")
+            return None, deny(NO_ORDER_REASON, "no_order")
+        chosen: ToolCall | None = None
         try:
             call = ToolCall(name=name, input=dict(tool_input))
-            decision = self._gate.pre_tool_use(call, ctx)
+            chosen, decision = self._gate.decide(call, ctx)
         except Exception:
             decision = deny("internal error while checking the call", "internal_error")
         channel.emit(Status(state="acting"))
         channel.emit(
             ToolUse(name=name, allowed=decision.allow, reason=decision.reason, rule=decision.rule)
         )
-        return decision
+        return chosen, decision
 
     def _safety_net(self, channel: _Channel) -> CanUseTool:
         async def can_use_tool(
@@ -382,14 +433,16 @@ def _translate(message: Message) -> list[BrainEvent]:
 
 def _exact_instruction(calls: Sequence[ToolCall]) -> str:
     """The fixed text sent to the model for an exact batch: those calls in that order, and nothing
-    else (D-055). The inputs are the authorized JSON, so the filter can match them one by one."""
+    else (D-055). The model only chooses the tool; the arguments that run are the authorized ones
+    (D-059), so the instruction does not ask for a wrapper."""
     listed = "; ".join(
-        f"{number}. {call.name} with input {_payload(call)}"
+        f"{number}. {call.name} with arguments {_payload(call)}"
         for number, call in enumerate(calls, start=1)
     )
     return (
-        "Call these tools, each exactly once and in this order, with exactly this JSON input: "
-        f"{listed}. Do not call any other tool, including ToolSearch or Skill, "
+        "Call these tools, each exactly once and in this order. Pass each JSON object as the "
+        "tool's arguments, as top-level fields; do not wrap it in a key or a string. "
+        f"Calls: {listed}. Do not call any other tool, including ToolSearch or Skill, "
         "and do not write anything else."
     )
 

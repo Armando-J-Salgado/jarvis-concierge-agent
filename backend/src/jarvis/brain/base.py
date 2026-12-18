@@ -4,7 +4,7 @@ Both brains (``FakeBrain`` for tests, ``SdkBrain`` with the Agent SDK) implement
 Events never carry tool input or connector responses (D-050).
 """
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -47,7 +47,7 @@ EXACT_BATCH_TEXT = "exact batch"
 # the batch: the calls not executed by then come back as ``not_executed`` (D-055).
 DEFAULT_EXACT_TIMEOUT = 60.0
 
-ExactStatus = Literal["executed", "not_executed"]
+ExactStatus = Literal["executed", "not_executed", "failed"]
 
 
 @dataclass(frozen=True)
@@ -122,3 +122,24 @@ class ExactBatchBrain(Brain, Protocol):
     async def run_exact(
         self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
     ) -> list[ExactResult]: ...
+
+
+async def run_missing_once_more(
+    calls: Sequence[ToolCall],
+    run_batch: Callable[[Sequence[ToolCall]], Awaitable[list[ExactResult]]],
+) -> list[ExactResult]:
+    """Runs ``calls`` as one exact batch; the calls that did not run get one more batch of their
+    own, once (D-059). Results keep the order of ``calls``; the executed ones are not run again."""
+    if not calls:
+        return []
+    first = await run_batch(calls)
+    # Only the calls that never ran are retried. A failed call (the connector refused it, D-060)
+    # is not, because a retry would spend the same allowance again.
+    missing = [index for index, result in enumerate(first) if result.status == "not_executed"]
+    if not missing:
+        return first
+    retried = await run_batch([calls[index] for index in missing])
+    results = list(first)
+    for index, result in zip(missing, retried, strict=True):
+        results[index] = result
+    return results

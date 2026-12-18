@@ -17,11 +17,11 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 ## Archivos clave
 
 - `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
-- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos.
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `ws.py`: el WebSocket de eventos.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services`.
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `todos: TodosService`).
 
 ## Flujo de una orden
 
@@ -49,6 +49,18 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale` |
 | `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
 | `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
+| `GET /todos` | sí | Panel de TO-DOs desde la caché: `{today, tomorrow, updated_at, pending_sync, stale}`; nunca llama a Notion |
+| `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}` |
+| `POST /todos/sync` | sí | Encola la sincronización de la cola → `202`; `403` si las escrituras no están liberadas |
+| `POST /todos/{id}/status` `{status}` | sí | Cambia el estado en la cola local y devuelve el TO-DO (`200`); no llama a Notion. `404` si no está en la caché, `422` si el estado no es válido, `403` si las escrituras no están liberadas |
+
+Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos_writes_blocked", "reason": "todos_notion is not released for production (D-028)"}}` en production sin la liberación. Nada entra en la cola.
+
+### Ciclo de vida de los TO-DOs (plan § 6)
+
+- Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
+- Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
+- El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
 
 `GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.
@@ -70,6 +82,8 @@ Desde `backend/`:
 
 ```powershell
 uv run pytest tests/test_api_security.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
+uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre
 ```
 
 - HTTP con `httpx.AsyncClient` sobre `ASGITransport`; el lifespan se arranca con `app.router.lifespan_context(app)`.
