@@ -31,6 +31,7 @@ from jarvis.tools.model import (
     allow,
     deny,
 )
+from jarvis.tools.names import TOOL_SEARCH
 from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
 from jarvis.tools.targets import TargetError
@@ -74,6 +75,8 @@ class ToolFilter:
             return deny("tool is not in the catalog", "catalog")
 
         if context.context is Context.EXACT:
+            if call.name == TOOL_SEARCH:
+                return _exact_tool_search(call, context)
             rejection = _check_exact(call, context)
         else:
             rejection = _check_context(spec, context)
@@ -122,6 +125,32 @@ def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
     if not budget.has(call):
         return deny("exact context allows only the authorized calls", "context")
     return None
+
+
+_SELECT_PREFIX = "select:"
+_TOOL_SEARCH_REASON = "exact context allows ToolSearch only with a select: query for listed tools"
+# The model sends ``max_results`` along with the query (seen in the staging smoke of feature 5).
+_TOOL_SEARCH_KEYS = frozenset({"query", "max_results"})
+
+
+def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
+    """ToolSearch in exact (D-061): allowed only as ``{"query": "select:<names>"}`` where every name
+    belongs to a listed call. It spends no quota and is not a listed call; it loads a deferred tool
+    so that the listed call can run. Keyword queries and names outside the batch are rejected."""
+    budget = context.exact_budget
+    if budget is None or "query" not in call.input or not set(call.input) <= _TOOL_SEARCH_KEYS:
+        return deny(_TOOL_SEARCH_REASON, "context")
+    max_results = call.input.get("max_results", 1)
+    if not isinstance(max_results, int) or isinstance(max_results, bool):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    query = call.input["query"]
+    if not isinstance(query, str) or not query.startswith(_SELECT_PREFIX):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    names = [name.strip() for name in query[len(_SELECT_PREFIX) :].split(",")]
+    listed = budget.names()
+    if not names or any(name not in listed for name in names):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    return allow("exact tool search for listed tools")
 
 
 def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:

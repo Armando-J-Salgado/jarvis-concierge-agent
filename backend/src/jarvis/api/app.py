@@ -9,7 +9,7 @@ closes the brain and the store. ``brain_factory`` replaces the brain chosen by `
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from typing import Any, cast
 
@@ -47,12 +47,13 @@ from jarvis.events.schema import Clock, utc_now
 from jarvis.settings import Settings
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
-from jarvis.store.repositories import ActionsRepository, ObservedResourcesRepository
-from jarvis.todos.handlers import todo_handlers
+from jarvis.store.repositories import ActionRecord, ActionsRepository, ObservedResourcesRepository
+from jarvis.todos.handlers import project_handlers, todo_handlers
+from jarvis.todos.projects import ProjectsService
 from jarvis.todos.service import SHUTDOWN_SYNC_TIMEOUT, TodosService
 from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Context, FilterContext, ToolCall
+from jarvis.tools.model import Capability, Context, FilterContext, ToolCall
 from jarvis.tools.provenance import Provenance
 
 DB_FILE_NAME = "jarvis.db"
@@ -166,6 +167,14 @@ def _build(
     def schedule_refresh() -> None:
         queue.enqueue_job(todos.refresh)
 
+    def schedule_job(work: Callable[[], Awaitable[object]]) -> None:
+        queue.enqueue_job(work)
+
+    def after_settled(record: ActionRecord) -> None:
+        """An accepted or undone Notion action changes the TO-DOs: a Refresh follows (D-057)."""
+        if record.capability == str(Capability.TODOS_NOTION):
+            schedule_refresh()
+
     async def run_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
         return await cast(ExactBatchBrain, brain).run_exact(calls)
 
@@ -180,6 +189,18 @@ def _build(
         clock=now,
         schedule=schedule_refresh,
     )
+    projects = ProjectsService(
+        todos=todos,
+        sources=profile.notion_sources,
+        writes_allowed=writes_allowed,
+        run_exact=run_exact,
+        registry=registry,
+        schedule_refresh=schedule_refresh,
+    )
+    local_handlers: LocalHandlers = {
+        **todo_handlers(todos),
+        **project_handlers(projects, schedule_job),
+    }
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
         registry.record_executed(call, response, ctx)
@@ -192,10 +213,10 @@ def _build(
         provenance,
         profile,
         on_executed,
-        todo_handlers(todos),
+        local_handlers,
         brain_factory,
     )
-    actions = ActionsService(registry, brain, publish_change, clock=now)
+    actions = ActionsService(registry, brain, publish_change, clock=now, settled=after_settled)
     queue = CommandQueue(bus, brain, actions, maxsize=settings.queue_max, clock=now)
     services = Services(
         settings=settings,

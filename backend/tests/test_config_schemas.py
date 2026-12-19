@@ -275,3 +275,20 @@ def test_models_are_immutable() -> None:
 
     with pytest.raises(ValidationError):
         sandbox.gmail_label = "other"
+
+
+def test_notion_projects_reads_the_todos_relation_property() -> None:
+    data = copy.deepcopy(NOTION_VALID)
+    data["projects"]["todos_property"] = "TO-DOs"
+
+    sources = NotionSources.model_validate(data)
+
+    assert sources.projects is not None
+    assert sources.projects.todos_property == "TO-DOs"
+
+
+def test_notion_projects_todos_property_is_optional() -> None:
+    sources = NotionSources.model_validate(NOTION_VALID)
+
+    assert sources.projects is not None
+    assert sources.projects.todos_property is None

@@ -20,6 +20,7 @@ from jarvis.tools.responses import (
     notion_fetched_page_id,
     notion_query_rows,
     notion_relation_ids,
+    notion_relation_or_none,
     notion_restored_ids,
     notion_updated_page_id,
     notion_view_id,
@@ -492,3 +493,12 @@ def test_normalization_never_raises_on_strange_input() -> None:
             raise RuntimeError("boom")
 
     assert normalize_tool_response(Hostile("{}")) == Hostile("{}")
+
+
+def test_relation_or_none_tells_empty_from_unreadable() -> None:
+    url = f"https://app.notion.com/p/{HEX_A}"
+    assert notion_relation_or_none(json.dumps([url])) == (HEX_A,)
+    assert notion_relation_or_none("[]") == ()
+    assert notion_relation_or_none(None) is None
+    assert notion_relation_or_none("not json") is None
+    assert notion_relation_or_none(json.dumps(["not a url"])) is None

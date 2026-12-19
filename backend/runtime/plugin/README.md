@@ -2,9 +2,10 @@
 
 Plugin local de skills del runtime de Jarvis (D-030). Es el único lugar donde el cerebro (`SdkBrain`) puede cargar skills: el runtime no lee `CLAUDE.md`, ni configuración de usuario o de proyecto (`setting_sources=[]`).
 
-## Estado
+## Contenido
 
-**Vacío hasta la fase 2.** `.claude-plugin/plugin.json` identifica el plugin (`name: "jarvis"`) y basta por ahora. Los skills (carpetas `skills/<nombre>/SKILL.md`) llegan con las capacidades de la fase 2. Nada aquí toca conectores ni datos del usuario.
+- `.claude-plugin/plugin.json`: identifica el plugin (`name: "jarvis"`).
+- `skills/todos/SKILL.md`: cómo responder sobre TO-DOs de hoy y mañana, cambiar su estado por la cola local, crear o finalizar proyectos y crear TO-DOs (plan § 7). En inglés (D-051). Usa las herramientas `mcp__jarvis__*` y los conectores de Notion; nunca borra por su cuenta (solo por propuesta aceptada).
 
 ## Cómo lo carga `SdkBrain`
 
@@ -26,4 +27,6 @@ El archivo `SYSTEM.md` lo redacta el Orchestrator y lo aprueba el usuario; el c�
 
 ## Cómo probar
 
-Desde `backend/`: `uv run pytest tests/test_brain_sdk.py` (el cliente del SDK va simulado; no se carga el plugin real). La carga real del plugin se ve solo con una orden al cerebro real, que no corre en CI.
+- Desde `backend/`: `uv run pytest tests/test_plugin_skills.py` (existencia, frontmatter y plugin.json del skill `todos`).
+- `uv run pytest tests/test_brain_sdk.py` (el cliente del SDK va simulado; no se carga el plugin real).
+- La carga real del plugin se ve solo con una orden al cerebro real, que no corre en CI.

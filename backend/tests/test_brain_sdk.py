@@ -883,7 +883,7 @@ async def test_jarvis_server_is_registered_in_process(
     assert server["name"] == "jarvis"
 
 
-async def test_exact_batch_instruction_forbids_every_other_tool_including_tool_search(
+async def test_exact_batch_instruction_forbids_other_tools_and_names_select_for_loading(
     settings: Settings, personal_dir: Path
 ) -> None:
     harness = Harness([_calls_step((READ_A, {}))])
@@ -891,10 +891,9 @@ async def test_exact_batch_instruction_forbids_every_other_tool_including_tool_s
 
     await brain.run_exact((READ_A,))
 
-    assert (
-        "Do not call any other tool, including ToolSearch or Skill"
-        in (harness.clients[0].queries[0])
-    )
+    query = harness.clients[0].queries[0]
+    assert "Do not call Skill or any other tool" in query
+    assert "ToolSearch using a select: query with its exact name" in query
 
 
 async def test_exact_call_that_fails_in_the_connector_is_failed_and_not_retried(

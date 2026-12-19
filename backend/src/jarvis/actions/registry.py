@@ -9,7 +9,7 @@ State machine (``ALLOWED_TRANSITIONS``): see ``actions/README.md``.
 
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -21,6 +21,8 @@ from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
     TODO_SET_STATUS,
     TODOS_REFRESH,
 )
@@ -33,7 +35,9 @@ ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
 # Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
 # writes it to Notion (``record_done``), so the chat hook does not record them.
-QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset({TODO_SET_STATUS, TODOS_REFRESH})
+QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset(
+    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH}
+)
 
 # Every legal change of status. Anything else is refused without touching the store.
 ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
@@ -48,6 +52,9 @@ ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
         ("pending", "rejected"),
         ("pending", "expired"),
         ("pending", "failed"),
+        # A partial deletion is undoable (plan § 7): its undo is the restore of what did run.
+        ("failed", "undone"),
+        ("failed", "undo_failed"),
     }
 )
 
@@ -106,6 +113,26 @@ def canonical_call_json(call: ToolCall) -> str:
         raise ValueError("the call input is not JSON-serializable") from exc
 
 
+def canonical_calls_json(calls: Sequence[ToolCall]) -> str:
+    """Canonical text of a batch of calls (plan § 7). One call keeps the single-call form, so
+    records written before batches existed read the same; more than one is a JSON array."""
+    if not calls:
+        raise ValueError("a batch needs at least one call")
+    if len(calls) == 1:
+        return canonical_call_json(calls[0])
+    return "[" + ",".join(canonical_call_json(call) for call in calls) + "]"
+
+
+def parse_calls_json(raw: str) -> list[ToolCall]:
+    """Inverse of ``canonical_calls_json``. Raises ``ValueError`` on a malformed text."""
+    data = json.loads(raw)
+    if isinstance(data, list):
+        if not data:
+            raise ValueError("stored batch is empty")
+        return [parse_call_json(json.dumps(item)) for item in data]
+    return [parse_call_json(raw)]
+
+
 def parse_call_json(raw: str) -> ToolCall:
     """Inverse of ``canonical_call_json``. Raises ``ValueError`` on a malformed text."""
     data = json.loads(raw)
@@ -147,7 +174,7 @@ class ActionsRegistry:
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
-        self._exact: ExactResult | None = None
+        self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
     # ---- hook: PostToolUse (called by ToolGate for every allowed call) -----
@@ -171,7 +198,7 @@ class ActionsRegistry:
         if ctx.context is Context.EXACT:
             # The service owns this action; it only needs the response for the inverse.
             if not is_connector_error(response):
-                self._exact = ExactResult(call=call, response=response)
+                self._exact.append(ExactResult(call=call, response=response))
             return
         if is_connector_error(response):
             return
@@ -227,11 +254,12 @@ class ActionsRegistry:
     # ---- exact-order slot (used by the service, under its lock) ------------
 
     def start_exact(self) -> None:
-        self._exact = None
+        self._exact = []
 
-    def take_exact(self) -> ExactResult | None:
+    def take_exact(self) -> list[ExactResult]:
+        """The calls of the exact order that executed, in the order they ran (D-049, D-055)."""
         result = self._exact
-        self._exact = None
+        self._exact = []
         return result
 
     def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
@@ -259,14 +287,21 @@ class ActionsRegistry:
     # ---- proposals ---------------------------------------------------------
 
     def propose(self, call: ToolCall, description: str) -> ActionRecord:
-        spec = self._catalog.get(call.name)
-        if spec is None or spec.kind is Kind.READ:
+        return self.propose_calls([call], description)
+
+    def propose_calls(self, calls: Sequence[ToolCall], description: str) -> ActionRecord:
+        """A proposal that runs a batch of calls when accepted (plan § 7: deletions in chunks)."""
+        if not calls:
+            raise ValueError("a proposal needs at least one call")
+        writes = [self._catalog.get(call.name) for call in calls]
+        catalogued = [spec for spec in writes if spec is not None and spec.kind is not Kind.READ]
+        if len(catalogued) != len(calls):
             raise ValueError("only catalogued writes or deletes can be proposed")
         record = self._repo.add(
             action_type="proposed",
-            capability=str(spec.capability),
+            capability=str(catalogued[0].capability),
             description=description,
-            call_json=canonical_call_json(call),
+            call_json=canonical_calls_json(calls),
             inverse_json=None,
             status="pending",
             expires_at=self._clock() + PROPOSAL_TTL,

@@ -45,7 +45,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 | `project_finish` (`project_id`) | escritura local | `local:<project_id>` |
 
 - Todas van en `CATALOG` con capacidad `todos_notion`, así que pasan por las mismas capas que cualquier herramienta (D-041). En staging son del sandbox; en production siguen la liberación de `todos_notion` (D-028).
-- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`); los de proyectos (`project_create`, `project_finish`) siguen en stub hasta la feature 5.
+- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`) y los de proyectos (`jarvis.todos.handlers.project_handlers`: `project_create`, `project_finish`, que solo agendan el trabajo; plan § 7).
 - Un handler que lanza se convierte en un resultado de error para el modelo; el log lleva solo el nombre de la excepción.
 - El servidor se crea una vez por cliente (`build_jarvis_server`), nunca se comparte entre clientes.
 - `todo_set_status` acepta `status` solo como `pending`, `in_progress` o `finished` (enum en el esquema).
@@ -70,6 +70,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 ### Decisiones de diseño del SDK
 
 - Opciones (D-030, D-031, D-042, D-047): `setting_sources=[]`, `plugins=[local: backend/runtime/plugin]`, `cwd=backend/runtime`, `env={"CLAUDE_CONFIG_DIR": ...}` (nunca `ANTHROPIC_API_KEY`), `tools=["ToolSearch", "Skill", "WebSearch", "WebFetch"]` (la opción `tools` existe en la versión fijada, 0.2.193), `disallowed_tools=PROHIBITED_TOOL_NAMES`, system prompt `claude_code` con `append` = `runtime/SYSTEM.md` más una línea con el perfil.
+- En exacto, la instrucción pide cargar con `ToolSearch` (`select:` y el nombre exacto) las herramientas del lote que no estén disponibles, y prohíbe `Skill` y cualquier otra herramienta (D-061).
 - El `PreToolUse` devuelve siempre `allow` o `deny` con el `reason` del filtro. Si una llamada llega a `can_use_tool`, se niega con `rule="safety_net"`.
 - Los hooks corren dentro del lector del SDK; reportan a la orden en curso por una cola. La orden se procesa en una tarea aparte que lee el cliente.
 - Una orden a la vez: un `asyncio.Lock` serializa `run` (D-048).

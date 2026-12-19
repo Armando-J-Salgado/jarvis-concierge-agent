@@ -4,7 +4,7 @@ The model sees them as ``mcp__jarvis__<tool>``. They go through the same ``ToolF
 other tool (D-041): they are catalogued in ``tools/catalog.py`` with their capability and
 destination. Their handlers are injected: the TO-DO handlers (``jarvis.todos.handlers``) are wired
 by the application; ``stub_handlers()`` answers every call with a fixed stub (tests and smoke).
-Projects (feature 5) still use the stubs.
+Projects (plan § 7) are wired the same way by ``jarvis.todos.handlers.project_handlers``.
 
 A handler receives the tool arguments as a dict and returns a JSON-able value. A handler that
 raises turns into an error result for the model; its message never reaches the logs, only its
@@ -62,16 +62,20 @@ _SPECS: tuple[_Spec, ...] = (
     ),
     _Spec(
         "project_create",
-        "Create a project in Notion.",
+        "Create a project in Notion, with its board of TO-DOs. It is created after this order.",
         {
             "type": "object",
-            "properties": {"name": {"type": "string"}},
+            "properties": {
+                "name": {"type": "string"},
+                "end_estimated": {"type": "string", "description": "YYYY-MM-DD, optional"},
+            },
             "required": ["name"],
         },
     ),
     _Spec(
         "project_finish",
-        "Mark one project as finished.",
+        "Mark one project as finished and propose deleting it with its TO-DOs. The finish runs "
+        "after this order; the deletion runs only if the user accepts it.",
         {
             "type": "object",
             "properties": {"project_id": {"type": "string"}},

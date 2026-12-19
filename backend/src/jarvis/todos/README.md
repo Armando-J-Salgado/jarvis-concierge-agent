@@ -30,6 +30,17 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - Cuándo se sincroniza: `POST /todos/sync`; al arrancar si hay cambios pendientes; al cerrar la app, con un tiempo límite (`SHUTDOWN_SYNC_TIMEOUT`).
 - Production sin liberación de `todos_notion` (D-028): las escrituras se rechazan (`WritesBlockedError`, código fijo en la ruta) y la sincronización no envía nada.
 
+## Proyectos (plan § 7)
+
+`projects.py` → `ProjectsService` (crear, finalizar; cada operación devuelve un `ProjectOutcome`). Las herramientas `project_create` y `project_finish` (`handlers.py`, `project_handlers`) solo **agendan** la operación por la cola de órdenes y responden de inmediato (D-048); `project_finish` responde un error breve si el ID no está en la caché.
+
+- **Caché de proyectos:** `parse_projects` (`Project` en `model.py`) guarda, por proyecto, su id, nombre, estado y la relación `todos_property` con **todos** sus TO-DOs (terminados incluidos). Una relación ilegible o ausente se guarda como `None`, no como lista vacía. `TodosService.cached_projects()` la lee. `summary_text()` (`todos_list`) incluye los proyectos abiertos con su id y los IDs de las dos bases (solo IDs).
+- **Crear (`create`):** un lote exacto con `notion-create-pages` en Projects (Status: primer nombre de `in_progress`; fin estimado opcional). Con el ID devuelto, un segundo lote con `notion-create-view` (tablero `TO-DOs`, filtro por `Project` = URL de la página, agrupado por `Status`). La fila queda como acción `done` con inversa (mandar la página a la papelera). Si falla el tablero, el proyecto queda y el resultado dice `board_failed`.
+- **Finalizar (`finish`):** lote exacto de `notion-update-page` (Status: primer nombre de `finished`), acción `done` con inversa al estado previo de la caché. Luego una **propuesta** `pending` "Delete <proyecto> and its N TO-DOs": llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (proyecto + TO-DOs de la relación). Si la relación no se pudo leer, no se propone nada y el resultado dice `no_relation`.
+- **Aceptar / rechazar / deshacer:** los hace `ActionsService` (ver `actions/README.md`). Al aceptar o deshacer, la acción pide un Refresh (D-057).
+- Bloqueado sin la liberación de `todos_notion` en production (D-028): `blocked`.
+- Los logs llevan solo el código de la operación y su resultado, nunca nombres ni IDs (D-050).
+
 ## Panel
 
 `panel_data()` → `{today, tomorrow, updated_at, pending_sync, stale}`. Cada TO-DO sale con `id`, `name`, `project`, `status`, `end_estimated`, `overdue` y `url`. Se emite un evento `panel` (`panel: "todos"`) tras cada Refresh, cada cambio de estado y cada sincronización. Las herramientas locales reciben texto breve en inglés (`summary_text`).
@@ -38,7 +49,8 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 - `service.py`: `TodosService`, errores (`WritesBlockedError`, `UnknownTodoError`, `InvalidStatusError`), `SHUTDOWN_SYNC_TIMEOUT`, `WRITES_BLOCKED_CODE` y `WRITES_BLOCKED_REASON`.
 - `sync.py`: `sync_pending`, `build_plan` (llamada e inversa), `status_names`.
-- `handlers.py`: `todo_handlers(service)`, los manejadores de `todos_list`, `todo_set_status` y `todos_refresh`.
+- `handlers.py`: `todo_handlers(service)` (`todos_list`, `todo_set_status`, `todos_refresh`) y `project_handlers(projects, schedule)` (`project_create`, `project_finish`).
+- `projects.py`: `ProjectsService` (crear, finalizar, la propuesta de borrado) y `ProjectOutcome`.
 - `calls.py`, `parse.py`, `views.py`, `model.py`: como se describe arriba.
 
 ## Cómo probar
@@ -48,6 +60,7 @@ Desde `backend/`:
 ```powershell
 uv run pytest tests/test_todos_parse.py tests/test_todos_views.py                  # parseo con la fixture real y las vistas
 uv run pytest tests/test_todos_service.py tests/test_todos_sync.py tests/test_todos_handlers.py   # Refresh, cola, sincronización, herramientas
+uv run pytest tests/test_todos_projects.py tests/test_actions_batches.py                    # proyectos (crear, finalizar, propuesta) y lotes de acciones
 uv run pytest tests/test_api_todos.py                                              # rutas y la regla de production
 uv run pytest -m integration tests/integration/test_todos_e2e.py                   # refresh, marcar, sincronizar y deshacer (FakeBrain)
 ```

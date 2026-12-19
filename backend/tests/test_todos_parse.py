@@ -5,7 +5,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from jarvis.config.schemas import NotionDateProperties, NotionStatusMap, NotionTodos
+from jarvis.config.schemas import NotionDateProperties, NotionProjects, NotionStatusMap, NotionTodos
 from jarvis.todos.parse import parse_projects, parse_todos
 from jarvis.tools.responses import notion_query_rows
 
@@ -130,16 +130,94 @@ def test_datetime_dates_are_read_as_their_local_day() -> None:
     assert parsed.items[0].end_estimated == date(2026, 12, 18)
 
 
-def test_projects_map_their_id_to_their_name() -> None:
+PROJECTS = NotionProjects(
+    database_id="3333333333333333333333333333cccc",
+    data_source_id="4444444444444444444444444444dddd",
+    open_view_url="https://app.notion.com/p/3333333333333333333333333333cccc?v=6666666666666666666666666666ffff",
+    status_map=NotionStatusMap(
+        pending=("Planned",), in_progress=("Active",), finished=("Finished",)
+    ),
+    todos_property="TO-DOs",
+)
+TODO_URL = "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5f"
+
+
+def test_projects_map_their_id_to_their_name_status_and_relation() -> None:
     raw: dict[str, Any] = {
         "results": [
-            {"Name": "Sandbox Project A", "url": f"https://app.notion.com/p/{PROJECT_ID}"},
-            {"url": "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5f"},
+            {
+                "Name": "Sandbox Project A",
+                "Status": "Active",
+                "TO-DOs": json.dumps([TODO_URL]),
+                "url": f"https://app.notion.com/p/{PROJECT_ID}",
+            },
+            {"url": "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5e"},
         ],
         "has_more": False,
     }
 
-    assert parse_projects(_rows(raw)) == {PROJECT_ID: "Sandbox Project A"}
+    projects = parse_projects(_rows(raw), PROJECTS)
+
+    assert [(p.id, p.name, p.status) for p in projects] == [
+        (PROJECT_ID, "Sandbox Project A", "in_progress")
+    ]
+    assert projects[0].todo_ids == ("0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5f",)
+
+
+def test_project_relation_is_none_when_absent_or_unreadable() -> None:
+    raw: dict[str, Any] = {
+        "results": [
+            {
+                "Name": "Without relation",
+                "Status": "Active",
+                "url": f"https://app.notion.com/p/{PROJECT_ID}",
+            },
+            {
+                "Name": "Broken relation",
+                "Status": "Active",
+                "TO-DOs": "[not json",
+                "url": "https://app.notion.com/p/0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5e",
+            },
+        ],
+        "has_more": False,
+    }
+
+    projects = parse_projects(_rows(raw), PROJECTS)
+
+    assert [p.todo_ids for p in projects] == [None, None]
+
+
+def test_project_relation_is_unknown_when_the_config_has_no_property() -> None:
+    raw: dict[str, Any] = {
+        "results": [
+            {
+                "Name": "Sandbox Project A",
+                "Status": "Active",
+                "TO-DOs": json.dumps([TODO_URL]),
+                "url": f"https://app.notion.com/p/{PROJECT_ID}",
+            }
+        ],
+        "has_more": False,
+    }
+    config = PROJECTS.model_copy(update={"todos_property": None})
+
+    assert parse_projects(_rows(raw), config)[0].todo_ids is None
+
+
+def test_project_with_an_empty_relation_is_known_to_have_no_todos() -> None:
+    raw: dict[str, Any] = {
+        "results": [
+            {
+                "Name": "Empty",
+                "Status": "Active",
+                "TO-DOs": "[]",
+                "url": f"https://app.notion.com/p/{PROJECT_ID}",
+            }
+        ],
+        "has_more": False,
+    }
+
+    assert parse_projects(_rows(raw), PROJECTS)[0].todo_ids == ()
 
 
 def test_finished_row_is_dropped_without_counting_it_as_discarded() -> None:
