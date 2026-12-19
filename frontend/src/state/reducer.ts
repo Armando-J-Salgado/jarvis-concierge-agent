@@ -1,4 +1,5 @@
 import type { DashboardEvent, QuotaPayload, StatusPayload } from "../events/schema";
+import { parseTodosData, type TodoItem, type TodoStatus, type TodosData } from "../todos/model";
 
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "unauthorized" | "no-token";
 
@@ -19,12 +20,24 @@ export interface DashboardState {
   actionReasons: Record<number, string>;
   /** A rejected undo, accept or reject, shown in the actions panel. */
   actionError: string | null;
+  /** The TO-DOs panel data (GET /todos, then the `panel` events). Null until the first read. */
+  todos: TodosData | null;
+  /**
+   * The status each TO-DO had in Notion before the change this session made, by TO-DO id. Kept
+   * while the change waits to sync, so unchecking it can return it (D-062).
+   */
+  todoOriginals: Record<string, TodoStatus>;
+  /** The reason the TO-DO writes are refused (D-028), or null while they are allowed. */
+  todosBlocked: string | null;
 }
 
 export type DashboardAction =
   | { type: "socket"; state: ConnectionState }
   | { type: "event"; event: DashboardEvent }
-  | { type: "quota"; quota: QuotaPayload | null };
+  | { type: "quota"; quota: QuotaPayload | null }
+  | { type: "todos-loaded"; data: TodosData }
+  | { type: "todo-status"; todoId: string; status: TodoStatus }
+  | { type: "todos-blocked"; reason: string };
 
 export function initialState(connection: ConnectionState): DashboardState {
   return {
@@ -38,7 +51,70 @@ export function initialState(connection: ConnectionState): DashboardState {
     actionsVersion: 0,
     actionReasons: {},
     actionError: null,
+    todos: null,
+    todoOriginals: {},
+    todosBlocked: null,
   };
+}
+
+/** The TO-DO under this id in either list of the panel, or null. */
+export function findTodo(todos: TodosData | null, todoId: string): TodoItem | null {
+  if (todos === null) {
+    return null;
+  }
+  return [...todos.today, ...todos.tomorrow].find((item) => item.id === todoId) ?? null;
+}
+
+function mapTodo(todos: TodosData, todoId: string, change: (item: TodoItem) => TodoItem): TodosData {
+  const apply = (list: TodoItem[]) => list.map((item) => (item.id === todoId ? change(item) : item));
+  return { ...todos, today: apply(todos.today), tomorrow: apply(todos.tomorrow) };
+}
+
+/**
+ * Shows a status change at once (D-062 mirror): the item keeps its place and reads as waiting to
+ * sync. Changing back to the status Notion has cancels the change, as the queue does. The next
+ * `panel` event corrects anything this does not foresee.
+ */
+function changeTodoStatus(
+  state: DashboardState,
+  todoId: string,
+  status: TodoStatus,
+): DashboardState {
+  const item = findTodo(state.todos, todoId);
+  if (state.todos === null || item === null) {
+    return state;
+  }
+  const knownOriginal = state.todoOriginals[todoId] ?? (item.pending_sync ? null : item.status);
+  const cancels = knownOriginal !== null && knownOriginal === status;
+  const originals = cancels
+    ? keepOthers(state.todoOriginals, todoId)
+    : knownOriginal === null
+      ? state.todoOriginals
+      : { ...state.todoOriginals, [todoId]: knownOriginal };
+  const pendingDelta = (cancels ? 0 : 1) - (item.pending_sync ? 1 : 0);
+  const todos = mapTodo(state.todos, todoId, (current) => ({
+    ...current,
+    status,
+    pending_sync: !cancels,
+  }));
+  return {
+    ...state,
+    todos: { ...todos, pending_sync: Math.max(0, todos.pending_sync + pendingDelta) },
+    todoOriginals: originals,
+  };
+}
+
+function keepOthers(originals: Record<string, TodoStatus>, todoId: string): Record<string, TodoStatus> {
+  return Object.fromEntries(Object.entries(originals).filter(([id]) => id !== todoId));
+}
+
+/** A panel read replaces the panel and forgets the originals of changes that are no longer open. */
+function applyTodosRead(state: DashboardState, data: TodosData): DashboardState {
+  const open = new Set([...data.today, ...data.tomorrow].filter((i) => i.pending_sync).map((i) => i.id));
+  const originals = Object.fromEntries(
+    Object.entries(state.todoOriginals).filter(([id]) => open.has(id)),
+  );
+  return { ...state, todos: data, todoOriginals: originals };
 }
 
 function clearIfSame(
@@ -97,8 +173,12 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
     }
     case "done":
       return { ...state, queued: clearIfSame(state.queued, event.command_id) };
-    case "tool":
     case "panel":
+      if (event.payload.panel === "todos") {
+        return applyTodosRead(state, parseTodosData(event.payload.data));
+      }
+      return state;
+    case "tool":
       return state;
   }
 }
@@ -111,5 +191,11 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return applyEvent(state, action.event);
     case "quota":
       return { ...state, quota: action.quota };
+    case "todos-loaded":
+      return applyTodosRead(state, action.data);
+    case "todo-status":
+      return changeTodoStatus(state, action.todoId, action.status);
+    case "todos-blocked":
+      return { ...state, todosBlocked: action.reason };
   }
 }

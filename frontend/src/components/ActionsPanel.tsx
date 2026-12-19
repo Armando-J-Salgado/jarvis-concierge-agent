@@ -8,7 +8,7 @@ const MAX_SHOWN = 20;
 
 type Operation = "undo" | "accept" | "reject";
 
-export function ActionsPanel() {
+export function ActionsPanel({ className = "" }: { className?: string }) {
   const api = useApi();
   const { state } = useDashboard();
   const [actions, setActions] = useState<ActionOut[]>([]);
@@ -58,7 +58,7 @@ export function ActionsPanel() {
   const message = state.actionError ?? requestError;
 
   return (
-    <Panel id="actions-title" title="Actions">
+    <Panel id="actions-title" title="Actions" className={className}>
       {loadError !== null && (
         <p role="alert" className="text-sm text-rose-300">
           {loadError}
@@ -72,7 +72,7 @@ export function ActionsPanel() {
       {actions.length === 0 && loadError === null && (
         <p className="text-sm text-slate-400">No actions yet</p>
       )}
-      <ul className="flex flex-col gap-3">
+      <ul className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
         {actions.map((action) => {
           const reason = state.actionReasons[action.id] ?? action.reason;
           const busy = busyId === action.id;

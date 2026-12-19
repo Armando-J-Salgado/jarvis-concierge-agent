@@ -1,52 +1,300 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useReducer, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { ApiError, WRITES_BLOCKED_CODE, type AcceptedOut, type ApiClient } from "../api/client";
 import { ApiContext, DashboardContext } from "../state/contexts";
-import { initialState, type DashboardState } from "../state/reducer";
+import { dashboardReducer, initialState } from "../state/reducer";
 import { fakeApi } from "../test/fakeApi";
+import type { TodoItem, TodosData } from "../todos/model";
 import { TodosPanel } from "./TodosPanel";
 
-function renderPanel(state: DashboardState, api = fakeApi()) {
-  render(
+function item(overrides: Partial<TodoItem> & { id: string; name: string }): TodoItem {
+  return {
+    project: null,
+    status: "pending",
+    end_estimated: "2026-12-17",
+    overdue: false,
+    url: `https://app.notion.com/p/${overrides.id}`,
+    pending_sync: false,
+    ...overrides,
+  };
+}
+
+function data(overrides: Partial<TodosData> = {}): TodosData {
+  return {
+    today: [],
+    tomorrow: [],
+    updated_at: "2026-12-17T14:05:00Z",
+    pending_sync: 0,
+    stale: false,
+    ...overrides,
+  };
+}
+
+/** The panel with the real reducer, so the optimistic changes and the events show as in the app. */
+function Harness({ api, children }: { api: ApiClient; children: ReactNode }) {
+  const [state, dispatch] = useReducer(dashboardReducer, initialState("open"));
+  return (
     <ApiContext.Provider value={api}>
-      <DashboardContext.Provider value={{ state, dispatch: vi.fn() }}>
-        <TodosPanel />
-      </DashboardContext.Provider>
-    </ApiContext.Provider>,
+      <DashboardContext.Provider value={{ state, dispatch }}>{children}</DashboardContext.Provider>
+    </ApiContext.Provider>
+  );
+}
+
+function renderPanel(api: ApiClient) {
+  render(
+    <Harness api={api}>
+      <TodosPanel />
+    </Harness>,
   );
   return api;
 }
 
-describe("TodosPanel", () => {
-  it("shows the empty state and asks for a Notion read only when Refresh is clicked", () => {
-    const api = renderPanel(initialState("open"));
+describe("TodosPanel: reads and empty states", () => {
+  it("reads the cache on open and never asks Notion for a Refresh by itself", async () => {
+    const api = renderPanel(fakeApi());
+
+    await waitFor(() => expect(api.getTodos).toHaveBeenCalledTimes(1));
+    expect(api.refreshTodos).not.toHaveBeenCalled();
+  });
+
+  it("shows the empty state before any read", () => {
+    renderPanel(fakeApi());
 
     expect(screen.getByText("No TO-DOs loaded yet")).toBeTruthy();
-    expect(api.refreshTodos).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(api.refreshTodos).toHaveBeenCalledTimes(1);
   });
 
-  it("is disabled while Jarvis is busy", () => {
-    renderPanel({ ...initialState("open"), status: { state: "thinking", position: null } });
+  it("shows empty Today and Tomorrow lists once there is a read", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data()) }));
 
-    expect(
-      (screen.getByRole("button", { name: "Refresh" }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    expect(await screen.findByText("Nothing for today")).toBeTruthy();
+    expect(screen.getByText("Nothing for tomorrow")).toBeTruthy();
+  });
+});
+
+describe("TodosPanel: lists", () => {
+  it("shows the name, project and overdue mark of each TO-DO in its day", async () => {
+    const todos = data({
+      today: [
+        item({ id: "a", name: "Pagar luz", project: "Casa", overdue: true }),
+        item({ id: "b", name: "Revisar informe", status: "in_progress" }),
+      ],
+      tomorrow: [item({ id: "c", name: "Llamar al banco" })],
+    });
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => todos) }));
+
+    const today = await screen.findByRole("region", { name: "Today" });
+    expect(within(today).getByText("Pagar luz")).toBeTruthy();
+    expect(within(today).getByText("Casa")).toBeTruthy();
+    expect(within(today).getByText("Overdue")).toBeTruthy();
+    expect(within(today).getByText("In progress")).toBeTruthy();
+    const tomorrow = screen.getByRole("region", { name: "Tomorrow" });
+    expect(within(tomorrow).getByText("Llamar al banco")).toBeTruthy();
   });
 
-  it("shows the sentence when the refresh is refused", async () => {
+  it("shows names as text, never as HTML", async () => {
+    const hostile = "<img src=x onerror=alert(1)> <b>bold</b>";
+    renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () => data({ today: [item({ id: "x", name: hostile })] })),
+      }),
+    );
+
+    expect(await screen.findByText(hostile)).toBeTruthy();
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("labels each checkbox with the name of its TO-DO", async () => {
+    renderPanel(
+      fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
+    );
+
+    expect(await screen.findByRole("checkbox", { name: "Pagar luz" })).toBeTruthy();
+  });
+
+  it("shows the local time of the last read as Updated HH:MM", async () => {
+    const updated = new Date(2026, 11, 17, 9, 7).toISOString();
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ updated_at: updated })) }));
+
+    expect(await screen.findByText("Updated 09:07")).toBeTruthy();
+  });
+});
+
+describe("TodosPanel: changing a status", () => {
+  it("checks a TO-DO at once, sends finished and counts one change to sync", async () => {
+    const api = renderPanel(
+      fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
+    );
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+
+    fireEvent.click(checkbox);
+
+    expect(checkbox.checked).toBe(true);
+    expect(api.setTodoStatus).toHaveBeenCalledWith("a", "finished");
+    expect(screen.getByText("1 change to sync")).toBeTruthy();
+  });
+
+  it("starts a pending TO-DO with its secondary control", async () => {
+    const api = renderPanel(
+      fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start Pagar luz" }));
+
+    expect(api.setTodoStatus).toHaveBeenCalledWith("a", "in_progress");
+    expect(screen.getByText("1 change to sync")).toBeTruthy();
+  });
+
+  it("unchecking before the sync returns the TO-DO to its original status and cancels the change", async () => {
+    const api = renderPanel(
+      fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
+    );
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    fireEvent.click(checkbox);
+
+    fireEvent.click(checkbox);
+
+    expect(api.setTodoStatus).toHaveBeenLastCalledWith("a", "pending");
+    expect(checkbox.checked).toBe(false);
+    expect(screen.queryByText("1 change to sync")).toBeNull();
+    expect(screen.getByText("0 changes to sync")).toBeTruthy();
+  });
+
+  it("unchecking a TO-DO that was in progress returns it to in progress", async () => {
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({ today: [item({ id: "a", name: "Pagar luz", status: "in_progress" })] }),
+        ),
+      }),
+    );
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    fireEvent.click(checkbox);
+
+    fireEvent.click(checkbox);
+
+    expect(api.setTodoStatus).toHaveBeenLastCalledWith("a", "in_progress");
+  });
+
+  it("keeps a checked TO-DO in Today while its change waits to sync (D-062)", async () => {
+    renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({
+            today: [item({ id: "a", name: "Pagar luz", status: "finished", pending_sync: true })],
+            pending_sync: 1,
+          }),
+        ),
+      }),
+    );
+
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(screen.getByText("1 change to sync")).toBeTruthy();
+  });
+
+  it("does not guess the original of a waiting change after a reload", async () => {
+    renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({
+            today: [item({ id: "a", name: "Pagar luz", status: "finished", pending_sync: true })],
+            pending_sync: 1,
+          }),
+        ),
+      }),
+    );
+
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    expect(checkbox.disabled).toBe(true);
+  });
+
+  it("corrects the optimistic change when the request fails, from the cache", async () => {
     const api = fakeApi({
-      refreshTodos: vi.fn(async () => {
-        throw new ApiError(429, "the command queue is full");
+      getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })),
+      setTodoStatus: vi.fn(async () => {
+        throw new ApiError(500, "the cache is busy");
       }),
     });
-    renderPanel(initialState("open"), api);
+    renderPanel(api);
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(checkbox);
 
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toBe("the command queue is full");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    await waitFor(() => expect(checkbox.checked).toBe(false));
+    expect(screen.getByText("0 changes to sync")).toBeTruthy();
+  });
+});
+
+describe("TodosPanel: Sync", () => {
+  it("is disabled with no changes to send", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data()) }));
+
+    const sync = (await screen.findByRole("button", { name: "Sync" })) as HTMLButtonElement;
+    expect(sync.disabled).toBe(true);
+  });
+
+  it("sends the changes and is disabled while they run", async () => {
+    let finish: () => void = () => undefined;
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })),
+        syncTodos: vi.fn(
+          () =>
+            new Promise<AcceptedOut>((resolve) => {
+              finish = () => resolve({ command_id: "c6", position: 1 });
+            }),
+        ),
+      }),
+    );
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Pagar luz" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
+
+    expect(api.syncTodos).toHaveBeenCalledTimes(1);
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      finish();
     });
+  });
+
+  it("announces the counter politely", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ pending_sync: 2 })) }));
+
+    const counter = await screen.findByText("2 changes to sync");
+    expect(counter.getAttribute("aria-live")).toBe("polite");
+  });
+});
+
+describe("TodosPanel: production without writes (D-028)", () => {
+  it("shows the reason and disables the checks and Sync when a write is refused", async () => {
+    const refused = new ApiError(403, "todos_notion is not released for production (D-028)", WRITES_BLOCKED_CODE);
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })),
+        setTodoStatus: vi.fn(async () => {
+          throw refused;
+        }),
+      }),
+    );
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+
+    fireEvent.click(checkbox);
+
+    expect(await screen.findByText("todos_notion is not released for production (D-028)")).toBeTruthy();
+    expect(api.setTodoStatus).toHaveBeenCalledTimes(1);
+    expect(checkbox.disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("TodosPanel: Refresh", () => {
+  it("asks for a Notion read only when Refresh is clicked", async () => {
+    const api = renderPanel(fakeApi());
+
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+
+    expect(api.refreshTodos).toHaveBeenCalledTimes(1);
   });
 });
