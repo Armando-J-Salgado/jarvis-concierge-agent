@@ -16,6 +16,7 @@ from jarvis import __version__
 from jarvis.api.command_queue import Accepted, QueueFullError
 from jarvis.api.security import require_token
 from jarvis.api.state import Services, get_services
+from jarvis.api.tickets import TICKET_TTL
 from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.todos.model import todo_to_json
 from jarvis.todos.service import (
@@ -50,6 +51,11 @@ class TodoStatusIn(BaseModel):
 class AcceptedOut(BaseModel):
     command_id: str
     position: int
+
+
+class TicketOut(BaseModel):
+    ticket: str
+    expires_in: int
 
 
 class ActionOut(BaseModel):
@@ -116,6 +122,13 @@ async def post_reject(action_id: int, services: ServicesDep) -> AcceptedOut:
 @protected.post("/session/reset", status_code=202, response_model=AcceptedOut)
 async def post_session_reset(services: ServicesDep) -> AcceptedOut:
     return _accepted(services.queue.enqueue_reset_session)
+
+
+@protected.post("/ws/ticket", response_model=TicketOut)
+async def post_ws_ticket(services: ServicesDep) -> TicketOut:
+    """A one-time ticket for ``/ws?ticket=`` (D-063). The browser uses it so the token never
+    reaches a URL."""
+    return TicketOut(ticket=services.tickets.issue(), expires_in=int(TICKET_TTL.total_seconds()))
 
 
 @protected.get("/actions", response_model=list[ActionOut])

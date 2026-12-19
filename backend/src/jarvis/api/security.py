@@ -31,8 +31,8 @@ TOKEN_BYTES = 32
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 DEV_SERVER_PORT = 5173
 WS_POLICY_VIOLATION = 1008
-# A token in a query string, as the WebSocket URL carries it (``/ws?token=...``).
-TOKEN_IN_QUERY = re.compile(r"(token=)[^\s&\"'#]+")
+# A token or a ticket in a query string, as the WebSocket URL carries it (``/ws?token=...``).
+TOKEN_IN_QUERY = re.compile(r"((?:token|ticket)=)[^\s&\"'#]+")
 
 
 def allowed_origins(port: int) -> tuple[str, ...]:

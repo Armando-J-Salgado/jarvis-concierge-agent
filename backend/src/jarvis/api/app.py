@@ -36,6 +36,7 @@ from jarvis.api.security import (
 )
 from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
+from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
 from jarvis.brain.base import Brain, ExactBatchBrain, ExactResult
 from jarvis.brain.fake import FakeBrain
@@ -224,6 +225,7 @@ def _build(
     services = Services(
         settings=settings,
         token=token,
+        tickets=TicketStore(now),
         bus=bus,
         queue=queue,
         actions=actions,

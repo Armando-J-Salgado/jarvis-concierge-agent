@@ -94,3 +94,20 @@ def test_redacting_filter_leaves_lines_without_a_token_alone() -> None:
     RedactTokenFilter().filter(record)
 
     assert record.getMessage() == "Uvicorn running on http://127.0.0.1:8765"
+
+
+def test_redacting_filter_blanks_a_ticket_in_a_uvicorn_line() -> None:
+    record = logging.LogRecord(
+        name="uvicorn.error",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=1,
+        msg='%s - "%s" [%s]',
+        args=("127.0.0.1:55882", "WebSocket /ws?ticket=TICKET-VALUE-123&x=1", "accepted"),
+        exc_info=None,
+    )
+
+    RedactTokenFilter().filter(record)
+
+    assert "TICKET-VALUE-123" not in record.getMessage()
+    assert "ticket=***&x=1" in record.getMessage()

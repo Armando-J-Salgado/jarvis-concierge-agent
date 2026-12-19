@@ -9,6 +9,7 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -362,3 +363,134 @@ def test_a_failed_undo_keeps_its_reason_code_in_get_actions(tmp_path: Path) -> N
     assert [(item["status"], item["reason"]) for item in listed] == [
         ("undo_failed", "not_executed")
     ]
+
+
+# ---- one-time tickets (D-063) --------------------------------------------------------------
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def _ticket_session(tmp_path: Path, clock: _Clock) -> Iterator[Session]:
+    app = create_app(make_settings(tmp_path), clock=clock)
+    with TestClient(app, base_url=BASE_URL) as client:
+        yield _session_for(app, client)
+
+
+@pytest.fixture
+def clock() -> _Clock:
+    return _Clock()
+
+
+@pytest.fixture
+def ticket_session(tmp_path: Path, clock: _Clock) -> Iterator[Session]:
+    yield from _ticket_session(tmp_path, clock)
+
+
+def _ws_with_ticket(session: Session, ticket: str) -> WebSocketTestSession:
+    return session.client.websocket_connect(f"/ws?ticket={ticket}", headers={"host": LOCAL_HOST})
+
+
+def _issue_ticket(session: Session) -> str:
+    response = session.post("/ws/ticket")
+    assert response.status_code == 200
+    ticket: str = response.json()["ticket"]
+    return ticket
+
+
+def test_ticket_endpoint_answers_a_ticket_and_its_lifetime(session: Session) -> None:
+    body = session.post("/ws/ticket").json()
+
+    assert set(body) == {"ticket", "expires_in"}
+    assert body["expires_in"] == 30
+    assert len(body["ticket"]) >= 43
+
+
+def test_ticket_endpoint_needs_the_token(session: Session) -> None:
+    response = session.client.post("/ws/ticket")
+
+    assert response.status_code == 401
+
+
+def test_ticket_endpoint_refuses_a_foreign_origin(session: Session) -> None:
+    response = session.client.post(
+        "/ws/ticket", headers={AUTH_HEADER: session.token, "origin": "https://evil.example"}
+    )
+
+    assert response.status_code == 403
+
+
+def test_a_fresh_ticket_opens_the_socket(session: Session) -> None:
+    ticket = _issue_ticket(session)
+
+    with _ws_with_ticket(session, ticket):
+        pass
+
+
+def test_a_ticket_opens_the_socket_only_once(session: Session) -> None:
+    ticket = _issue_ticket(session)
+    with _ws_with_ticket(session, ticket):
+        pass
+
+    with pytest.raises(WebSocketDisconnect) as refused, _ws_with_ticket(session, ticket):
+        pass
+
+    assert refused.value.code == 1008
+
+
+def test_an_unknown_ticket_is_refused_with_1008(session: Session) -> None:
+    with pytest.raises(WebSocketDisconnect) as refused, _ws_with_ticket(session, "made-up"):
+        pass
+
+    assert refused.value.code == 1008
+
+
+def test_an_expired_ticket_is_refused_with_1008(tmp_path: Path, clock: _Clock) -> None:
+    for session in _ticket_session(tmp_path, clock):
+        ticket = _issue_ticket(session)
+        clock.now += timedelta(seconds=31)
+
+        with pytest.raises(WebSocketDisconnect) as refused, _ws_with_ticket(session, ticket):
+            pass
+
+        assert refused.value.code == 1008
+
+
+def test_a_ticket_with_a_foreign_origin_is_refused_with_1008(session: Session) -> None:
+    ticket = _issue_ticket(session)
+
+    with (
+        pytest.raises(WebSocketDisconnect) as refused,
+        session.client.websocket_connect(
+            f"/ws?ticket={ticket}",
+            headers={"host": LOCAL_HOST, "origin": "https://evil.example"},
+        ),
+    ):
+        pass
+
+    assert refused.value.code == 1008
+
+
+def test_the_query_token_still_opens_the_socket(session: Session) -> None:
+    with session.connect(session.token):
+        pass
+
+
+def test_the_ticket_never_reaches_the_logs(
+    session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    ticket = _issue_ticket(session)
+    with _ws_with_ticket(session, ticket):
+        pass
+    with pytest.raises(WebSocketDisconnect), _ws_with_ticket(session, ticket):
+        pass
+
+    assert ticket not in caplog.text
+    for record in caplog.records:
+        assert ticket not in str(record.__dict__)
