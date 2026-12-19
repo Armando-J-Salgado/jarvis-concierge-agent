@@ -754,6 +754,7 @@ async def test_denied_write_does_not_reach_on_executed(
 
 READ_A = ToolCall(LIST_NAME, {"calendarId": "a"})
 READ_B = ToolCall(LIST_NAME, {"calendarId": "b"})
+NOTION_FETCH_NAME = "mcp__claude_ai_Notion__notion-fetch"
 
 
 def _calls_step(*pairs: tuple[ToolCall, Any]) -> Step:
@@ -893,7 +894,7 @@ async def test_exact_batch_instruction_forbids_other_tools_and_names_select_for_
 
     query = harness.clients[0].queries[0]
     assert "Do not call Skill or any other tool" in query
-    assert "ToolSearch using a select: query with its exact name" in query
+    assert 'exactly these arguments: {"query": "select:' in query
 
 
 async def test_exact_call_that_fails_in_the_connector_is_failed_and_not_retried(
@@ -925,3 +926,43 @@ async def test_failure_outside_an_exact_batch_is_not_an_error(
     events = await _collect(brain, BrainRequest(text="lista"))
 
     assert not [event for event in events if isinstance(event, Error)]
+
+
+async def test_exact_instruction_gives_the_literal_select_query_with_one_name(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A,))
+
+    query = harness.clients[0].queries[0]
+    assert f'{{"query": "select:{READ_A.name}"}}' in query
+    assert query.count("select:") == 1
+
+
+async def test_exact_instruction_joins_the_distinct_names_of_the_batch(
+    settings: Settings, personal_dir: Path
+) -> None:
+    other = ToolCall(NOTION_FETCH_NAME, {"id": "a"})
+    harness = Harness([_calls_step((READ_A, {}), (other, {}), (READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A, other, READ_A))
+
+    query = harness.clients[0].queries[0]
+    assert f'"query": "select:{READ_A.name},{NOTION_FETCH_NAME}"' in query
+    assert query.count("select:") == 1
+
+
+async def test_exact_instruction_limits_the_search_to_one_call_when_missing(
+    settings: Settings, personal_dir: Path
+) -> None:
+    harness = Harness([_calls_step((READ_A, {}))])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await brain.run_exact((READ_A,))
+
+    query = harness.clients[0].queries[0]
+    assert "once, and only if a tool is missing" in query
+    assert "never search in any other way" in query
