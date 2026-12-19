@@ -2,6 +2,7 @@ from jarvis.tools.inverses import (
     calendar_create_event_inverse,
     copy_inverse,
     notion_create_inverse,
+    notion_delete_inverse,
     swap_label_lists_inverse,
 )
 from jarvis.tools.model import ToolCall
@@ -100,3 +101,32 @@ def test_update_message_labels_inverse_without_message_id_has_no_inverse() -> No
 
 def test_create_event_inverse_with_a_non_string_calendar_has_no_inverse() -> None:
     assert calendar_create_event_inverse({"calendarId": 7}, {"id": "evt_1"}) is None
+
+
+CONFIRMED = {
+    "results": [
+        {"id": DASHED, "url": f"https://app.notion.com/p/{HEX}", "title": "Tarea"},
+    ],
+    "note": "Moved to Trash.",
+}
+
+
+def test_notion_delete_inverse_restores_the_pages_the_response_confirms() -> None:
+    result = notion_delete_inverse({"page_ids": [HEX], "user_confirmed": True}, CONFIRMED)
+
+    assert result == ToolCall(NOTION_RESTORE_PAGES, {"page_ids": [HEX]})
+
+
+def test_notion_delete_inverse_is_none_when_the_response_is_not_confirmed() -> None:
+    assert notion_delete_inverse({"page_ids": [HEX]}, {"ok": True}) is None
+    assert notion_delete_inverse({"page_ids": [HEX]}, None) is None
+
+
+def test_notion_delete_inverse_never_restores_a_page_the_call_did_not_ask_for() -> None:
+    other = "f" * 32
+    response = {
+        "results": [{"id": other, "url": f"https://app.notion.com/p/{other}", "title": "x"}],
+        "note": "n",
+    }
+
+    assert notion_delete_inverse({"page_ids": [HEX]}, response) is None

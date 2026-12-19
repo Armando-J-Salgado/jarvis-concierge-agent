@@ -26,6 +26,7 @@ from jarvis.tools.inverses import (
     calendar_create_event_inverse,
     copy_inverse,
     notion_create_inverse,
+    notion_delete_inverse,
     swap_label_lists_inverse,
 )
 from jarvis.tools.model import Capability, Kind
@@ -259,7 +260,7 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Capability.TODOS_NOTION,
             Kind.DELETE,
             targets=notion_id_list("page_ids"),
-            inverse=copy_inverse(NOTION_RESTORE_PAGES, {"page_ids": "page_ids"}),
+            inverse=notion_delete_inverse,
             guard=exact_only_guard("deleting Notion pages needs an authorized call"),
         ),
         ToolSpec(

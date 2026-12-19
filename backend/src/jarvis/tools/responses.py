@@ -315,14 +315,31 @@ def notion_restored_ids(response: Any) -> list[str] | None:
     return ids
 
 
-def notion_deleted_ids(_response: Any) -> list[str] | None:
-    """Ids a confirmed ``notion-delete-pages`` reports.
+def notion_deleted_ids(response: Any) -> list[str] | None:
+    """Ids a confirmed ``notion-delete-pages`` moved to the Trash (plan § 7, D-049).
 
-    No confirmed response is captured yet (the delete was blocked in the development
-    session; it is captured in feature 7 with Jarvis itself in staging). Until then this
-    reader interprets nothing and returns None (fail closed).
+    Captured shape (sandbox smoke): ``{"results": [{"id", "url", "title"}, ...], "note": str}``.
+    Each result's ``url`` must name the same page as its ``id``. Any other shape, an empty
+    ``results`` or an id that is not a Notion id gives None: the delete then has no inverse and
+    is not undoable (fail closed).
     """
-    return None
+    if not isinstance(response, Mapping) or not isinstance(response.get("note"), str):
+        return None
+    results = response.get("results")
+    if not isinstance(results, list) or not results:
+        return None
+    ids: list[str] = []
+    for item in results:
+        if not isinstance(item, Mapping):
+            return None
+        raw_id, url, title = item.get("id"), item.get("url"), item.get("title")
+        if not isinstance(raw_id, str) or not isinstance(url, str) or not isinstance(title, str):
+            return None
+        found = _notion_id(raw_id)
+        if found is None or _notion_id(url) != found:
+            return None
+        ids.append(found)
+    return ids
 
 
 def calendar_event_id(response: Any) -> str | None:

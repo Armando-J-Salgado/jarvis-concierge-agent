@@ -23,7 +23,7 @@ service = ActionsService(registry, brain, publish, clock=clock)
 
 Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pending` (`propose`).
 
-**Propuesta de borrado de un proyecto (plan § 7).** Tipo `proposed`, capacidad `todos_notion`, descripción fija con el nombre del proyecto y su número de TO-DOs ("Delete <proyecto> and its N TO-DOs"). Su lote son llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (el proyecto y todos sus TO-DOs, terminados incluidos). Al aceptar, cada llamada corre en exacto con sus argumentos idénticos; la inversa es un lote de `notion-restore-pages` con los mismos IDs, de a 20. Al rechazar no se borra nada.
+**Propuesta de borrado de un proyecto (plan § 7).** Tipo `proposed`, capacidad `todos_notion`, descripción fija con el nombre del proyecto y su número de TO-DOs ("Delete <proyecto> and its N TO-DOs"). Su lote son llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (el proyecto y todos sus TO-DOs, terminados incluidos). Al aceptar, cada llamada corre en exacto con sus argumentos idénticos; la inversa es un lote de `notion-restore-pages` con los IDs que confirma la respuesta del borrado (`notion_delete_inverse`), de a 20. Si una respuesta no tiene la forma confirmada, la llamada no tiene inversa y la propuesta queda aceptada pero `not_undoable`. Al rechazar no se borra nada.
 
 ```
 done ──undo ok──────────▶ undone
