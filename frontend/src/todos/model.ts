@@ -23,7 +23,10 @@ export interface TodosData {
   /** ISO timestamp of the last Refresh that worked, or null before the first one. */
   updated_at: string | null;
   pending_sync: number;
+  /** A read that failed after a good one (the panel keeps the last good read). */
   stale: boolean;
+  /** False when the profile has no Notion sources or lacks one of the two bases (F-02). */
+  sources_configured: boolean;
 }
 
 const STATUSES: readonly string[] = ["pending", "in_progress", "finished"];
@@ -67,6 +70,7 @@ export function parseTodosData(raw: unknown): TodosData {
     updated_at: typeof updated === "string" ? updated : null,
     pending_sync: typeof pending === "number" && Number.isFinite(pending) ? pending : 0,
     stale: data["stale"] === true,
+    sources_configured: data["sources_configured"] !== false,
   };
 }
 

@@ -21,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jarvis import __version__
 from jarvis.actions.changes import ActionChange
+from jarvis.actions.describe import describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
@@ -159,7 +160,12 @@ def _build(
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
 
-    registry = ActionsRegistry(repo, clock=now, publish=publish_change)
+    registry = ActionsRegistry(
+        repo,
+        clock=now,
+        publish=publish_change,
+        describe_write=lambda call: describe_notion_write(call, profile.notion_sources),
+    )
     provenance = Provenance(profile.sandbox, ObservedResourcesRepository(conn))
     tool_filter = ToolFilter(CATALOG, profile.releases, provenance, registry.is_jarvis_event)
     writes_allowed = (

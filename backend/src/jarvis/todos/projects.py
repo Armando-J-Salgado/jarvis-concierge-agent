@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
+from jarvis.actions.describe import named
 from jarvis.actions.registry import ActionsRegistry, is_connector_error
 from jarvis.brain.base import ExactResult
 from jarvis.config.schemas import NotionSources
@@ -102,7 +103,11 @@ class ProjectsService:
         if ran is None:
             return self._report("create", ProjectOutcome(False, "failed"))
         response = ran[0].response
-        self._registry.record_done(page, self._registry.inverse_for(page, response))
+        self._registry.record_done(
+            page,
+            self._registry.inverse_for(page, response),
+            named("Created project {name}", name),
+        )
         page_ids = notion_created_ids(response)
         if page_ids is None or len(page_ids) != 1:
             return self._report("create", ProjectOutcome(False, "unreadable"))
@@ -152,7 +157,7 @@ class ProjectsService:
         inverse = update_call(project.id, {STATUS_PROPERTY: previous})
         if await self._run([update]) is None:
             return self._report("finish", ProjectOutcome(False, "failed"))
-        self._registry.record_done(update, inverse)
+        self._registry.record_done(update, inverse, named("Finished project {name}", project.name))
         self._schedule_refresh()
 
         if project.todo_ids is None:
@@ -171,7 +176,10 @@ class ProjectsService:
             )
             for start in range(0, len(page_ids), DELETE_CHUNK)
         ]
-        self._registry.propose_calls(calls, f"Delete {project.name} and its {len(todo_ids)} TO-DOs")
+        count = len(todo_ids)
+        todos_text = "1 TO-DO" if count == 1 else f"{count} TO-DOs"
+        label = named("Delete {name}", project.name) or "Delete the project"
+        self._registry.propose_calls(calls, f"{label} and its {todos_text}")
 
     # ---- helpers -----------------------------------------------------------
 

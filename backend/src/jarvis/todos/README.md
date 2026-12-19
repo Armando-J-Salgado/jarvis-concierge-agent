@@ -14,6 +14,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - `service.py` → `TodosService.refresh()`: un lote exacto con una consulta de TO-DOs y otra de Projects (no terminados, `limit 100`). Mientras `has_more`, un lote más por página con el `next_cursor`. Tope de 50 páginas.
 - **En staging**, si una base o su data source no están observados en el almacén, el primer lote empieza con un `notion-fetch` de esa base (plan § 6). En production no hace falta.
 - Si una respuesta no se entiende o una llamada no se ejecuta, la caché **no se toca**, se marca `stale` y el panel lo dice.
+- Si el perfil no tiene `fuentes-notion` (o le falta una de las dos bases), Refresh **no llama a Notion**, responde `not_configured` y no marca `stale`: el panel lo dice con `sources_configured: false` (F-02).
 - Éxito: guarda `todos` y `projects` (con la hora) y vuelve a aplicar la cola encima de la lectura fresca. Un cambio que ya es cierto en Notion se cancela.
 - Quién la pide: la ruta `POST /todos/refresh`, la herramienta `todos_refresh` (una lectura: solo agenda un Refresh para después de la orden, nunca la espera; permitida también en production sin liberación, D-057) y, tras una orden de chat que escribió un TO-DO, un proyecto o una base de `fuentes-notion`, el `on_executed` del cerebro (D-057). Nunca al abrir el dashboard.
 
@@ -43,7 +44,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 ## Panel
 
-`panel_data()` → `{today, tomorrow, updated_at, pending_sync, stale}`. Cada TO-DO sale con `id`, `name`, `project`, `status` (el de la cola), `end_estimated`, `overdue` y `url`, y `pending_sync` (true si tiene un cambio que aún no subió). Mientras hay un cambio, también `original_status` (el estado que tiene en Notion), para desmarcar tras recargar. Lo mismo en `GET /todos`.
+`panel_data()` → `{today, tomorrow, updated_at, pending_sync, stale, sources_configured}`. `stale` es un fallo de Refresh (el front distingue si hubo una lectura buena antes por `updated_at`); `sources_configured` es `false` si el perfil no tiene las bases (F-02). Cada TO-DO sale con `id`, `name`, `project`, `status` (el de la cola), `end_estimated`, `overdue` y `url`, y `pending_sync` (true si tiene un cambio que aún no subió). Mientras hay un cambio, también `original_status` (el estado que tiene en Notion), para desmarcar tras recargar. Lo mismo en `GET /todos`.
 
 **D-062 (terminado sin sincronizar).** Un TO-DO marcado `finished` en la cola sigue en Hoy o Mañana por su fin estimado mientras su cambio esté `pending` o `syncing`: `views.today`/`tomorrow` lo clasifican con el estado previo al cambio (`_open_originals` → `views.effective`), y sale con `status: finished` y `pending_sync: true`. Tras una sincronización correcta deja de mostrarse; si falla, sigue. Los `finished` que llegan de Notion no se muestran. Se emite un evento `panel` (`panel: "todos"`) tras cada Refresh, cada cambio de estado y cada sincronización. Las herramientas locales reciben texto breve en inglés (`summary_text`).
 

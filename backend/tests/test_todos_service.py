@@ -25,6 +25,7 @@ from support_todos import (
     notion_script,
     project_row,
     query_response,
+    sources,
     todo_id,
     todo_row,
 )
@@ -380,3 +381,51 @@ async def test_original_status_is_in_the_item_only_while_a_change_is_pending(
 
     harness.service.set_status(todo_id(1), "pending")
     assert "original_status" not in harness.service.panel_data()["today"][0]
+
+
+# ---- sources not configured (F-02) ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("sources_kwargs", [{"todos": False}, {"projects": False}])
+async def test_refresh_without_the_bases_does_not_read_notion(
+    conn: sqlite3.Connection, sources_kwargs: dict[str, bool]
+) -> None:
+    harness = Harness(conn, FakeClock(), sources=sources(**sources_kwargs))
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is False
+    assert outcome.reason == "not_configured"
+    assert harness.exact.batches == []
+
+
+async def test_panel_says_the_sources_are_not_configured_and_is_not_stale(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = Harness(conn, FakeClock(), sources=sources(todos=False))
+
+    await harness.service.refresh()
+
+    panel = harness.service.panel_data()
+    assert panel["sources_configured"] is False
+    assert panel["stale"] is False
+    assert panel["updated_at"] is None
+
+
+async def test_panel_with_sources_reports_them_as_configured(conn: sqlite3.Connection) -> None:
+    harness = Harness(conn, FakeClock())
+
+    assert harness.service.panel_data()["sources_configured"] is True
+
+
+async def test_failed_first_read_is_stale_without_a_good_read(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), respond=notion_script([todo_row(1, "Antes")]))
+    harness.exact.respond = notion_script([{"Status": "Pending"}])  # an unreadable answer
+
+    await harness.service.refresh()
+
+    panel = harness.service.panel_data()
+    assert panel["stale"] is True
+    assert panel["updated_at"] is None
+    assert panel["sources_configured"] is True

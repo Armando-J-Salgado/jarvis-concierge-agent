@@ -15,7 +15,7 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama), `is_jarvis_event` (consulta del filtro), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`).
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event` (consulta del filtro), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`).
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
@@ -23,7 +23,7 @@ service = ActionsService(registry, brain, publish, clock=clock)
 
 Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pending` (`propose`).
 
-**Propuesta de borrado de un proyecto (plan § 7).** Tipo `proposed`, capacidad `todos_notion`, descripción fija con el nombre del proyecto y su número de TO-DOs ("Delete <proyecto> and its N TO-DOs"). Su lote son llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (el proyecto y todos sus TO-DOs, terminados incluidos). Al aceptar, cada llamada corre en exacto con sus argumentos idénticos; la inversa es un lote de `notion-restore-pages` con los IDs que confirma la respuesta del borrado (`notion_delete_inverse`), de a 20. Si una respuesta no tiene la forma confirmada, la llamada no tiene inversa y la propuesta queda aceptada pero `not_undoable`. Al rechazar no se borra nada.
+**Propuesta de borrado de un proyecto (plan § 7).** Tipo `proposed`, capacidad `todos_notion`, descripción con el nombre del proyecto y su número de TO-DOs ("Delete <proyecto> and its N TO-DOs"; "1 TO-DO" en singular). Su lote son llamadas `notion-delete-pages` con `user_confirmed: true`, de hasta 20 páginas cada una (el proyecto y todos sus TO-DOs, terminados incluidos). Al aceptar, cada llamada corre en exacto con sus argumentos idénticos; la inversa es un lote de `notion-restore-pages` con los IDs que confirma la respuesta del borrado (`notion_delete_inverse`), de a 20. Si una respuesta no tiene la forma confirmada, la llamada no tiene inversa y la propuesta queda aceptada pero `not_undoable`. Al rechazar no se borra nada.
 
 ```
 done ──undo ok──────────▶ undone
@@ -57,7 +57,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 - `todo_set_status`, `todos_refresh`, `project_create` y `project_finish` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat; solo agendan trabajo y el trabajo registra lo que escribe. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
 - Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
 - Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.
-- Escritura o borrado normal: `done`, con `call_json` canónico (`canonical_call_json`; un lote de varias llamadas, `canonical_calls_json`, es un arreglo JSON, y una sola llamada conserva la forma de objeto), `inverse_json` (o `None` si no es deshacible) y una descripción fija sin valores del input.
+- Escritura o borrado normal: `done`, con `call_json` canónico (`canonical_call_json`; un lote de varias llamadas, `canonical_calls_json`, es un arreglo JSON, y una sola llamada conserva la forma de objeto), `inverse_json` (o `None` si no es deshacible) y una descripción con el nombre cuando hay uno usable (F-03): "Created project <nombre>", "Added TO-DO <nombre>", "Finished project <nombre>", "Marked <nombre> as <estado>"; si no, la frase fija de `DESCRIPTIONS`. El nombre sale de la llamada que ejecuta o propone el backend, de la caché de TO-DOs o de la propuesta, nunca del texto del modelo; se colapsan los espacios y se corta a 80 caracteres. Nunca se loguea (D-050).
 - Nunca lanza: un error interno se loguea con el nombre de la excepción, sin contenido.
 
 **Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la(s) inversa(s) en `exact` (`BrainRequest(context=EXACT, exact_calls=(...))`, una o varias llamadas). Éxito solo si el filtro permitió **cada** llamada exacta **y** el registro recibió su respuesta: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed`, `partial` o `brain_error`). Tras un éxito, avisa al dueño de la acción con el callback `settled` (la app pide un Refresh de TO-DOs si la capacidad es `todos_notion`, D-057).
@@ -89,6 +89,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 ## Archivos clave
 
 - `registry.py`: `ActionsRegistry`, `ALLOWED_TRANSITIONS`, `DESCRIPTIONS` (frases fijas por herramienta), `canonical_call_json`, `is_connector_error`.
+- `describe.py`: `clip_name`, `named`, `describe_todo_status`, `describe_notion_write` (los nombres de las descripciones, F-03).
 - `changes.py`: `ActionChange`.
 - `service.py`: `ActionsService`, `ActionOutcome`.
 - Persistencia: `jarvis.store.repositories.ActionsRepository` (`transition`, `set_inverse`).
@@ -98,7 +99,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_actions_registry.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
+uv run pytest tests/test_actions_registry.py tests/test_actions_describe.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
 ```
 
 Usan FakeBrain con cassettes escritas en `tmp_path`, el filtro real, SQLite en `tmp_path` y un reloj falso (`tests/support_actions.py`). Ninguna prueba toca conectores ni la cuenta.

@@ -72,6 +72,7 @@ WRITES_BLOCKED_CODE = "todos_writes_blocked"
 WRITES_BLOCKED_REASON = "todos_notion is not released for production (D-028)"
 
 ScheduleRefresh = Callable[[], None]
+NOT_CONFIGURED = "not_configured"
 Page = tuple[tuple[NotionRow, ...], bool, str | None]
 
 
@@ -163,6 +164,11 @@ class TodosService:
             )
             return []
 
+    @property
+    def sources_configured(self) -> bool:
+        """False when the profile has no Notion sources or lacks one of the two bases (F-02)."""
+        return self._sources.todos is not None and self._sources.projects is not None
+
     def panel_data(self) -> dict[str, Any]:
         snapshot = self._load_snapshot()
         items = snapshot.items if snapshot is not None else ()
@@ -180,6 +186,7 @@ class TodosService:
             "updated_at": snapshot.refreshed_at if snapshot is not None else None,
             "pending_sync": len(self._queue.list_open(PENDING_KIND, include_syncing=True)),
             "stale": self._meta.get(STALE_KEY) == "1",
+            "sources_configured": self.sources_configured,
         }
 
     def _open_originals(self) -> dict[str, TodoStatus]:
@@ -236,6 +243,11 @@ class TodosService:
         outcome = await self._refresh()
         if outcome.ok:
             self._logger.info("todos refreshed", extra={"event": "todos", "reason": "ok"})
+        elif outcome.reason == NOT_CONFIGURED:
+            # Nothing was read, so the last good read is not a failed one: no stale flag (F-02).
+            self._logger.info(
+                "todos refresh skipped", extra={"event": "todos", "reason": outcome.reason}
+            )
         else:
             self._set_stale(True)
             self._logger.warning(
@@ -248,7 +260,7 @@ class TodosService:
         todos_config = self._sources.todos
         projects_config = self._sources.projects
         if todos_config is None or projects_config is None:
-            return RefreshOutcome(ok=False, reason="not_configured")
+            return RefreshOutcome(ok=False, reason=NOT_CONFIGURED)
         fetches = self._observation_fetches()
         todo_rows: list[NotionRow] = []
         project_rows: list[NotionRow] = []
@@ -424,6 +436,7 @@ class TodosService:
             dates=todos_config.dates,
             today=lambda: views.local_day(self._clock(), self._tz),
             batch_size=self._batch_size,
+            titles={todo.id: todo.name for todo in self.cached_todos()},
         )
         outcome = await sync_pending(deps)
         self._logger.info(

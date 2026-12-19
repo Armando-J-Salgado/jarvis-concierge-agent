@@ -15,10 +15,11 @@ in its own row, computed against what that batch will leave in Notion (``expecte
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+from jarvis.actions.describe import describe_todo_status
 from jarvis.actions.registry import ActionsRegistry, is_connector_error
 from jarvis.brain.base import ExactResult
 from jarvis.config.schemas import NotionDateProperties, NotionStatusMap
@@ -58,6 +59,8 @@ class SyncDeps:
     dates: NotionDateProperties
     today: Callable[[], date]
     batch_size: int = SYNC_BATCH_SIZE
+    # TO-DO id -> cached name, for the description of each record (F-03).
+    titles: Mapping[str, str] = field(default_factory=dict)
 
 
 def status_names(status_map: NotionStatusMap) -> dict[TodoStatus, str]:
@@ -136,7 +139,13 @@ async def sync_pending(deps: SyncDeps) -> SyncOutcome:
             with deps.transaction():
                 if ok:
                     deps.queue.delete(plan.item_id)
-                    deps.registry.record_done(plan.call, plan.inverse)
+                    deps.registry.record_done(
+                        plan.call,
+                        plan.inverse,
+                        describe_todo_status(
+                            deps.titles.get(plan.change.todo_id), plan.change.status
+                        ),
+                    )
                     uploaded += 1
                 else:
                     deps.queue.set_status(plan.item_id, "failed")

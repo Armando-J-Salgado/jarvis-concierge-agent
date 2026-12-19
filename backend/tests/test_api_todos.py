@@ -123,6 +123,7 @@ async def test_get_todos_answers_the_panel_shape_from_the_cache(
         "updated_at": None,
         "pending_sync": 0,
         "stale": False,
+        "sources_configured": True,
     }
 
 

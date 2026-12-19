@@ -355,3 +355,35 @@ def test_is_connector_error_recognizes_code_and_message() -> None:
     assert is_connector_error({"error": "boom"}) is True
     assert is_connector_error({"result": "ok"}) is False
     assert is_connector_error({"code": "only-code"}) is False
+
+
+def test_a_chat_write_is_named_by_the_describer_and_the_generic_phrase_is_kept_otherwise(
+    conn: sqlite3.Connection,
+) -> None:
+    clock = FakeClock()
+    named: list[str | None] = [None]
+    registry = ActionsRegistry(
+        ActionsRepository(conn),
+        clock=clock,
+        describe_write=lambda _call: named[0],
+    )
+    call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal"})
+    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_budget=None)
+
+    registry.record_executed(call, {"id": "evt_1"}, ctx)
+    named[0] = "Added TO-DO Check smoke output"
+    registry.record_executed(call, {"id": "evt_2"}, ctx)
+
+    descriptions = [row.description for row in all_actions(conn)]
+    assert descriptions == ["Created a calendar event", "Added TO-DO Check smoke output"]
+
+
+def test_record_done_uses_the_description_it_is_given(conn: sqlite3.Connection) -> None:
+    registry = ActionsRegistry(ActionsRepository(conn), clock=FakeClock())
+    call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal"})
+
+    registry.record_done(call, None, description="Finished project Review Smoke")
+    registry.record_done(call, None)
+
+    descriptions = [row.description for row in all_actions(conn)]
+    assert descriptions == ["Finished project Review Smoke", "Created a calendar event"]

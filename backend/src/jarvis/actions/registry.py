@@ -29,6 +29,8 @@ from jarvis.tools.names import (
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
+# A name for the description of a chat write (F-03), or None to keep the generic phrase.
+Describer = Callable[[ToolCall], str | None]
 
 PROPOSAL_TTL = timedelta(hours=24)
 ACTIONS_LOGGER = "jarvis.actions"
@@ -169,11 +171,13 @@ class ActionsRegistry:
         clock: Clock,
         catalog: Mapping[str, ToolSpec] = CATALOG,
         publish: Publisher | None = None,
+        describe_write: Describer | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
+        self._describe_write = describe_write
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -206,15 +210,26 @@ class ActionsRegistry:
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
-            description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+            description=self._description_of(call, spec),
             call_json=canonical_call_json(call),
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
         )
         self._announce(record)
 
-    def record_done(self, call: ToolCall, inverse: ToolCall | None) -> None:
-        """Register a write that the TO-DO sync made in Notion, with the inverse it built.
+    def _description_of(self, call: ToolCall, spec: ToolSpec) -> str:
+        if self._describe_write is not None:
+            named = self._describe_write(call)
+            if named is not None:
+                return named
+        return DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind])
+
+    def record_done(
+        self, call: ToolCall, inverse: ToolCall | None, description: str | None = None
+    ) -> None:
+        """Register a write that the TO-DO sync or a project operation made in Notion, with the
+        inverse it built. ``description`` names what was done (F-03); without it the generic
+        phrase of the tool is used.
 
         The sync knows the previous values (the cache), which the connector does not return, so
         it passes the inverse. Never raises: a failure only logs the exception name.
@@ -226,7 +241,8 @@ class ActionsRegistry:
             record = self._repo.add(
                 action_type="executed",
                 capability=str(spec.capability),
-                description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+                description=description
+                or DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
                 call_json=canonical_call_json(call),
                 inverse_json=canonical_call_json(inverse) if inverse is not None else None,
                 status="done",
