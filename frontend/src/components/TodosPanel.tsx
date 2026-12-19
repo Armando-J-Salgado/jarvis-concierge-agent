@@ -16,7 +16,9 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   const api = useApi();
   const { state, dispatch } = useDashboard();
   const [sending, setSending] = useState(false);
-  const [syncing, setSyncing] = useState(false);
+  // The reads counter when Sync was sent: Sync waits until a read (the result) arrives.
+  const [syncFrom, setSyncFrom] = useState<number | null>(null);
+  const syncing = syncFrom !== null && state.todosReads === syncFrom;
   const [error, setError] = useState<string | null>(null);
   const todos = state.todos;
   const blocked = state.todosBlocked;
@@ -55,16 +57,13 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   }
 
   function sync(): void {
-    setSyncing(true);
+    setSyncFrom(state.todosReads);
     setError(null);
-    api
-      .syncTodos()
-      .catch((failure: unknown) => {
-        setError(describeError(failure));
-      })
-      .finally(() => {
-        setSyncing(false);
-      });
+    api.syncTodos().catch((failure: unknown) => {
+      // Only a refused request ends the wait early; an accepted one waits for its result.
+      setSyncFrom(null);
+      setError(describeError(failure));
+    });
   }
 
   function changeStatus(todoId: string, status: TodoStatus): void {
@@ -89,7 +88,8 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   const pending = todos?.pending_sync ?? 0;
   const showEmpty = todos === null || todos.updated_at === null;
   const message = blocked ?? error;
-  const knownOriginal = (id: string): TodoStatus | undefined => state.todoOriginals[id];
+  const knownOriginal = (todo: TodoItem): TodoStatus | undefined =>
+    todo.original_status ?? state.todoOriginals[todo.id];
   const updated = formatUpdatedAt(todos?.updated_at ?? null);
 
   return (
@@ -141,7 +141,8 @@ export function TodosPanel({ className = "" }: { className?: string }) {
         <button
           type="button"
           onClick={sync}
-          disabled={pending === 0 || syncing || blocked !== null}
+          // Like Refresh: not while the queue is busy, nor until the result arrives.
+          disabled={pending === 0 || syncing || state.status.state !== "idle" || blocked !== null}
           className={BUTTON}
         >
           Sync
@@ -157,7 +158,7 @@ interface TodoListProps {
   items: TodoItem[];
   blocked: boolean;
   onChange: (todoId: string, status: TodoStatus) => void;
-  knownOriginal: (todoId: string) => TodoStatus | undefined;
+  knownOriginal: (todo: TodoItem) => TodoStatus | undefined;
 }
 
 function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: TodoListProps) {
@@ -173,7 +174,7 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
             key={todo.id}
             todo={todo}
             blocked={blocked}
-            original={knownOriginal(todo.id)}
+            original={knownOriginal(todo)}
             onChange={onChange}
           />
         ))}

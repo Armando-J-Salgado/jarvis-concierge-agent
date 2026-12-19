@@ -366,3 +366,17 @@ async def test_cancelled_change_returns_the_todo_to_its_original_status(
     item = harness.service.panel_data()["today"][0]
     assert item["status"] == "pending"
     assert item["pending_sync"] is False
+
+
+async def test_original_status_is_in_the_item_only_while_a_change_is_pending(
+    conn: sqlite3.Connection,
+) -> None:
+    # The original status lets the dashboard return a TO-DO after a reload (D-062).
+    harness = await _with_dated_todo(conn)
+    assert "original_status" not in harness.service.panel_data()["today"][0]
+
+    harness.service.set_status(todo_id(1), "finished")
+    assert harness.service.panel_data()["today"][0]["original_status"] == "pending"
+
+    harness.service.set_status(todo_id(1), "pending")
+    assert "original_status" not in harness.service.panel_data()["today"][0]

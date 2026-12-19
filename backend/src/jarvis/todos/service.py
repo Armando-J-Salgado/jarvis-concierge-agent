@@ -592,8 +592,8 @@ def _normalized(values: Sequence[str]) -> set[str]:
 
 def _panel_item(todo: Todo, day: date, originals: Mapping[str, TodoStatus]) -> dict[str, Any]:
     """One TO-DO for the panel and ``GET /todos``: its queue status, and ``pending_sync`` when a
-    change of it still waits to reach Notion (D-062)."""
-    return {
+    change of it still waits to reach Notion (D-062), with its ``original_status`` then."""
+    item: dict[str, Any] = {
         "id": todo.id,
         "name": todo.name,
         "project": todo.project,
@@ -603,6 +603,10 @@ def _panel_item(todo: Todo, day: date, originals: Mapping[str, TodoStatus]) -> d
         "url": todo.url,
         "pending_sync": todo.id in originals,
     }
+    if todo.id in originals:
+        # Only while a change waits: the status Notion has, to return the TO-DO (D-062).
+        item["original_status"] = originals[todo.id]
+    return item
 
 
 def _summary_block(

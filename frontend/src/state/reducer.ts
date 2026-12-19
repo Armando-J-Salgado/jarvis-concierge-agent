@@ -27,6 +27,8 @@ export interface DashboardState {
    * while the change waits to sync, so unchecking it can return it (D-062).
    */
   todoOriginals: Record<string, TodoStatus>;
+  /** Bumped by every TO-DO read (GET /todos or a `panel` event): the Sync control waits for it. */
+  todosReads: number;
   /** The reason the TO-DO writes are refused (D-028), or null while they are allowed. */
   todosBlocked: string | null;
 }
@@ -53,6 +55,7 @@ export function initialState(connection: ConnectionState): DashboardState {
     actionError: null,
     todos: null,
     todoOriginals: {},
+    todosReads: 0,
     todosBlocked: null,
   };
 }
@@ -84,7 +87,10 @@ function changeTodoStatus(
   if (state.todos === null || item === null) {
     return state;
   }
-  const knownOriginal = state.todoOriginals[todoId] ?? (item.pending_sync ? null : item.status);
+  const knownOriginal =
+    item.original_status ??
+    state.todoOriginals[todoId] ??
+    (item.pending_sync ? null : item.status);
   const cancels = knownOriginal !== null && knownOriginal === status;
   const originals = cancels
     ? keepOthers(state.todoOriginals, todoId)
@@ -114,7 +120,7 @@ function applyTodosRead(state: DashboardState, data: TodosData): DashboardState 
   const originals = Object.fromEntries(
     Object.entries(state.todoOriginals).filter(([id]) => open.has(id)),
   );
-  return { ...state, todos: data, todoOriginals: originals };
+  return { ...state, todos: data, todoOriginals: originals, todosReads: state.todosReads + 1 };
 }
 
 function clearIfSame(

@@ -13,6 +13,8 @@ export interface TodoItem {
   overdue: boolean;
   url: string;
   pending_sync: boolean;
+  /** Only while a change waits to sync: the status Notion has (D-062). */
+  original_status?: TodoStatus;
 }
 
 export interface TodosData {
@@ -41,7 +43,9 @@ function isTodoItem(value: unknown): value is TodoItem {
     (value["end_estimated"] === null || typeof value["end_estimated"] === "string") &&
     typeof value["overdue"] === "boolean" &&
     typeof value["url"] === "string" &&
-    typeof value["pending_sync"] === "boolean"
+    typeof value["pending_sync"] === "boolean" &&
+    (value["original_status"] === undefined ||
+      (typeof value["original_status"] === "string" && STATUSES.includes(value["original_status"])))
   );
 }
 

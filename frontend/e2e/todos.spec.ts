@@ -72,6 +72,23 @@ test("unchecking before the sync cancels the change, from the keyboard", async (
   await expect(todosPanel(page).getByText("0 changes to sync")).toBeVisible();
 });
 
+test("a checked TO-DO can be unchecked after a reload, and the change is cancelled", async ({
+  page,
+}) => {
+  await openDashboard(page);
+  const started = check(page, "Llamar al proveedor");
+  await expect(started).toBeVisible({ timeout: READ_TIMEOUT });
+  await started.click();
+  await expect(todosPanel(page).getByText("1 change to sync")).toBeVisible();
+
+  await page.reload();
+  await expect(started).toBeChecked({ timeout: READ_TIMEOUT });
+  await started.click();
+
+  await expect(started).not.toBeChecked();
+  await expect(todosPanel(page).getByText("0 changes to sync")).toBeVisible();
+});
+
 test("an order from the bar is answered under the sphere", async ({ page }) => {
   await openDashboard(page);
 

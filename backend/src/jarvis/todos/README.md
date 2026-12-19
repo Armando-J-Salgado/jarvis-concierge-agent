@@ -43,7 +43,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 ## Panel
 
-`panel_data()` → `{today, tomorrow, updated_at, pending_sync, stale}`. Cada TO-DO sale con `id`, `name`, `project`, `status` (el de la cola), `end_estimated`, `overdue` y `url`, y `pending_sync` (true si tiene un cambio que aún no subió). Lo mismo en `GET /todos`.
+`panel_data()` → `{today, tomorrow, updated_at, pending_sync, stale}`. Cada TO-DO sale con `id`, `name`, `project`, `status` (el de la cola), `end_estimated`, `overdue` y `url`, y `pending_sync` (true si tiene un cambio que aún no subió). Mientras hay un cambio, también `original_status` (el estado que tiene en Notion), para desmarcar tras recargar. Lo mismo en `GET /todos`.
 
 **D-062 (terminado sin sincronizar).** Un TO-DO marcado `finished` en la cola sigue en Hoy o Mañana por su fin estimado mientras su cambio esté `pending` o `syncing`: `views.today`/`tomorrow` lo clasifican con el estado previo al cambio (`_open_originals` → `views.effective`), y sale con `status: finished` y `pending_sync: true`. Tras una sincronización correcta deja de mostrarse; si falla, sigue. Los `finished` que llegan de Notion no se muestran. Se emite un evento `panel` (`panel: "todos"`) tras cada Refresh, cada cambio de estado y cada sincronización. Las herramientas locales reciben texto breve en inglés (`summary_text`).
 

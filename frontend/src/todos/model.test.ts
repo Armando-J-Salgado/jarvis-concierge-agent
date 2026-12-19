@@ -71,3 +71,21 @@ describe("changesText", () => {
     expect(changesText(3)).toBe("3 changes to sync");
   });
 });
+
+describe("parseTodosData: original_status", () => {
+  it("keeps a valid original status and drops an item whose original is not a status", () => {
+    const data = parseTodosData({
+      today: [
+        { ...GOOD, id: "a", status: "finished", pending_sync: true, original_status: "pending" },
+        { ...GOOD, id: "b", original_status: "archived" },
+      ],
+    });
+
+    expect(data.today.map((item) => item.id)).toEqual(["a"]);
+    expect(data.today[0]?.original_status).toBe("pending");
+  });
+
+  it("reads an item without the field as having no original", () => {
+    expect(parseTodosData({ today: [GOOD] }).today[0]?.original_status).toBeUndefined();
+  });
+});

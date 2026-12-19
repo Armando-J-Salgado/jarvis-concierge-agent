@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useReducer, type ReactNode } from "react";
+import { useEffect, useReducer, type Dispatch, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, WRITES_BLOCKED_CODE, type AcceptedOut, type ApiClient } from "../api/client";
 import { ApiContext, DashboardContext } from "../state/contexts";
-import { dashboardReducer, initialState } from "../state/reducer";
+import { dashboardReducer, initialState, type DashboardAction } from "../state/reducer";
 import { fakeApi } from "../test/fakeApi";
 import type { TodoItem, TodosData } from "../todos/model";
 import { TodosPanel } from "./TodosPanel";
@@ -32,8 +32,14 @@ function data(overrides: Partial<TodosData> = {}): TodosData {
 }
 
 /** The panel with the real reducer, so the optimistic changes and the events show as in the app. */
+/** Lets a test send the events and reads a real screen gets (a result, a status change). */
+const probe: { dispatch: Dispatch<DashboardAction> | null } = { dispatch: null };
+
 function Harness({ api, children }: { api: ApiClient; children: ReactNode }) {
   const [state, dispatch] = useReducer(dashboardReducer, initialState("open"));
+  useEffect(() => {
+    probe.dispatch = dispatch;
+  }, [dispatch]);
   return (
     <ApiContext.Provider value={api}>
       <DashboardContext.Provider value={{ state, dispatch }}>{children}</DashboardContext.Provider>
@@ -193,7 +199,36 @@ describe("TodosPanel: changing a status", () => {
     expect(screen.getByText("1 change to sync")).toBeTruthy();
   });
 
-  it("does not guess the original of a waiting change after a reload", async () => {
+  it("unchecking after a reload returns the status the payload carries (D-062)", async () => {
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({
+            today: [
+              item({
+                id: "a",
+                name: "Pagar luz",
+                status: "finished",
+                pending_sync: true,
+                original_status: "in_progress",
+              }),
+            ],
+            pending_sync: 1,
+          }),
+        ),
+      }),
+    );
+    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    expect(checkbox.disabled).toBe(false);
+
+    fireEvent.click(checkbox);
+
+    expect(api.setTodoStatus).toHaveBeenCalledWith("a", "in_progress");
+    expect(checkbox.checked).toBe(false);
+    expect(screen.getByText("0 changes to sync")).toBeTruthy();
+  });
+
+  it("waits for the original status when the payload does not carry it", async () => {
     renderPanel(
       fakeApi({
         getTodos: vi.fn(async () =>
@@ -296,5 +331,62 @@ describe("TodosPanel: Refresh", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
 
     expect(api.refreshTodos).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TodosPanel: Sync waits for its result", () => {
+  it("stays disabled after the request is accepted, until a read arrives", async () => {
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () => data({ pending_sync: 1 })),
+      }),
+    );
+    const sync = (await screen.findByRole("button", { name: "Sync" })) as HTMLButtonElement;
+    expect(sync.disabled).toBe(false);
+
+    fireEvent.click(sync);
+    await waitFor(() => expect(api.syncTodos).toHaveBeenCalledTimes(1));
+
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => {
+      probe.dispatch?.({ type: "todos-loaded", data: data({ pending_sync: 1 }) });
+    });
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("is disabled while the queue is not idle, as Refresh is", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ pending_sync: 2 })) }));
+    await screen.findByText("2 changes to sync");
+
+    await act(async () => {
+      probe.dispatch?.({
+        type: "event",
+        event: {
+          v: 1,
+          type: "status",
+          command_id: "c9",
+          ts: "2026-12-17T14:05:00Z",
+          payload: { state: "acting", position: null },
+        },
+      });
+    });
+
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("is enabled again when a refused request ends the wait", async () => {
+    renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () => data({ pending_sync: 1 })),
+        syncTodos: vi.fn(async () => {
+          throw new ApiError(429, "the command queue is full");
+        }),
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sync" }));
+
+    expect(await screen.findByText("the command queue is full")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
