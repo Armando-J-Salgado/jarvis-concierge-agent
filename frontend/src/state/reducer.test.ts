@@ -151,7 +151,7 @@ describe("dashboardReducer: other event types", () => {
     expect(apply(before, event("tool", { name: "t", allowed: true, reason: "", rule: "" }))).toEqual(
       before,
     );
-    expect(apply(before, event("panel", { panel: "todos", data: {} }))).toEqual(before);
+    expect(apply(before, event("panel", { panel: "other", data: {} }))).toEqual(before);
   });
 });
 
@@ -168,5 +168,73 @@ describe("dashboardReducer: connection and quota from the API", () => {
   it("stores the quota read from GET /quota, or null when unknown", () => {
     expect(dashboardReducer(initialState("open"), { type: "quota", quota: QUOTA }).quota).toEqual(QUOTA);
     expect(dashboardReducer(initialState("open"), { type: "quota", quota: null }).quota).toBeNull();
+  });
+});
+
+describe("dashboardReducer: the TO-DOs panel", () => {
+  const TODO = {
+    id: "a",
+    name: "Pagar luz",
+    project: null,
+    status: "pending",
+    end_estimated: "2026-12-17",
+    overdue: false,
+    url: "u",
+    pending_sync: false,
+  };
+  const READ = {
+    today: [TODO],
+    tomorrow: [],
+    updated_at: TS,
+    pending_sync: 0,
+    stale: false,
+  };
+
+  it("follows the panel events for the todos panel only", () => {
+    const state = apply(initialState("open"), event("panel", { panel: "todos", data: READ }));
+
+    expect(state.todos?.today.map((i) => i.id)).toEqual(["a"]);
+  });
+
+  it("shows a status change at once, with its original and one change to sync", () => {
+    const loaded = apply(initialState("open"), event("panel", { panel: "todos", data: READ }));
+
+    const changed = dashboardReducer(loaded, { type: "todo-status", todoId: "a", status: "finished" });
+
+    expect(changed.todos?.today[0]).toMatchObject({ status: "finished", pending_sync: true });
+    expect(changed.todos?.pending_sync).toBe(1);
+    expect(changed.todoOriginals).toEqual({ a: "pending" });
+  });
+
+  it("cancels the change when the status goes back to the original", () => {
+    const loaded = apply(initialState("open"), event("panel", { panel: "todos", data: READ }));
+    const changed = dashboardReducer(loaded, { type: "todo-status", todoId: "a", status: "finished" });
+
+    const back = dashboardReducer(changed, { type: "todo-status", todoId: "a", status: "pending" });
+
+    expect(back.todos?.today[0]).toMatchObject({ status: "pending", pending_sync: false });
+    expect(back.todos?.pending_sync).toBe(0);
+    expect(back.todoOriginals).toEqual({});
+  });
+
+  it("forgets the originals of changes that a panel event no longer shows as open", () => {
+    const loaded = apply(initialState("open"), event("panel", { panel: "todos", data: READ }));
+    const changed = dashboardReducer(loaded, { type: "todo-status", todoId: "a", status: "finished" });
+
+    const synced = apply(changed, event("panel", { panel: "todos", data: { ...READ, today: [] } }));
+
+    expect(synced.todoOriginals).toEqual({});
+  });
+
+  it("ignores a status change for a TO-DO that is not in the panel", () => {
+    const loaded = apply(initialState("open"), event("panel", { panel: "todos", data: READ }));
+
+    expect(dashboardReducer(loaded, { type: "todo-status", todoId: "zz", status: "finished" })).toEqual(loaded);
+  });
+
+  it("records a writes-blocked reason", () => {
+    const blocked = dashboardReducer(initialState("open"), { type: "todos-blocked", reason: "no" });
+
+    expect(blocked.todosBlocked).toBe("no");
   });
 });

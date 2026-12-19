@@ -168,13 +168,31 @@ class TodosService:
         items = snapshot.items if snapshot is not None else ()
         now = self._clock()
         day = views.local_day(now, self._tz)
+        originals = self._open_originals()
         return {
-            "today": [_panel_item(t, day) for t in views.today(items, now, self._tz)],
-            "tomorrow": [_panel_item(t, day) for t in views.tomorrow(items, now, self._tz)],
+            "today": [
+                _panel_item(t, day, originals) for t in views.today(items, now, self._tz, originals)
+            ],
+            "tomorrow": [
+                _panel_item(t, day, originals)
+                for t in views.tomorrow(items, now, self._tz, originals)
+            ],
             "updated_at": snapshot.refreshed_at if snapshot is not None else None,
             "pending_sync": len(self._queue.list_open(PENDING_KIND, include_syncing=True)),
             "stale": self._meta.get(STALE_KEY) == "1",
         }
+
+    def _open_originals(self) -> dict[str, TodoStatus]:
+        """TO-DO id -> the status Notion has for it, for each change still waiting to reach it
+        (pending or syncing). A waiting change's original is the newer one (D-062)."""
+        originals: dict[str, TodoStatus] = {}
+        for item in self._queue.list_open(PENDING_KIND, include_syncing=True):
+            change = _change_or_none(item)
+            if change is None:
+                continue
+            if change.todo_id not in originals or item.status != "syncing":
+                originals[change.todo_id] = change.original.status
+        return originals
 
     def summary_text(self) -> str:
         """A short text for the model (English, D-051). It answers from the cache only."""
@@ -187,12 +205,13 @@ class TodosService:
             )
         now = self._clock()
         day = views.local_day(now, self._tz)
-        today = views.today(snapshot.items, now, self._tz)
-        tomorrow = views.tomorrow(snapshot.items, now, self._tz)
+        originals = self._open_originals()
+        today = views.today(snapshot.items, now, self._tz, originals)
+        tomorrow = views.tomorrow(snapshot.items, now, self._tz, originals)
         return "\n".join(
             [
-                _summary_block("Today", today, day),
-                _summary_block("Tomorrow", tomorrow, day),
+                _summary_block("Today", today, day, originals),
+                _summary_block("Tomorrow", tomorrow, day, originals),
                 projects,
                 ids,
             ]
@@ -571,25 +590,34 @@ def _normalized(values: Sequence[str]) -> set[str]:
     return result
 
 
-def _panel_item(todo: Todo, day: date) -> dict[str, Any]:
-    return {
+def _panel_item(todo: Todo, day: date, originals: Mapping[str, TodoStatus]) -> dict[str, Any]:
+    """One TO-DO for the panel and ``GET /todos``: its queue status, and ``pending_sync`` when a
+    change of it still waits to reach Notion (D-062), with its ``original_status`` then."""
+    item: dict[str, Any] = {
         "id": todo.id,
         "name": todo.name,
         "project": todo.project,
         "status": todo.status,
         "end_estimated": todo.end_estimated.isoformat() if todo.end_estimated else None,
-        "overdue": views.is_overdue(todo, day),
+        "overdue": views.is_overdue(views.effective(todo, originals), day),
         "url": todo.url,
+        "pending_sync": todo.id in originals,
     }
+    if todo.id in originals:
+        # Only while a change waits: the status Notion has, to return the TO-DO (D-062).
+        item["original_status"] = originals[todo.id]
+    return item
 
 
-def _summary_block(title: str, todos: Sequence[Todo], day: date) -> str:
+def _summary_block(
+    title: str, todos: Sequence[Todo], day: date, originals: Mapping[str, TodoStatus]
+) -> str:
     if not todos:
         return f"{title}: nothing."
     lines = [f"{title} ({len(todos)}):"]
     for todo in todos:
         due = todo.end_estimated.isoformat() if todo.end_estimated else "no date"
-        overdue = ", overdue" if views.is_overdue(todo, day) else ""
+        overdue = ", overdue" if views.is_overdue(views.effective(todo, originals), day) else ""
         project = todo.project or "no project"
         lines.append(f"- {todo.name} ({project}), {todo.status}, due {due}{overdue}")
     return "\n".join(lines)

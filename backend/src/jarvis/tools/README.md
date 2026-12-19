@@ -26,7 +26,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
 - `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`), extractores de destino (ver "Formas de entrada de Notion") y extractores locales (`local_field`, `local_fixed`, destino `TargetKind` `local`). Fallan con `TargetError`.
 - `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios).
-- `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa.
+- `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa. El borrado de páginas (`notion-delete-pages`) se deshace con `notion-restore-pages` usando los ids que confirma la respuesta (`notion_delete_inverse`), y solo si todos fueron pedidos por la llamada.
 - `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
 - `provenance.py`: `Provenance.is_sandbox(target)` y `Provenance.observe(call, response, context)` sobre `ObservedResourcesRepository` (D-043). En `production` no registra nada. Reglas de Notion en la sección siguiente.
 - `filter.py`: `ToolFilter`, que une las capas.
@@ -47,7 +47,7 @@ Las formas de Notion son las capturadas en staging; los IDs de los fixtures son 
 | `notion_relation_or_none` | Igual, pero distingue relación vacía (`()`) de ilegible (`None`) | Lo usa Refresh de Projects para la relación con los TO-DOs (plan § 7) |
 | `notion_view_id` | `notion-create-view`: `view://<uuid>` | Id de la vista (debe aparecer una sola vez) |
 | `notion_updated_page_id`, `notion_restored_ids` | `notion-update-page` (`page_id`), `notion-restore-pages` (`results[].id`) | Ids |
-| `notion_deleted_ids` | `notion-delete-pages` confirmado | Siempre `None`: forma sin capturar (se captura en la feature 7) |
+| `notion_deleted_ids` | `notion-delete-pages` confirmado: `{"results": [{"id", "url", "title"}], "note"}` (forma capturada en staging) | Ids normalizados; la `url` debe nombrar la misma página. Cualquier otra forma: `None` (sin inversa). Lo usa `notion_delete_inverse` |
 
 Las fórmulas (`formulaResult://…`) se ignoran en las filas.
 

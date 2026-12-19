@@ -372,6 +372,17 @@ async def test_local_project_create_rejects_bad_arguments(
 # ---- accept, reject and undo of the deletion proposal -----------------------
 
 
+def _confirmed_answer(call: ToolCall) -> dict[str, Any]:
+    """A delete answers with the captured confirmed shape (D-049); any other call with ok."""
+    if call.name != NOTION_DELETE_PAGES:
+        return {"ok": True}
+    results = [
+        {"id": pid, "url": f"https://app.notion.com/p/{pid}", "title": "Page"}
+        for pid in call.input["page_ids"]
+    ]
+    return {"results": results, "note": "Moved to Trash."}
+
+
 class RecordingExactBrain:
     """Executes every authorized call of an exact order and records it (no connector)."""
 
@@ -387,7 +398,7 @@ class RecordingExactBrain:
             exact_budget=ExactBudget(list(request.exact_calls)),
         )
         for call in request.exact_calls:
-            self._registry.record_executed(call, {"ok": True}, ctx)
+            self._registry.record_executed(call, _confirmed_answer(call), ctx)
             yield ToolUse(name=call.name, allowed=True, reason="allowed", rule="allow")
 
     async def reset_session(self) -> None:

@@ -88,3 +88,51 @@ describe("createApiClient", () => {
     await expect(api.getActions()).rejects.toMatchObject({ status: 500, message: "HTTP 500" });
   });
 });
+
+describe("createApiClient: TO-DO routes", () => {
+  it("reads GET /todos and drops malformed items", async () => {
+    const fetchMock = recordingFetch(
+      jsonResponse(200, {
+        today: [
+          { id: "a", name: "Pagar luz", project: null, status: "pending", end_estimated: null, overdue: false, url: "u", pending_sync: false },
+          { id: "b", name: 3 },
+        ],
+        tomorrow: [],
+        updated_at: null,
+        pending_sync: 0,
+        stale: false,
+      }),
+    );
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const data = await api.getTodos();
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/todos");
+    expect(data.today.map((item) => item.id)).toEqual(["a"]);
+  });
+
+  it("sends a status change and the sync to their routes", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { id: "a", status: "finished" }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.setTodoStatus("a", "finished");
+    await api.syncTodos();
+
+    const [statusUrl, statusInit] = fetchMock.mock.calls[0] ?? [];
+    expect(statusUrl).toBe("/todos/a/status");
+    expect(JSON.parse(String(statusInit?.body))).toEqual({ status: "finished" });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/todos/sync");
+  });
+
+  it("keeps the code and the reason of a writes-blocked refusal", async () => {
+    const refused = jsonResponse(403, {
+      detail: { code: "todos_writes_blocked", reason: "todos_notion is not released" },
+    });
+    const api = createApiClient({ token: "tok", fetch: recordingFetch(refused) });
+
+    const failure = await api.setTodoStatus("a", "finished").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 403, code: "todos_writes_blocked", message: "todos_notion is not released" });
+  });
+});

@@ -12,8 +12,10 @@ from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
     GMAIL_UPDATE_MESSAGE_LABELS,
     NOTION_DELETE_PAGES,
+    NOTION_RESTORE_PAGES,
 )
-from jarvis.tools.responses import calendar_event_id, notion_created_ids
+from jarvis.tools.responses import calendar_event_id, notion_created_ids, notion_deleted_ids
+from jarvis.tools.targets import TargetError, normalize_notion_id
 
 Inverse = Callable[[Mapping[str, Any], Any], ToolCall | None]
 
@@ -64,3 +66,30 @@ def notion_create_inverse(input: Mapping[str, Any], response: Any) -> ToolCall |
     if not ids:
         return None
     return ToolCall(NOTION_DELETE_PAGES, {"page_ids": ids, "user_confirmed": True})
+
+
+def notion_delete_inverse(input: Mapping[str, Any], response: Any) -> ToolCall | None:
+    """Inverse of ``notion-delete-pages``: restore the pages the confirmed response names.
+
+    The ids come from the response (what Notion moved to the Trash, D-049), and every one of them
+    must be a page the call asked for. Otherwise there is no inverse and the action is not undoable.
+    """
+    deleted = notion_deleted_ids(response)
+    if deleted is None:
+        return None
+    asked = _requested_ids(input.get("page_ids"))
+    if asked is None or not set(deleted) <= asked:
+        return None
+    return ToolCall(NOTION_RESTORE_PAGES, {"page_ids": deleted})
+
+
+def _requested_ids(value: Any) -> set[str] | None:
+    if not isinstance(value, list):
+        return None
+    ids: set[str] = set()
+    for item in value:
+        try:
+            ids.add(normalize_notion_id(item))
+        except TargetError:
+            return None
+    return ids

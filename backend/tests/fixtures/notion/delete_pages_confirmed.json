@@ -1,0 +1,15 @@
+{
+  "results": [
+    {
+      "id": "6f47a8b9-c0d1-e2f3-a4b5-c6d7e8f9a0b1",
+      "url": "https://app.notion.com/p/6f47a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
+      "title": "Tarea de prueba"
+    },
+    {
+      "id": "7a58b9c0-d1e2-f3a4-b5c6-d7e8f9a0b1c2",
+      "url": "https://app.notion.com/p/7a58b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
+      "title": "Proyecto de prueba"
+    }
+  ],
+  "note": "Moved to Trash. Restore them with notion-restore-pages if needed."
+}

@@ -311,7 +311,13 @@ async def test_notion_delete_proposal_is_refused_outside_exact_and_accepted_insi
     registry = make_registry(conn, clock)
     make_observed(conn).add("notion", SANDBOX_PAGE, "test")
     cassettes = tmp_path / "cassettes"
-    exact_cassette(cassettes, response={})
+    confirmed = {
+        "results": [
+            {"id": SANDBOX_PAGE, "url": f"https://app.notion.com/p/{SANDBOX_PAGE}", "title": "P"}
+        ],
+        "note": "Moved to Trash.",
+    }
+    exact_cassette(cassettes, response=confirmed)
     chat_cassette(
         cassettes,
         "delete.yaml",

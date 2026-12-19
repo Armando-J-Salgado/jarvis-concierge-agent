@@ -28,7 +28,7 @@ export function Dashboard() {
   const thinking = THINKING_STATES.has(state.status.state);
 
   return (
-    <div className="flex min-h-dvh flex-col gap-4 bg-slate-950 bg-[radial-gradient(ellipse_at_top,_#1e293b,_#020617_70%)] p-4 text-slate-100">
+    <div className="flex min-h-dvh flex-col gap-4 bg-slate-950 bg-[radial-gradient(ellipse_at_top,_#1e293b,_#020617_70%)] p-4 text-slate-100 lg:h-dvh lg:overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Jarvis</h1>
         <div className="flex items-center gap-3">
@@ -61,10 +61,11 @@ export function Dashboard() {
         </div>
       </header>
 
-      <main className="grid flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-4">
-          <ActionsPanel />
-          <Panel id="news-title" title="News">
+      <main className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
+        {/* Wireframe (docs/Wireframe/Dashboard.drawio.png): the tall panels on top, the short ones below. */}
+        <div className="flex min-h-0 flex-col gap-4">
+          <ActionsPanel className="flex-[3]" />
+          <Panel id="news-title" title="News" className="flex-[1]">
             <LaterPhase />
           </Panel>
         </div>
@@ -83,9 +84,9 @@ export function Dashboard() {
           </div>
         </section>
 
-        <div className="flex flex-col gap-4">
-          <TodosPanel />
-          <Panel id="dates-title" title="Dates">
+        <div className="flex min-h-0 flex-col gap-4">
+          <TodosPanel className="flex-[3]" />
+          <Panel id="dates-title" title="Dates" className="flex-[1]">
             <LaterPhase />
           </Panel>
         </div>

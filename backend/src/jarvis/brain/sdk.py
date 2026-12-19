@@ -434,17 +434,25 @@ def _translate(message: Message) -> list[BrainEvent]:
 def _exact_instruction(calls: Sequence[ToolCall]) -> str:
     """The fixed text sent to the model for an exact batch: those calls in that order, and nothing
     else (D-055). The model only chooses the tool; the arguments that run are the authorized ones
-    (D-059), so the instruction does not ask for a wrapper."""
+    (D-059), so the instruction does not ask for a wrapper.
+
+    If a tool of the batch is not loaded yet, the instruction gives the one literal ToolSearch
+    query to make, with the distinct names of the batch (D-061): once, and only then. No other
+    way of searching is allowed.
+    """
     listed = "; ".join(
         f"{number}. {call.name} with arguments {_payload(call)}"
         for number, call in enumerate(calls, start=1)
     )
+    names = ",".join(dict.fromkeys(call.name for call in calls))
+    query = json.dumps({"query": f"select:{names}"}, ensure_ascii=False)
     return (
         "Call these tools, each exactly once and in this order. Pass each JSON object as the "
         "tool's arguments, as top-level fields; do not wrap it in a key or a string. "
-        f"Calls: {listed}. If a listed tool is not available yet, load it first with ToolSearch "
-        "using a select: query with its exact name, then call it. Do not call Skill or any other "
-        "tool, and do not write anything else."
+        f"Calls: {listed}. If any of these tools is not loaded yet, make one ToolSearch call with "
+        f"exactly these arguments: {query}. Make that ToolSearch call once, and only if a tool is "
+        "missing; never search in any other way. Do not call Skill or any other tool, and do not "
+        "write anything else."
     )
 
 

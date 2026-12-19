@@ -334,9 +334,55 @@ def test_restored_ids_are_none_when_malformed(response: Any) -> None:
     assert notion_restored_ids(response) is None
 
 
-def test_deleted_ids_interpret_nothing_until_the_shape_is_captured() -> None:
+def test_deleted_ids_read_the_confirmed_results_of_the_captured_shape() -> None:
+    assert notion_deleted_ids(_fixture("delete_pages_confirmed.json")) == [
+        "6f47a8b9c0d1e2f3a4b5c6d7e8f9a0b1",
+        "7a58b9c0d1e2f3a4b5c6d7e8f9a0b1c2",
+    ]
+
+
+def test_deleted_ids_are_none_for_the_unconfirmed_answer() -> None:
     assert notion_deleted_ids(_fixture("delete_pages_unconfirmed.json")) is None
-    assert notion_deleted_ids({"deleted": [PAGE]}) is None
+
+
+def _confirmed(**changes: Any) -> dict[str, Any]:
+    response = _fixture("delete_pages_confirmed.json")
+    response.update(changes)
+    return response
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        None,
+        "text",
+        {"deleted": [PAGE]},
+        {"results": []},
+        {"results": "x", "note": "n"},
+        _confirmed(note=None),
+        _confirmed(note=3),
+        _confirmed(results=[{"id": PAGE, "url": "https://app.notion.com/p/" + PAGE}]),
+        _confirmed(results=[{"id": "not-a-notion-id", "url": "x", "title": "x"}]),
+        _confirmed(results=[{"id": 12, "url": "x", "title": "x"}]),
+        _confirmed(results=["6f47a8b9c0d1e2f3a4b5c6d7e8f9a0b1"]),
+    ],
+)
+def test_deleted_ids_are_none_when_the_shape_is_unexpected(response: Any) -> None:
+    assert notion_deleted_ids(response) is None
+
+
+def test_deleted_ids_refuse_a_result_whose_url_names_another_page() -> None:
+    response = _confirmed(
+        results=[
+            {
+                "id": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+                "url": "https://example.com/x",
+                "title": "x",
+            }
+        ]
+    )
+
+    assert notion_deleted_ids(response) is None
 
 
 # ---- calendar create_event (created event id) --------------------------------

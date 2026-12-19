@@ -11,7 +11,7 @@ Carpeta de trabajo de QA. El Reviewer la usa al cerrar cada fase (`.claude/agent
 | `ws_client.py` | Cliente mínimo del servidor local (uv script): envía una orden y muestra sus eventos. Lo usa el smoke. |
 | `REPORT_TEMPLATE.md` | Plantilla del reporte que escribe el Reviewer en `reports/`. |
 | `run-integration.ps1` | Pruebas de integración de la fase (`-Phase`). La fase 1 corre `pytest -m integration` del backend (FakeBrain). |
-| `run-e2e.ps1` | Pruebas e2e con Playwright contra el FakeBrain (`-Phase`, `-Headed`). Hoy es un marcador. |
+| `run-e2e.ps1` | Pruebas e2e con Playwright (Chromium) contra el FakeBrain (`-Phase`, `-Headed`). Fase 2: el panel de TO-DOs (`frontend/e2e`). |
 | `reports/` | Reportes del Reviewer: `reports/<fase>-<AAAA-MM-DD>.md`. Se commitean. |
 | `artifacts/` | Capturas y logs de las pruebas. Ignorada por Git; el reporte cita sus rutas. |
 
@@ -29,7 +29,17 @@ powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2 -Headed
 - `-Headed` (solo e2e) muestra el navegador; por defecto corre sin ventana.
 - Códigos de salida previstos: `0` todo verde, `1` hay fallas, `2` entorno no listo (falta Node, uv, Python 3.12, navegadores de Playwright o dependencias del backend).
 
-`run-integration.ps1` solo para la fase 1 corre las pruebas: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para las demás fases imprime `no integration tests for phase <n>` y sale con `0`. `run-e2e.ps1` sigue siendo marcador: imprime `no e2e tests yet (phase 2)` y sale con `0`.
+`run-integration.ps1` solo para la fase 1 corre las pruebas: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para las demás fases imprime `no integration tests for phase <n>` y sale con `0`. `run-e2e.ps1` para la fase 2 corre `frontend/e2e` (Playwright, Chromium). Para las demás fases imprime `no e2e tests for phase <n>` y sale con `0`. Sus pasos:
+
+1. Comprueba uv, Node, el paquete `@playwright/test` (`npm ci`) y Chromium (`npx playwright install chromium`); si falta algo, sale con `2`.
+2. Reconstruye `frontend/dist` si falta o es más viejo que `frontend/src`.
+3. Busca un puerto libre entre 8801 y 8810 (nunca el 8765 de un Jarvis real). Si no hay, sale con `2`.
+4. Prepara una carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes y bases observadas). Nunca usa `data/`.
+5. Arranca `uv run python -m jarvis` en `backend/` con `JARVIS_BRAIN=fake` y la carpeta temporal; espera a `/health`.
+6. Corre `npx playwright test --reporter=list` con `JARVIS_E2E_BASE_URL` del puerto.
+7. Detiene el árbol de procesos del backend (también si falla algo o si se cayó a mitad) y borra la carpeta temporal (token, base y logs).
+
+Artefactos: solo capturas de las fallas, en `frontend/test-results/` (ignorada por Git). No hay trazas ni informe HTML: una traza registra las cabeceras de cada petición y ahí viaja el token (D-046).
 
 ## Prueba de integración de la fase 1
 
