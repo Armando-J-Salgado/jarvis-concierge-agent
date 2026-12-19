@@ -490,6 +490,6 @@ def test_migration_three_allows_syncing_and_keeps_the_queue_rows(tmp_path: Path)
         assert len(rows) == 1
         assert rows[0].payload_json == '{"todo_id": "a"}'
         assert repo.set_status(rows[0].id, "syncing") is True
-        assert MetaRepository(connection).get("schema_version") == "3"
+        assert MetaRepository(connection).get("schema_version") == "4"
     finally:
         connection.close()

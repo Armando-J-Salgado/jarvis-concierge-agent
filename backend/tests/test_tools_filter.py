@@ -81,10 +81,17 @@ def _filter(
     observed = FakeObserved(
         (("notion", OBS_NOTION), ("gmail_message", "obs-msg"), ("gmail_thread", "obs-thr"))
     )
+    # Production (D-064): its root is ROOT too, and its own store observes OBS_NOTION.
+    production_observed = FakeObserved((("notion", OBS_NOTION),))
     return ToolFilter(
         catalog=catalog,
         releases=releases or Releases(),
-        provenance=Provenance(sandbox, observed),
+        provenance=Provenance(
+            sandbox,
+            observed,
+            production_root=ROOT,
+            production_observed=production_observed,
+        ),
         jarvis_created_events=_owned,
     )
 
@@ -658,10 +665,15 @@ def _matrix_cases() -> list[Any]:
     return cases
 
 
-def _expected_allow(category: str, profile: str, released: bool) -> bool:
+def _expected_allow(category: str, profile: str, released: bool, capability: Capability) -> bool:
     if profile == "staging":
         return category in ("sandbox", "observed")
-    return released and category != "invalid"
+    if not released or category == "invalid":
+        return False
+    if capability is Capability.TODOS_NOTION:
+        # Production Notion writes stay inside the Jarvis page tree (D-064).
+        return category in ("sandbox", "observed")
+    return True
 
 
 @pytest.mark.parametrize(
@@ -682,7 +694,8 @@ def test_write_matrix(
 
     decision = tool_filter.decide(call, context)
 
-    assert decision.allow is _expected_allow(category, profile, released), decision.reason
+    expected = _expected_allow(category, profile, released, capability)
+    assert decision.allow is expected, decision.reason
 
 
 def test_a_write_with_no_destination_is_rejected_in_staging() -> None:

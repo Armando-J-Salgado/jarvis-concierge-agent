@@ -212,6 +212,37 @@ class ObservedResourcesRepository:
         ]
 
 
+class ProductionObservedResourcesRepository:
+    """Observed ids of production (D-064). Fails closed: a missing or unreadable table reads as
+    empty (nothing observed, so every write is rejected) and records nothing. The next Refresh
+    observes the bases again."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def add(self, resource_type: str, resource_id: str, source_tool: str) -> bool:
+        try:
+            cursor = self._conn.execute(
+                "INSERT OR IGNORE INTO production_observed_resources "
+                "(resource_type, resource_id, source_tool, observed_at) VALUES (?, ?, ?, ?)",
+                (resource_type, resource_id, source_tool, _iso(_now())),
+            )
+        except sqlite3.Error:
+            return False
+        return cursor.rowcount == 1
+
+    def has(self, resource_type: str, resource_id: str) -> bool:
+        try:
+            row = self._conn.execute(
+                "SELECT 1 FROM production_observed_resources "
+                "WHERE resource_type = ? AND resource_id = ?",
+                (resource_type, resource_id),
+            ).fetchone()
+        except sqlite3.Error:
+            return False
+        return row is not None
+
+
 # ---- cache -------------------------------------------------------------------
 
 

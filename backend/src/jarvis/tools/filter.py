@@ -10,7 +10,9 @@ The first layer that rejects wins; its ``rule`` names it:
    apply in exact, and the "exact only" rules pass there.
 5. ``profile``: reads pass. A write needs readable destinations (both profiles), then
    sandbox membership in staging (D-027, D-043) or a released capability in production
-   (D-028). Applies in exact too.
+   (D-028). In production, a released Notion write also needs every destination inside the
+   tree of the production root (D-064); other capabilities keep the release alone. Applies in
+   exact too.
 
 Any unexpected error rejects the call with ``rule="internal_error"`` (fail closed).
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
@@ -109,9 +111,13 @@ class ToolFilter:
                 return allow("staging write inside the sandbox")
             return deny("destination is outside the staging sandbox", "profile")
 
-        if _is_released(self._releases, spec.capability):
-            return allow("production write with the capability released")
-        return deny("capability is not released for production", "profile")
+        if not _is_released(self._releases, spec.capability):
+            return deny("capability is not released for production", "profile")
+        if spec.capability is Capability.TODOS_NOTION and not all(
+            self._provenance.is_production_destination(target) for target in destinations
+        ):
+            return deny("destination is outside the Jarvis page", "profile")
+        return allow("production write with the capability released")
 
 
 def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:

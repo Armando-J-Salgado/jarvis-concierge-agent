@@ -57,6 +57,7 @@ from jarvis.todos.sync import (
 )
 from jarvis.tools.catalog import CATALOG
 from jarvis.tools.model import Kind, ToolCall
+from jarvis.tools.provenance import ObservedResourceStore
 from jarvis.tools.responses import NotionRow, notion_query_rows
 from jarvis.tools.targets import TargetError, normalize_notion_id
 
@@ -111,7 +112,6 @@ class TodosService:
         conn: sqlite3.Connection,
         *,
         sources: NotionSources,
-        staging: bool,
         writes_allowed: bool,
         run_exact: ExactRunner,
         registry: ActionsRegistry,
@@ -120,12 +120,13 @@ class TodosService:
         schedule: ScheduleRefresh,
         tz: tzinfo | None = None,
         batch_size: int = SYNC_BATCH_SIZE,
+        observed: ObservedResourceStore | None = None,
     ) -> None:
+        """``observed`` is the store of the profile's observed ids (staging by default, D-064)."""
         if batch_size < 1:
             raise ValueError("the sync batch size must be at least 1")
         self._conn = conn
         self._sources = sources
-        self._staging = staging
         self._writes_allowed = writes_allowed
         self._exact = run_exact
         self._registry = registry
@@ -137,7 +138,7 @@ class TodosService:
         self._cache = CacheRepository(conn)
         self._queue = QueueRepository(conn)
         self._meta = MetaRepository(conn)
-        self._observed = ObservedResourcesRepository(conn)
+        self._observed = observed if observed is not None else ObservedResourcesRepository(conn)
         self._logger = logging.getLogger(TODOS_LOGGER)
 
     @property
@@ -304,9 +305,8 @@ class TodosService:
         return RefreshOutcome(ok=False, reason="too_many_pages")
 
     def _observation_fetches(self) -> list[ToolCall]:
-        """In staging, each base must be observed before its rows can be written (plan § 6)."""
-        if not self._staging:
-            return []
+        """Each base must be observed before its rows can be written, in both profiles (plan § 6,
+        D-064): the fetch registers the base and its data sources in the store of the profile."""
         calls: list[ToolCall] = []
         for config in (self._sources.todos, self._sources.projects):
             if config is None:

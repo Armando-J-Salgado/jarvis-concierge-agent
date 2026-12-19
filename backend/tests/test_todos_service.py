@@ -30,7 +30,12 @@ from support_todos import (
     todo_row,
 )
 
-from jarvis.store.repositories import CacheRepository, ObservedResourcesRepository, QueueRepository
+from jarvis.store.repositories import (
+    CacheRepository,
+    ObservedResourcesRepository,
+    ProductionObservedResourcesRepository,
+    QueueRepository,
+)
 from jarvis.todos.service import InvalidStatusError, UnknownTodoError, WritesBlockedError
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import NOTION_FETCH, NOTION_QUERY_DATA_SOURCES
@@ -90,12 +95,38 @@ async def test_observed_bases_are_not_fetched_again(conn: sqlite3.Connection) ->
     assert [call.name for call in harness.exact.batches[0]] == [NOTION_QUERY_DATA_SOURCES] * 2
 
 
-async def test_production_never_fetches_for_observation(conn: sqlite3.Connection) -> None:
-    harness = Harness(conn, FakeClock(), staging=False)
+async def test_production_fetches_unobserved_bases_first(conn: sqlite3.Connection) -> None:
+    # D-064: production observes its bases too, in its own store (plan § 6).
+    harness = Harness(conn, FakeClock(), observed=ProductionObservedResourcesRepository(conn))
+
+    outcome = await harness.service.refresh()
+
+    assert outcome.ok is True
+    first = harness.exact.batches[0]
+    assert [(call.name, dict(call.input)) for call in first[:2]] == [
+        (NOTION_FETCH, {"id": TODO_DB}),
+        (NOTION_FETCH, {"id": PROJECT_DB}),
+    ]
+
+
+async def test_production_observed_bases_are_not_fetched_again(conn: sqlite3.Connection) -> None:
+    observed = ProductionObservedResourcesRepository(conn)
+    for resource in (TODO_DB, TODO_DS, PROJECT_DB, PROJECT_DS):
+        observed.add("notion", resource, "notion-fetch")
+    harness = Harness(conn, FakeClock(), observed=observed)
 
     await harness.service.refresh()
 
     assert NOTION_FETCH not in [call.name for call in harness.exact.batches[0]]
+
+
+async def test_staging_observations_do_not_count_for_production(conn: sqlite3.Connection) -> None:
+    _observe_all(conn)
+    harness = Harness(conn, FakeClock(), observed=ProductionObservedResourcesRepository(conn))
+
+    await harness.service.refresh()
+
+    assert [call.name for call in harness.exact.batches[0]].count(NOTION_FETCH) == 2
 
 
 async def test_pagination_asks_for_the_next_page_with_its_cursor(conn: sqlite3.Connection) -> None:

@@ -107,6 +107,23 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE queue_new RENAME TO queue",
         ),
     ),
+    (
+        4,
+        # Production provenance (D-064) lives apart from the staging one (D-043): an id observed in
+        # one profile never counts in the other. Same shape as observed_resources.
+        (
+            """
+            CREATE TABLE production_observed_resources (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                resource_type TEXT NOT NULL,
+                resource_id   TEXT NOT NULL,
+                source_tool   TEXT NOT NULL,
+                observed_at   TEXT NOT NULL,
+                UNIQUE (resource_type, resource_id)
+            )
+            """,
+        ),
+    ),
 )
 
 
