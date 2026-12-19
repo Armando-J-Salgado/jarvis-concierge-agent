@@ -299,3 +299,70 @@ async def test_failed_query_is_a_failed_refresh_that_keeps_the_cache_and_marks_s
     assert outcome.reason == "failed"
     assert harness.panels()[-1]["stale"] is True
     assert list(harness.service.cached_todos()) == []
+
+
+# ---- D-062: a finished change waiting to sync stays visible -------------------
+
+
+async def _with_dated_todo(conn: sqlite3.Connection, update_status: Any = "executed") -> Harness:
+    _observe_all(conn)
+    rows = [todo_row(1, "Tarea", end=TODAY.isoformat())]
+    clock = FakeClock(_local_day(TODAY))
+    harness = Harness(conn, clock, respond=notion_script(rows, update_status=update_status))
+    await harness.service.refresh()
+    harness.events.clear()
+    return harness
+
+
+async def test_finished_change_stays_visible_with_pending_sync_until_it_is_sent(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _with_dated_todo(conn)
+
+    harness.service.set_status(todo_id(1), "finished")
+
+    data = harness.panels()[-1]
+    assert [item["id"] for item in data["today"]] == [todo_id(1)]
+    assert data["today"][0]["status"] == "finished"
+    assert data["today"][0]["pending_sync"] is True
+
+
+async def test_a_todo_without_open_changes_has_pending_sync_false(conn: sqlite3.Connection) -> None:
+    harness = await _with_dated_todo(conn)
+
+    assert harness.service.panel_data()["today"][0]["pending_sync"] is False
+
+
+async def test_finished_change_is_hidden_after_a_successful_sync(conn: sqlite3.Connection) -> None:
+    harness = await _with_dated_todo(conn)
+    harness.service.set_status(todo_id(1), "finished")
+
+    await harness.service.sync()
+
+    data = harness.service.panel_data()
+    assert data["today"] == []
+    assert data["pending_sync"] == 0
+
+
+async def test_a_failed_sync_keeps_the_finished_change_visible(conn: sqlite3.Connection) -> None:
+    harness = await _with_dated_todo(conn, update_status="failed")
+    harness.service.set_status(todo_id(1), "finished")
+
+    await harness.service.sync()
+
+    data = harness.service.panel_data()
+    assert [item["id"] for item in data["today"]] == [todo_id(1)]
+    assert data["today"][0]["pending_sync"] is True
+
+
+async def test_cancelled_change_returns_the_todo_to_its_original_status(
+    conn: sqlite3.Connection,
+) -> None:
+    harness = await _with_dated_todo(conn)
+    harness.service.set_status(todo_id(1), "finished")
+
+    harness.service.set_status(todo_id(1), "pending")
+
+    item = harness.service.panel_data()["today"][0]
+    assert item["status"] == "pending"
+    assert item["pending_sync"] is False

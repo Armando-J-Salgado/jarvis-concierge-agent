@@ -89,3 +89,32 @@ def test_is_overdue_marks_only_open_todos_whose_estimate_passed() -> None:
     assert not is_overdue(_todo("b", end=DAY), DAY)
     assert not is_overdue(_todo("c", status="finished", end=DAY - timedelta(days=1)), DAY)
     assert not is_overdue(_todo("d"), DAY)
+
+
+def test_finished_with_a_change_waiting_to_sync_shows_as_before_the_change() -> None:
+    # D-062: the queue says finished, but Notion still has it pending and due today.
+    queued = [_todo("cambio", status="finished", end=DAY)]
+
+    names = [todo.name for todo in today(queued, NOON, TZ, {"cambio": "pending"})]
+
+    assert names == ["cambio"]
+    assert [todo.name for todo in today(queued, NOON, TZ)] == []
+
+
+def test_waiting_change_keeps_its_day_in_tomorrow() -> None:
+    queued = [_todo("manana", status="finished", end=DAY + timedelta(days=1))]
+
+    assert [todo.name for todo in tomorrow(queued, NOON, TZ, {"manana": "in_progress"})] == [
+        "manana"
+    ]
+
+
+def test_effective_only_changes_a_finished_todo_that_has_an_open_change() -> None:
+    from jarvis.todos.views import effective
+
+    finished = _todo("fin", status="finished", end=DAY)
+    pending = _todo("pen", status="pending", end=DAY)
+
+    assert effective(finished, {"fin": "pending"}).status == "pending"
+    assert effective(finished, {}).status == "finished"
+    assert effective(pending, {"pen": "in_progress"}).status == "pending"
