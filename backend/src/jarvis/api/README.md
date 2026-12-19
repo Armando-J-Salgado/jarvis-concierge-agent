@@ -21,6 +21,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `ws.py`: el WebSocket de eventos.
+- `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `todos: TodosService`).
 
 ## Flujo de una orden
@@ -81,6 +82,7 @@ Los errores al cliente son frases fijas en inglés (D-051). Un cuerpo inválido 
 Desde `backend/`:
 
 ```powershell
+uv run pytest tests/test_api_static.py                       # dashboard: meta con token, CSP, assets, sin dist
 uv run pytest tests/test_api_security.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
 uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
 uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre

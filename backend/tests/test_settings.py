@@ -39,6 +39,7 @@ def test_defaults_are_the_documented_ones() -> None:
     assert settings.session_idle_minutes == 30
     assert settings.data_dir == REPO_ROOT / "data"
     assert settings.config_dir == REPO_ROOT / "config"
+    assert settings.frontend_dist == REPO_ROOT / "frontend" / "dist"
 
 
 def test_default_paths_do_not_depend_on_cwd(
