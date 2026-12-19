@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import { reloadPage } from "../config/page";
 
@@ -36,7 +36,7 @@ class FakeSocket implements SocketLike {
 
 const createSocket: SocketFactory = (url) => new FakeSocket(url);
 
-function renderDashboard(token: string | null = "tok-123", api = fakeApi()) {
+function mountDashboard(token: string | null = "tok-123", api = fakeApi()) {
   render(
     <DashboardProvider token={token} api={api} createSocket={createSocket}>
       <Dashboard />
@@ -45,26 +45,40 @@ function renderDashboard(token: string | null = "tok-123", api = fakeApi()) {
   return api;
 }
 
+/** Mounts the dashboard and waits until its socket exists (the ticket request comes first). */
+async function renderDashboard(token: string | null = "tok-123", api = fakeApi()) {
+  mountDashboard(token, api);
+  if (token !== null) {
+    await waitFor(() => expect(FakeSocket.last).not.toBeNull());
+  }
+  return api;
+}
+
+beforeEach(() => {
+  FakeSocket.last = null;
+});
+
 function socket(): FakeSocket {
   if (FakeSocket.last === null) throw new Error("no socket");
   return FakeSocket.last;
 }
 
 describe("dashboard with the WebSocket", () => {
-  it("connects with the token and never reads Notion on open (D-057)", async () => {
-    const api = renderDashboard();
+  it("connects with a one-time ticket, never the token, and never reads Notion on open (D-057)", async () => {
+    const api = await renderDashboard();
 
     act(() => {
       socket().onopen?.();
     });
 
-    expect(socket().url).toContain("/ws?token=tok-123");
+    expect(socket().url).toContain("/ws?ticket=ticket-1");
+    expect(socket().url).not.toContain("tok-123");
     await waitFor(() => expect(api.getQuota).toHaveBeenCalled());
     expect(api.refreshTodos).not.toHaveBeenCalled();
   });
 
   it("shows the answer under the sphere and the thinking state", async () => {
-    renderDashboard();
+    await renderDashboard();
     act(() => {
       socket().onopen?.();
     });
@@ -85,7 +99,7 @@ describe("dashboard with the WebSocket", () => {
   });
 
   it("sends an order from the bar and shows its queue position", async () => {
-    const api = renderDashboard();
+    const api = await renderDashboard();
     act(() => {
       socket().onopen?.();
     });
@@ -104,8 +118,8 @@ describe("dashboard with the WebSocket", () => {
     expect(screen.queryByText("Queued at position 1")).toBeNull();
   });
 
-  it("says it is reconnecting after a drop", () => {
-    renderDashboard();
+  it("says it is reconnecting after a drop", async () => {
+    await renderDashboard();
     act(() => {
       socket().onopen?.();
     });
@@ -117,8 +131,8 @@ describe("dashboard with the WebSocket", () => {
     expect(screen.getByText("Reconnecting…")).toBeTruthy();
   });
 
-  it("explains a refused token and does not retry", () => {
-    renderDashboard();
+  it("explains a refused token and does not retry", async () => {
+    await renderDashboard();
     act(() => {
       socket().onclose?.({ code: 1008 });
     });
@@ -126,14 +140,14 @@ describe("dashboard with the WebSocket", () => {
     expect(screen.getByText("Session expired — reload the page")).toBeTruthy();
   });
 
-  it("says there is no token when the page has none", () => {
-    renderDashboard(null);
+  it("says there is no token when the page has none", async () => {
+    await renderDashboard(null);
 
     expect(screen.getByText(/No session token in this page/)).toBeTruthy();
   });
 
-  it("disables the Daily summary button until its phase", () => {
-    renderDashboard();
+  it("disables the Daily summary button until its phase", async () => {
+    await renderDashboard();
 
     const button = screen.getByRole("button", { name: "Daily summary" });
     expect(button.hasAttribute("disabled")).toBe(true);
@@ -141,21 +155,21 @@ describe("dashboard with the WebSocket", () => {
   });
 });
 
-describe("token probe after a drop", () => {
-  function dropped(api: ReturnType<typeof fakeApi>) {
-    renderDashboard("tok-123", api);
+describe("ticket after a drop", () => {
+  async function dropped(api: ReturnType<typeof fakeApi>) {
+    await renderDashboard("tok-123", api);
     act(() => {
       socket().onclose?.({ code: 1006 });
     });
   }
 
-  it("stops and shows a persistent message with Reload when GET /quota answers 401", async () => {
+  it("stops and shows a persistent message with Reload when POST /ws/ticket answers 401", async () => {
     const api = fakeApi({
-      getQuota: vi.fn(async () => {
+      requestSocketTicket: vi.fn(async () => {
         throw new ApiError(401, "missing or invalid token");
       }),
     });
-    dropped(api);
+    mountDashboard("tok-123", api);
 
     await waitFor(() => {
       expect(screen.getByText("Session expired — reload the page")).toBeTruthy();
@@ -164,28 +178,29 @@ describe("token probe after a drop", () => {
     expect(reloadPage).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps reconnecting when GET /quota answers 200", async () => {
-    const api = fakeApi();
-    dropped(api);
-
-    await waitFor(() => expect(api.getQuota).toHaveBeenCalled());
-    expect(screen.getByText("Reconnecting…")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
-  });
-
-  it("keeps reconnecting when the server cannot be reached", async () => {
+  it("keeps reconnecting when POST /ws/ticket cannot reach the server", async () => {
     const api = fakeApi({
-      getQuota: vi.fn(async () => {
+      requestSocketTicket: vi.fn(async () => {
         throw new TypeError("Failed to fetch");
       }),
     });
-    dropped(api);
+    mountDashboard("tok-123", api);
 
-    await waitFor(() => expect(api.getQuota).toHaveBeenCalled());
+    await waitFor(() => expect(api.requestSocketTicket).toHaveBeenCalledTimes(1));
     await act(async () => {
       await Promise.resolve();
     });
     expect(screen.getByText("Reconnecting…")).toBeTruthy();
     expect(screen.queryByText("Session expired — reload the page")).toBeNull();
+  });
+
+  it("asks for a new ticket after a drop and never shows the token", async () => {
+    const api = fakeApi();
+    await dropped(api);
+
+    await waitFor(() => expect(api.requestSocketTicket).toHaveBeenCalledTimes(2));
+    expect(FakeSocket.last?.url).toContain("ticket=ticket-1");
+    expect(FakeSocket.last?.url).not.toContain("tok-123");
+    expect(screen.getByText("Reconnecting…")).toBeTruthy();
   });
 });

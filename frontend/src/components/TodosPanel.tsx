@@ -102,8 +102,14 @@ export function TodosPanel({ className = "" }: { className?: string }) {
           Refresh
         </button>
       </div>
-      {todos?.stale === true && (
+      {todos?.sources_configured === false && (
+        <p className="text-sm text-amber-200">Notion sources are not configured for this profile</p>
+      )}
+      {todos?.stale === true && todos.updated_at !== null && (
         <p className="text-sm text-amber-200">The last Refresh failed; showing the last good read.</p>
+      )}
+      {todos?.stale === true && todos.updated_at === null && (
+        <p className="text-sm text-amber-200">The last Refresh failed.</p>
       )}
       {message !== null && (
         <p role="alert" className="text-sm text-rose-300">
@@ -113,7 +119,9 @@ export function TodosPanel({ className = "" }: { className?: string }) {
       {showEmpty && (
         <div>
           <p className="text-sm text-slate-400">No TO-DOs loaded yet</p>
-          <p className="text-sm text-slate-500">Press Refresh to read them from Notion.</p>
+          {todos?.sources_configured !== false && (
+            <p className="text-sm text-slate-500">Press Refresh to read them from Notion.</p>
+          )}
         </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">

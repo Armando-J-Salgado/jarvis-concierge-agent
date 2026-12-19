@@ -20,6 +20,7 @@ describe("parseTodosData", () => {
       updated_at: "2026-12-17T14:05:00Z",
       pending_sync: 2,
       stale: true,
+      sources_configured: false,
     });
 
     expect(data).toEqual({
@@ -28,6 +29,7 @@ describe("parseTodosData", () => {
       updated_at: "2026-12-17T14:05:00Z",
       pending_sync: 2,
       stale: true,
+      sources_configured: false,
     });
   });
 
@@ -46,6 +48,7 @@ describe("parseTodosData", () => {
       updated_at: null,
       pending_sync: 0,
       stale: false,
+      sources_configured: true,
     });
     expect(parseTodosData({ today: "x", pending_sync: "3" }).today).toEqual([]);
   });

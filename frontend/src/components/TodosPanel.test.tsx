@@ -27,6 +27,7 @@ function data(overrides: Partial<TodosData> = {}): TodosData {
     updated_at: "2026-12-17T14:05:00Z",
     pending_sync: 0,
     stale: false,
+    sources_configured: true,
     ...overrides,
   };
 }
@@ -55,6 +56,45 @@ function renderPanel(api: ApiClient) {
   );
   return api;
 }
+
+describe("TodosPanel: messages about the last read (F-02)", () => {
+  it("says the sources are not configured, without the failed-read text and without a Refresh hint", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ sources_configured: false })) }));
+
+    expect(await screen.findByText("Notion sources are not configured for this profile")).toBeTruthy();
+    expect(screen.queryByText(/The last Refresh failed/)).toBeNull();
+    expect(screen.queryByText("Press Refresh to read them from Notion.")).toBeNull();
+  });
+
+  it("says the last Refresh failed and keeps the last good read when there was one", async () => {
+    renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({ stale: true, updated_at: "2026-12-17T14:05:00Z", today: [item({ id: "a", name: "Antes" })] }),
+        ),
+      }),
+    );
+
+    expect(await screen.findByText("The last Refresh failed; showing the last good read.")).toBeTruthy();
+    expect(screen.getByText("Antes")).toBeTruthy();
+  });
+
+  it("says only that the Refresh failed when there has never been a good read", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ stale: true, updated_at: null })) }));
+
+    expect(await screen.findByText("The last Refresh failed.")).toBeTruthy();
+    expect(screen.queryByText(/last good read/)).toBeNull();
+    expect(screen.queryByText("Notion sources are not configured for this profile")).toBeNull();
+  });
+
+  it("shows neither message on a healthy panel", async () => {
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data()) }));
+
+    expect(await screen.findByText("Nothing for today")).toBeTruthy();
+    expect(screen.queryByText(/not configured/)).toBeNull();
+    expect(screen.queryByText(/The last Refresh failed/)).toBeNull();
+  });
+});
 
 describe("TodosPanel: reads and empty states", () => {
   it("reads the cache on open and never asks Notion for a Refresh by itself", async () => {

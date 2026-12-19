@@ -400,3 +400,8 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-19 · Decidió: Claude · Estado: vigente
 - Contexto: Las vistas Hoy/Mañana (plan § 6) ocultan los `finished`. Con la cola local, un TO-DO marcado como terminado desaparecía del panel antes de subir a Notion: no se podía desmarcar con un clic y la prueba e2e del plan (§ 9: marcar → recargar → sigue marcado) no podía cumplirse.
 - Decisión: Un TO-DO con un cambio en la cola que todavía no subió (`pending` o `syncing`) se muestra en la lista que le corresponde por su fin estimado (como si no estuviera terminado), con su estado en cola y la marca `pending_sync: true`. Desmarcarlo vuelve al estado original y cancela el cambio (la cola ya lo hace). Tras una sincronización correcta, el terminado deja de mostrarse; se deshace desde el panel de acciones. Los `finished` que llegan de Notion siguen sin mostrarse.
+
+### D-063 · El dashboard abre el WebSocket con un ticket de un solo uso
+2026-12-19 · Decidió: Claude · Estado: vigente
+- Contexto: En el cierre de la fase 2, el Reviewer vio el token de la sesión en la consola de Chromium: cuando falla el WebSocket, el navegador imprime la URL `ws://…/ws?token=<token>`. El token también podría quedar en historiales o en logs de acceso. Amplía D-046 y D-058.
+- Decisión: El dashboard pide un ticket con `POST /ws/ticket` (protegida por el token, como el resto de la API) y abre `/ws?ticket=<ticket>`. El ticket es aleatorio, vale una sola vez y caduca a los 30 segundos; un ticket usado, caducado o desconocido se rechaza como un token inválido. El backend sigue aceptando `?token=` para los clientes que no son navegador (`ws_client.py`, scripts). Los tickets viven solo en memoria y no se loguean.

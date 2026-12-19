@@ -7,6 +7,7 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
   return {
     postCommand: vi.fn(async () => ({ command_id: "c1", position: 1 })),
     getQuota: vi.fn(async () => null),
+    requestSocketTicket: vi.fn(async () => "ticket-1"),
     getActions: vi.fn(async () => []),
     undoAction: vi.fn(async () => ({ command_id: "c2", position: 1 })),
     acceptAction: vi.fn(async () => ({ command_id: "c3", position: 1 })),

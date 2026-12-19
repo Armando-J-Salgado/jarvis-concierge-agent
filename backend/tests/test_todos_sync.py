@@ -299,3 +299,13 @@ async def test_rows_left_syncing_by_a_dead_process_are_sent_again_after_restart(
     assert outcome.uploaded == 1
     assert len(_update_calls(restarted)) == 1
     assert QueueRepository(conn).list_open("todo_status", include_syncing=True) == []
+
+
+async def test_a_synced_change_names_the_todo_in_its_record(conn: sqlite3.Connection) -> None:
+    harness = await _refreshed(conn, [todo_row(1, "Terminar", "In progress")])
+    harness.service.set_status(todo_id(1), "finished")
+
+    await harness.service.sync()
+
+    (action,) = _done(conn)
+    assert action.description == "Marked Terminar as finished"

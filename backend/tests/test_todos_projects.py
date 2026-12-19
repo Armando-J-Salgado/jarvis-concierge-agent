@@ -514,3 +514,26 @@ async def test_accepting_the_deletion_in_production_without_the_release_is_rejec
     assert outcome == ActionOutcome(ok=False, status="failed", reason="profile")
     stored = ActionsRepository(conn).get(proposal.id)
     assert stored is not None and stored.inverse_json is None
+
+
+async def test_create_names_the_project_in_its_record(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    _, projects = build(conn, clock)
+
+    await projects.create("Review Smoke", None)
+
+    assert [action.description for action in done(conn)] == ["Created project Review Smoke"]
+
+
+async def test_finish_names_the_project_and_the_proposal_counts_its_todos(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    harness, projects = build(conn, clock, respond=responder(project=project_row(1)))
+    await _refreshed(harness)
+
+    await projects.finish(PROJECT_ID)
+
+    assert [action.description for action in done(conn)] == ["Finished project Sandbox Project A"]
+    [proposal] = pending(conn)
+    assert proposal.description == "Delete Sandbox Project A and its 1 TO-DO"

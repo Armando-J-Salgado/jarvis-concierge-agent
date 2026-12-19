@@ -31,6 +31,8 @@ export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 export interface ApiClient {
   postCommand(text: string): Promise<AcceptedOut>;
   getQuota(): Promise<QuotaPayload | null>;
+  /** A one-time ticket for the WebSocket (`POST /ws/ticket`, D-063). */
+  requestSocketTicket(): Promise<string>;
   getActions(): Promise<ActionOut[]>;
   undoAction(actionId: number): Promise<AcceptedOut>;
   acceptAction(actionId: number): Promise<AcceptedOut>;
@@ -118,6 +120,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     async getQuota() {
       const body = await request<QuotaPayload | { status: "unknown" }>("GET", "/quota");
       return isUnknownQuota(body) ? null : body;
+    },
+    async requestSocketTicket() {
+      const body = await request<{ ticket: string; expires_in: number }>("POST", "/ws/ticket");
+      return body.ticket;
     },
     getActions: () => request<ActionOut[]>("GET", "/actions"),
     undoAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/undo`),
