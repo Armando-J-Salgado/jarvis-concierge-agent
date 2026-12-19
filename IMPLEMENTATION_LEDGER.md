@@ -4,7 +4,7 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
-Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal: 1 % / 0 %
+Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal: 10 % / 2 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -13,8 +13,8 @@ Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal:
 | Llamadas exactas en lote y herramientas locales | terminada | Coder | feature/exact-lote | #27 | 2026-12-17 | Lote exacto con cupo por llamada; herramientas locales `mcp__jarvis__*`; extractores con las formas reales de entrada; respuestas MCP normalizadas en el ToolGate. Smoke real OK: 4 TO-DOs + 1 proyecto leídos y 9 recursos observados. `config/staging/fuentes-notion.yaml` escrito por el Orchestrator |
 | TO-DOs: lectura, caché, cola local y sincronización | terminada | Coder | feature/todos-backend | #28 | 2026-12-17 | Refresh por vistas guardadas "Jarvis · Open" (D-060), cola local con cambios en vuelo, sync en lotes de 5, production sin escrituras. D-059: en exacto se ejecuta el input autorizado. Smoke real en staging OK: Refresh (4 en Hoy), marcar, sincronizar (Start (actual) = hoy en Notion), deshacer (fecha borrada) |
 | Proyectos de Notion: crear, finalizar y eliminar con propuesta | terminada | Coder | feature/proyectos-notion | #29 | 2026-12-19 | Implementada y en verde (1455 tests, rama sin PR). Smoke real en staging OK: crear proyecto por orden (con tablero), crear TO-DO por orden, finalizar (deshacible) + propuesta, aceptar borrado (proyecto + TO-DO a la papelera), deshacer (restaura), deshacer finalizar. D-061: en exacto se carga la herramienta con ToolSearch select. D-059 a D-061 aprobadas por el usuario (2026-12-19). Pendiente para la feature 7: parsear el borrado confirmado (forma ya capturada) y que Haiku no intente ToolSearch en lotes de solo lectura |
-| Dashboard base: distribución, barra de órdenes, cuota y acciones | en curso | Coder | feature/dashboard-base | — | 2026-12-19 | Coder lanzado |
-| Panel de TO-DOs y pruebas e2e | pendiente | Coder | feature/panel-todos | — | — | — |
+| Dashboard base: distribución, barra de órdenes, cuota y acciones | terminada | Coder | feature/dashboard-base | #30 | 2026-12-19 | Frontend nuevo servido por FastAPI con el token (D-058), CSP estricta. Probado en Chromium real: órdenes, cola, sesión caducada con Reload. 91 tests de frontend |
+| Panel de TO-DOs y pruebas e2e | en curso | Coder | feature/panel-todos | — | 2026-12-19 | D-062: un terminado sin sincronizar sigue visible. Incluye el lector del borrado confirmado y la instrucción de ToolSearch en lotes de lectura |
 | Cierre de la fase: Reviewer, smoke real y PR a master | pendiente | Orchestrator + Reviewer | — | — | — | — |
 
 ## Bloqueos y dudas abiertas
