@@ -1,0 +1,153 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, createApiClient } from "./client";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function recordingFetch(response: Response) {
+  const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => response.clone());
+  return fetchMock;
+}
+
+describe("createApiClient", () => {
+  it("sends the token in X-Jarvis-Token and the order as JSON to POST /command", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c1", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const accepted = await api.postCommand("hola");
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/command");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("X-Jarvis-Token")).toBe("tok");
+    expect(JSON.parse(String(init?.body))).toEqual({ text: "hola" });
+    expect(accepted).toEqual({ command_id: "c1", position: 1 });
+  });
+
+  it("calls the undo, accept and reject routes of an action", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c2", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.undoAction(7);
+    await api.acceptAction(8);
+    await api.rejectAction(9);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/actions/7/undo",
+      "/actions/8/accept",
+      "/actions/9/reject",
+    ]);
+  });
+
+  it("only refreshes TO-DOs with an explicit POST /todos/refresh", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c3", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.refreshTodos();
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/todos/refresh");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+  });
+
+  it("reads the actions and the quota with GET", async () => {
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(jsonResponse(200, []))
+      .mockResolvedValueOnce(jsonResponse(200, { status: "unknown" }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    expect(await api.getActions()).toEqual([]);
+    expect(await api.getQuota()).toBeNull();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/actions", "/quota"]);
+  });
+
+  it("turns a refused request into an ApiError with the server's fixed sentence", async () => {
+    const api = createApiClient({
+      token: "tok",
+      fetch: recordingFetch(jsonResponse(429, { detail: "the command queue is full" })),
+    });
+
+    await expect(api.postCommand("hola")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      message: "the command queue is full",
+    });
+    await expect(api.postCommand("hola")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("falls back to the status code when the body has no sentence", async () => {
+    const api = createApiClient({
+      token: "tok",
+      fetch: recordingFetch(new Response("x", { status: 500 })),
+    });
+
+    await expect(api.getActions()).rejects.toMatchObject({ status: 500, message: "HTTP 500" });
+  });
+});
+
+describe("createApiClient: TO-DO routes", () => {
+  it("reads GET /todos and drops malformed items", async () => {
+    const fetchMock = recordingFetch(
+      jsonResponse(200, {
+        today: [
+          { id: "a", name: "Pagar luz", project: null, status: "pending", end_estimated: null, overdue: false, url: "u", pending_sync: false },
+          { id: "b", name: 3 },
+        ],
+        tomorrow: [],
+        updated_at: null,
+        pending_sync: 0,
+        stale: false,
+      }),
+    );
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const data = await api.getTodos();
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/todos");
+    expect(data.today.map((item) => item.id)).toEqual(["a"]);
+  });
+
+  it("sends a status change and the sync to their routes", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { id: "a", status: "finished" }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.setTodoStatus("a", "finished");
+    await api.syncTodos();
+
+    const [statusUrl, statusInit] = fetchMock.mock.calls[0] ?? [];
+    expect(statusUrl).toBe("/todos/a/status");
+    expect(JSON.parse(String(statusInit?.body))).toEqual({ status: "finished" });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/todos/sync");
+  });
+
+  it("keeps the code and the reason of a writes-blocked refusal", async () => {
+    const refused = jsonResponse(403, {
+      detail: { code: "todos_writes_blocked", reason: "todos_notion is not released" },
+    });
+    const api = createApiClient({ token: "tok", fetch: recordingFetch(refused) });
+
+    const failure = await api.setTodoStatus("a", "finished").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 403, code: "todos_writes_blocked", message: "todos_notion is not released" });
+  });
+});
+
+describe("requestSocketTicket", () => {
+  it("POSTs /ws/ticket with the token and returns only the ticket (D-063)", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { ticket: "abc", expires_in: 30 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const ticket = await api.requestSocketTicket();
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/ws/ticket");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("X-Jarvis-Token")).toBe("tok");
+    expect(ticket).toBe("abc");
+  });
+});

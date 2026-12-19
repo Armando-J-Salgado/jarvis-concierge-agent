@@ -6,7 +6,7 @@ Configuración de Jarvis por perfil (D-027, D-040, D-045). Cada archivo YAML se 
 
 | Archivo | Para qué | Quién lo cambia |
 | --- | --- | --- |
-| `fuentes-notion.yaml` | Bases de Notion que Jarvis lee, con el mapa de estados y las cuatro propiedades de fecha (D-002) | El usuario, con su aprobación |
+| `fuentes-notion.yaml` | Estructura de Notion que Jarvis lee (v2, D-054): página raíz, base de proyectos (`projects`) y base global de TO-DOs (`todos`), con sus IDs, la vista guardada `open_view_url` de cada base (obligatoria desde v2 con D-060: Refresh la lee en modo `view`; la base va en la ruta y `v=` es la vista), el mapa de estados, las cuatro propiedades de fecha (D-002) y, en `projects`, `todos_property`: la relación de cada proyecto con sus TO-DOs (plan § 7). Sin `todos_property`, finalizar un proyecto no propone borrarlo y lo dice. Solo lectura: Jarvis no lo escribe | El usuario, con su aprobación |
 | `reglas-correo.yaml` | Reglas de correo: importante, informativo, basura y ofertas de interés | El usuario, con su aprobación |
 | `intereses-noticias.yaml` | Temas y sitios para el resumen de titulares (3 a 5 por tema) | El usuario |
 | `liberaciones.yaml` | Capacidades de escritura liberadas para `production`, con fecha y decisión (D-028) | Solo con aprobación del usuario y una decisión registrada en `DECISIONS.md` |

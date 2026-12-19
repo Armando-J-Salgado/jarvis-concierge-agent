@@ -181,8 +181,8 @@ async def test_undo_runs_the_inverse_and_marks_the_action_undone(
 
     assert outcome == ActionOutcome(ok=True, status="undone", reason=None)
     assert record_of(conn, action_id).status == "undone"
-    assert [request.exact_call for request in brain.requests] == [
-        ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
+    assert [request.exact_calls for request in brain.requests] == [
+        (ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"}),)
     ]
     assert [(c.action_id, c.status, c.reason) for c in changes] == [(action_id, "undone", None)]
 
@@ -311,7 +311,13 @@ async def test_notion_delete_proposal_is_refused_outside_exact_and_accepted_insi
     registry = make_registry(conn, clock)
     make_observed(conn).add("notion", SANDBOX_PAGE, "test")
     cassettes = tmp_path / "cassettes"
-    exact_cassette(cassettes, response={})
+    confirmed = {
+        "results": [
+            {"id": SANDBOX_PAGE, "url": f"https://app.notion.com/p/{SANDBOX_PAGE}", "title": "P"}
+        ],
+        "note": "Moved to Trash.",
+    }
+    exact_cassette(cassettes, response=confirmed)
     chat_cassette(
         cassettes,
         "delete.yaml",

@@ -8,20 +8,24 @@ from starlette.requests import HTTPConnection
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue
+from jarvis.api.tickets import TicketStore
 from jarvis.events.bus import EventBus
 from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
+from jarvis.todos.service import TodosService
 
 
 @dataclass(frozen=True)
 class Services:
     settings: Settings
     token: str
+    tickets: TicketStore
     bus: EventBus
     queue: CommandQueue
     actions: ActionsService
     registry: ActionsRegistry
     actions_repo: ActionsRepository
+    todos: TodosService
 
 
 def get_services(connection: HTTPConnection) -> Services:

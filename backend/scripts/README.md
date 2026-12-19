@@ -15,3 +15,14 @@ uv run python scripts/brain_smoke.py
 ```
 
 Gasta cuota de la cuenta personal (unas pocas órdenes con Sonnet). Ver `src/jarvis/brain/README.md`, sección de smoke manual.
+
+## Smoke del lote exacto (feature 3, fase 2)
+
+- `exact_batch_smoke.py`: arma un lote exacto con Haiku sobre el sandbox de staging (lee `config/staging/fuentes-notion.yaml`): `notion-fetch` de la base de TO-DOs y de la de Projects, una lectura de la vista guardada "Jarvis · Open" de cada base (modo `view`, `open_view_url` de `fuentes-notion.yaml`, D-060) y el stub `mcp__jarvis__todos_list`. Imprime solo nombres de herramienta, la decisión del filtro (`allowed`, `rule`), si cada llamada se ejecutó y cuántas filas devolvió cada consulta. Nunca imprime contenido (D-050).
+
+```powershell
+uv run python scripts/exact_batch_smoke.py --dry-run   # solo imprime el plan; no arranca el cerebro
+uv run python scripts/exact_batch_smoke.py             # corre el lote real (cuenta personal, staging; gasta cuota y usa conectores)
+```
+
+El `--dry-run` no toca conectores ni gasta cuota. La corrida real usa los conectores de Notion: solo la hace el Orchestrator o el usuario, nunca el Coder.

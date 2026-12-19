@@ -9,7 +9,9 @@ import datetime as dt
 import re
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from jarvis.tools.targets import notion_view_url_ids
 
 DECISION_ID_PATTERN = re.compile(r"D-[0-9]{3}")
 
@@ -38,15 +40,51 @@ class NotionDateProperties(_Schema):
     end_actual: str
 
 
-class NotionDatabase(_Schema):
-    id: str
-    name: str
+def _check_view_url(value: str) -> str:
+    """The saved view Refresh reads (D-060): a Notion URL with the base in its path and ``v=``."""
+    if notion_view_url_ids(value) is None:
+        raise ValueError(
+            "open_view_url must be a notion.so or app.notion.com view URL with the database "
+            "in the path and a v= view id in the query"
+        )
+    return value
+
+
+class NotionProjects(_Schema):
+    """The Projects base: one row per project (D-053, D-054). Refresh reads its saved view
+    ``open_view_url`` in mode ``view`` (D-060). ``todos_property`` is the relation of each project
+    to the TO-DOs (the inverse of ``Project``); without it, finishing a project proposes no
+    deletion (plan § 7)."""
+
+    database_id: str
+    data_source_id: str
+    open_view_url: str
+    status_map: NotionStatusMap
+    todos_property: str | None = None
+
+    _check_open_view_url = field_validator("open_view_url")(_check_view_url)
+
+
+class NotionTodos(_Schema):
+    """The global TO-DOs base: one row per TO-DO (D-053, D-054). Refresh reads its saved view
+    ``open_view_url`` in mode ``view`` (D-060)."""
+
+    database_id: str
+    data_source_id: str
+    open_view_url: str
+    project_property: str
     status_map: NotionStatusMap
     dates: NotionDateProperties
 
+    _check_open_view_url = field_validator("open_view_url")(_check_view_url)
+
 
 class NotionSources(_Schema):
-    databases: tuple[NotionDatabase, ...] = ()
+    """``fuentes-notion.yaml`` (v2, D-054). A missing file means every part is unset."""
+
+    root_page_id: str | None = None
+    projects: NotionProjects | None = None
+    todos: NotionTodos | None = None
 
 
 # ---- reglas-correo.yaml ------------------------------------------------------

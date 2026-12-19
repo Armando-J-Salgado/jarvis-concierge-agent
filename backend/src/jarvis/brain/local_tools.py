@@ -1,0 +1,140 @@
+"""Jarvis local tools for the brain: an in-process MCP server named ``jarvis`` (D-056).
+
+The model sees them as ``mcp__jarvis__<tool>``. They go through the same ``ToolFilter`` as any
+other tool (D-041): they are catalogued in ``tools/catalog.py`` with their capability and
+destination. Their handlers are injected: the TO-DO handlers (``jarvis.todos.handlers``) are wired
+by the application; ``stub_handlers()`` answers every call with a fixed stub (tests and smoke).
+Projects (plan § 7) are wired the same way by ``jarvis.todos.handlers.project_handlers``.
+
+A handler receives the tool arguments as a dict and returns a JSON-able value. A handler that
+raises turns into an error result for the model; its message never reaches the logs, only its
+exception class name (D-050).
+"""
+
+import json
+import logging
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
+
+from jarvis.brain.hooks import BRAIN_LOGGER
+from jarvis.tools.names import LOCAL_SERVER_NAME
+
+LocalHandler = Callable[[dict[str, Any]], Awaitable[Any]]
+LocalHandlers = Mapping[str, LocalHandler]
+
+_OBJECT_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
+
+
+@dataclass(frozen=True)
+class _Spec:
+    """The fixed face of one local tool: its short name, what it says, and its input schema."""
+
+    name: str
+    description: str
+    schema: dict[str, Any]
+
+
+_SPECS: tuple[_Spec, ...] = (
+    _Spec(
+        "todos_list",
+        "List the TO-DOs from Jarvis's local cache. This does not call Notion.",
+        _OBJECT_SCHEMA,
+    ),
+    _Spec(
+        "todo_set_status",
+        "Change the status of one TO-DO. It goes through the same local queue as the dashboard.",
+        {
+            "type": "object",
+            "properties": {
+                "todo_id": {"type": "string"},
+                "status": {"type": "string", "enum": ["pending", "in_progress", "finished"]},
+            },
+            "required": ["todo_id", "status"],
+        },
+    ),
+    _Spec(
+        "todos_refresh",
+        "Ask for a fresh read of the TO-DOs from Notion.",
+        _OBJECT_SCHEMA,
+    ),
+    _Spec(
+        "project_create",
+        "Create a project in Notion, with its board of TO-DOs. It is created after this order.",
+        {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "end_estimated": {"type": "string", "description": "YYYY-MM-DD, optional"},
+            },
+            "required": ["name"],
+        },
+    ),
+    _Spec(
+        "project_finish",
+        "Mark one project as finished and propose deleting it with its TO-DOs. The finish runs "
+        "after this order; the deletion runs only if the user accepts it.",
+        {
+            "type": "object",
+            "properties": {"project_id": {"type": "string"}},
+            "required": ["project_id"],
+        },
+    ),
+)
+
+_SPEC_NAMES = frozenset(spec.name for spec in _SPECS)
+
+
+def stub_handlers() -> dict[str, LocalHandler]:
+    """Handlers that answer every local tool with a fixed stub (tests and the smoke script)."""
+
+    def stub(name: str) -> LocalHandler:
+        async def handler(_arguments: dict[str, Any]) -> Any:
+            return {"ok": True, "stub": True, "tool": name}
+
+        return handler
+
+    return {spec.name: stub(spec.name) for spec in _SPECS}
+
+
+def build_local_tools(handlers: LocalHandlers | None = None) -> list[SdkMcpTool[Any]]:
+    """The SDK tools of the ``jarvis`` server. Missing handlers fall back to the stubs."""
+    chosen = {**stub_handlers(), **(handlers or {})}
+    unknown = set(chosen) - _SPEC_NAMES
+    if unknown:
+        raise ValueError("handlers for unknown local tools")
+    return [_sdk_tool(spec, chosen[spec.name]) for spec in _SPECS]
+
+
+def build_jarvis_server(handlers: LocalHandlers | None = None) -> McpSdkServerConfig:
+    """A new in-process server for one client. Each client gets its own (never shared)."""
+    return create_sdk_mcp_server(
+        name=LOCAL_SERVER_NAME, version="1.0.0", tools=build_local_tools(handlers)
+    )
+
+
+def _sdk_tool(spec: _Spec, handler: LocalHandler) -> SdkMcpTool[Any]:
+    logger = logging.getLogger(BRAIN_LOGGER)
+
+    async def run(arguments: dict[str, Any]) -> dict[str, Any]:
+        try:
+            value = await handler(dict(arguments))
+            text = json.dumps(value, ensure_ascii=False)
+        except Exception as exc:
+            logger.warning(
+                "local tool failed",
+                extra={"event": "brain", "tool": spec.name, "reason": type(exc).__name__},
+            )
+            return _content("the local tool failed", is_error=True)
+        return _content(text, is_error=False)
+
+    return tool(spec.name, spec.description, spec.schema)(run)
+
+
+def _content(text: str, *, is_error: bool) -> dict[str, Any]:
+    result: dict[str, Any] = {"content": [{"type": "text", "text": text}]}
+    if is_error:
+        result["is_error"] = True
+    return result

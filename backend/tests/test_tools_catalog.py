@@ -51,6 +51,7 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     N + "notion-create-pages": (NOT, W, True, True, True),
     N + "notion-update-page": (NOT, W, True, True, False),
     N + "notion-create-database": (NOT, W, True, False, False),
+    N + "notion-create-view": (NOT, W, True, False, False),
     N + "notion-update-data-source": (NOT, W, True, True, False),
     N + "notion-move-pages": (NOT, W, True, False, False),
     N + "notion-delete-pages": (NOT, D, True, True, True),
@@ -60,6 +61,11 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     "Skill": (Capability.SYSTEM, R, False, False, False),
     "WebSearch": (Capability.NEWS, R, False, False, False),
     "WebFetch": (Capability.NEWS, R, False, False, False),
+    "mcp__jarvis__todos_list": (NOT, R, False, False, False),
+    "mcp__jarvis__todo_set_status": (NOT, W, True, False, False),
+    "mcp__jarvis__todos_refresh": (NOT, R, False, False, False),
+    "mcp__jarvis__project_create": (NOT, W, True, False, False),
+    "mcp__jarvis__project_finish": (NOT, W, True, False, False),
 }
 
 

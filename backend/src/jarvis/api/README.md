@@ -10,18 +10,20 @@ Desde `backend/`:
 uv run python -m jarvis
 ```
 
-Imprime la URL y la **ruta** del archivo del token (`data/session.token`), nunca el token. Si la configuración del perfil no es válida, imprime el motivo y sale con código 1. El access log de uvicorn está apagado (`access_log=False`): el token viaja en la query del WebSocket y no debe quedar en ningún log.
+Imprime la URL y la **ruta** del archivo del token (`data/session.token`), nunca el token. Si la configuración del perfil no es válida, imprime el motivo y sale con código 1. El access log de uvicorn está apagado (`access_log=False`): el token o el ticket viajan en la query del WebSocket y no deben quedar en ningún log.
 
 Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` o `sdk`), `JARVIS_DATA_DIR`, `JARVIS_CONFIG_DIR`, `JARVIS_CASSETTE_DIR` (cassettes del `FakeBrain`), `JARVIS_QUEUE_MAX` (20 por defecto).
 
 ## Archivos clave
 
 - `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
-- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos.
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `ws.py`: el WebSocket de eventos.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services`.
+- `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
+- `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore` y `todos: TodosService`).
 
 ## Flujo de una orden
 
@@ -44,11 +46,24 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | Ruta | Token | Qué hace |
 | --- | --- | --- |
 | `POST /command` `{text}` | sí | Encola la orden → `202 {command_id, position}`; `429` si la cola está llena |
-| `WS /ws?token=` | sí | Envía la última `quota` y el último `status` y luego todos los eventos |
+| `POST /ws/ticket` | sí | Un ticket de un solo uso para el WebSocket → `200 {ticket, expires_in: 30}` (D-063) |
+| `WS /ws?ticket=` o `WS /ws?token=` | sí (ticket o token) | Envía la última `quota` y el último `status` y luego todos los eventos. El navegador usa el ticket; el token queda para clientes que no son navegador |
 | `GET /quota` | sí | Última cuota (`five_hour_pct`, …) o `{"status": "unknown"}` |
 | `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale` |
 | `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
 | `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
+| `GET /todos` | sí | Panel de TO-DOs desde la caché: `{today, tomorrow, updated_at, pending_sync, stale}`; nunca llama a Notion |
+| `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}` |
+| `POST /todos/sync` | sí | Encola la sincronización de la cola → `202`; `403` si las escrituras no están liberadas |
+| `POST /todos/{id}/status` `{status}` | sí | Cambia el estado en la cola local y devuelve el TO-DO (`200`); no llama a Notion. `404` si no está en la caché, `422` si el estado no es válido, `403` si las escrituras no están liberadas |
+
+Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos_writes_blocked", "reason": "todos_notion is not released for production (D-028)"}}` en production sin la liberación. Nada entra en la cola.
+
+### Ciclo de vida de los TO-DOs (plan § 6)
+
+- Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
+- Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
+- El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
 
 `GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.
@@ -59,17 +74,21 @@ Los errores al cliente son frases fijas en inglés (D-051). Un cuerpo inválido 
 
 - **Host:** `TrustedHostMiddleware` solo acepta `127.0.0.1` y `localhost`. Responde **400** en HTTP (también `/health`) y en el WebSocket (el handshake se rechaza con 400).
 - **Origin:** si el navegador lo envía, debe ser `http://127.0.0.1:<port>`, `http://localhost:<port>` o `http://localhost:5173`. En HTTP, **403**. En el WebSocket, el servidor cierra antes de aceptar con código **1008**, así que el handshake se rechaza. Sin `Origin` (clientes que no son navegador), pasa si el token es correcto.
-- **Token:** `secrets.token_urlsafe(32)` en cada arranque, escrito de forma atómica (archivo temporal y rename) en `data/session.token`. HTTP lo recibe en `X-Jarvis-Token`; el WebSocket, en `?token=`. Se compara con `hmac.compare_digest`. Falta o no coincide: **401** en HTTP; en el WebSocket, cierre **1008** antes de aceptar.
+- **Token:** `secrets.token_urlsafe(32)` en cada arranque, escrito de forma atómica (archivo temporal y rename) en `data/session.token`. HTTP lo recibe en `X-Jarvis-Token`. Se compara con `hmac.compare_digest`. Falta o no coincide: **401** en HTTP.
+- **Ticket del WebSocket (D-063):** el navegador no pone cabeceras en el handshake, así que pide `POST /ws/ticket` (con el token) justo antes de cada intento y abre `/ws?ticket=<ticket>`. El ticket vale una vez y caduca a los 30 s; usado, caducado o desconocido se rechaza igual que un token malo. Si el ticket viene en la URL, decide él (no se mira `?token=`). Un cliente que no es navegador puede seguir usando `/ws?token=<token>`. En el WebSocket, un ticket o token malo cierra con **1008** antes de aceptar.
 - **CORS:** solo para los tres orígenes anteriores, con `X-Jarvis-Token` permitido.
 - **Sin documentación pública:** `/docs`, `/redoc` y `/openapi.json` están apagados.
-- **Logs:** ninguno registra el token, el texto de la orden ni respuestas (D-050). `access_log=False` no basta: uvicorn escribe la URL del WebSocket (con `?token=`) en las líneas de su logger `uvicorn.error`. Por eso `__main__.py` apaga la configuración de logs de uvicorn (`log_config=None`) y envía esas líneas por `RedactTokenFilter`, que oculta el valor (`token=***`).
+- **Logs:** ninguno registra el token, el ticket, el texto de la orden ni respuestas (D-050). `access_log=False` no basta: uvicorn escribe la URL del WebSocket (con `?token=` o `?ticket=`) en las líneas de su logger `uvicorn.error`. Por eso `__main__.py` apaga la configuración de logs de uvicorn (`log_config=None`) y envía esas líneas por `RedactTokenFilter`, que oculta el valor (`token=***`, `ticket=***`).
 
 ## Cómo probar
 
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_api_security.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_static.py                       # dashboard: meta con token, CSP, assets, sin dist
+uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
+uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre
 ```
 
 - HTTP con `httpx.AsyncClient` sobre `ASGITransport`; el lifespan se arranca con `app.router.lifespan_context(app)`.

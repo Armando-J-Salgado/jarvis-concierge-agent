@@ -8,15 +8,22 @@ from jarvis.brain.base import (
     BrainRequest,
     Done,
     Error,
+    ExactResult,
     Quota,
     QuotaInfo,
     Status,
     Text,
     ToolUse,
+    exact_batch_request,
 )
 from jarvis.brain.fake import FakeBrain
 from jarvis.tools.model import Context, ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_PREFIX, GMAIL_PREFIX
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_PREFIX,
+    GMAIL_PREFIX,
+    TODOS_LIST,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "brain"
 SENTINEL = "SENTINEL-9b2d"
@@ -139,7 +146,7 @@ async def test_exact_request_with_identical_call_is_allowed() -> None:
     kit = build_filter_kit()
     authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
     request = BrainRequest(
-        text="deshaz el evento de prueba", context=Context.EXACT, exact_call=authorized
+        text="deshaz el evento de prueba", context=Context.EXACT, exact_calls=(authorized,)
     )
 
     events = await _collect(_brain(kit), request)
@@ -148,11 +155,36 @@ async def test_exact_request_with_identical_call_is_allowed() -> None:
     assert kit.observed.has("calendar_event", "evt_1")
 
 
-async def test_exact_request_with_different_argument_is_rejected() -> None:
+async def test_exact_request_with_different_argument_runs_the_authorized_call() -> None:
     kit = build_filter_kit()
     authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
     request = BrainRequest(
-        text="deshaz el evento distinto", context=Context.EXACT, exact_call=authorized
+        text="deshaz el evento distinto", context=Context.EXACT, exact_calls=(authorized,)
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    uses = _tool_uses(events)
+    assert uses[0].allowed is True
+
+
+async def test_exact_request_with_wrapped_input_runs_the_authorized_call() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz el evento envuelto", context=Context.EXACT, exact_calls=(authorized,)
+    )
+
+    events = await _collect(_brain(kit), request)
+
+    assert _tool_uses(events)[0].allowed is True
+
+
+async def test_exact_request_with_a_tool_outside_the_list_is_rejected() -> None:
+    kit = build_filter_kit()
+    authorized = ToolCall(CALENDAR_CREATE_EVENT, CREATE_SUMMARY_PRUEBA)
+    request = BrainRequest(
+        text="deshaz otra herramienta", context=Context.EXACT, exact_calls=(authorized,)
     )
 
     events = await _collect(_brain(kit), request)
@@ -166,7 +198,7 @@ async def test_exact_request_with_different_argument_is_rejected() -> None:
 async def test_exact_request_without_cassette_emits_the_exact_call() -> None:
     kit = build_filter_kit()
     authorized = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "sandbox-cal", "summary": "Otra"})
-    request = BrainRequest(text="ignorado", context=Context.EXACT, exact_call=authorized)
+    request = BrainRequest(text="ignorado", context=Context.EXACT, exact_calls=(authorized,))
 
     events = await _collect(_brain(kit, FIXTURES), request)
 
@@ -251,3 +283,129 @@ async def test_an_exception_after_some_events_keeps_them_and_ends_with_internal_
     ]
     assert events[-1] == Error(kind="internal_error", message="the fake brain failed")
     assert SENTINEL not in repr(events)
+
+
+# ---- exact batches (D-055) and local tools (D-056) ----------------------------
+
+READ_A = ToolCall(CALENDAR_PREFIX + "list_events", {"calendarId": "a"})
+READ_B = ToolCall(CALENDAR_PREFIX + "list_events", {"calendarId": "b"})
+READ_C = ToolCall(CALENDAR_PREFIX + "get_event", {"eventId": "c"})
+
+
+def _cassettes(directory: Path, files: dict[str, str]) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, body in files.items():
+        (directory / name).write_text(body, encoding="utf-8")
+    return directory
+
+
+async def test_exact_batch_without_cassette_runs_every_call_in_order(tmp_path: Path) -> None:
+    cassettes = _cassettes(
+        tmp_path / "c",
+        {
+            "exact.yaml": (
+                "profile: staging\n"
+                "responses:\n"
+                f'  "{READ_C.name}": {{id: "c"}}\n'
+                'response: {id: "other"}\n'
+            )
+        },
+    )
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+
+    results = await brain.run_exact((READ_A, READ_B, READ_C))
+
+    assert results == [
+        ExactResult(READ_A, "executed", {"id": "other"}),
+        ExactResult(READ_B, "executed", {"id": "other"}),
+        ExactResult(READ_C, "executed", {"id": "c"}),
+    ]
+
+
+async def test_exact_batch_call_missing_from_the_turn_is_not_executed(tmp_path: Path) -> None:
+    cassettes = _cassettes(
+        tmp_path / "c",
+        {
+            "one.yaml": (
+                'match: "exact batch"\n'
+                "steps:\n"
+                f'  - tool: {{name: "{READ_A.name}", input: {{calendarId: "a"}}, response: {{}}}}\n'
+            )
+        },
+    )
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+
+    results = await brain.run_exact((READ_A, READ_C))
+
+    assert results == [
+        ExactResult(READ_A, "executed", {}),
+        ExactResult(READ_C, "not_executed", None),
+    ]
+
+
+async def test_exact_batch_repeated_call_beyond_its_quota_is_rejected(tmp_path: Path) -> None:
+    cassettes = _cassettes(
+        tmp_path / "c",
+        {
+            "twice.yaml": (
+                'match: "exact batch"\nsteps:\n' + _twice_step(READ_A, 1) + _twice_step(READ_A, 2)
+            )
+        },
+    )
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+
+    events = await _collect(brain, exact_batch_request((READ_A,)))
+
+    uses = _tool_uses(events)
+    assert [(use.allowed, use.rule) for use in uses] == [(True, "allow"), (False, "context")]
+
+
+async def test_exact_batch_with_identical_calls_gives_each_its_own_slot(tmp_path: Path) -> None:
+    cassettes = _cassettes(
+        tmp_path / "c",
+        {"exact.yaml": "profile: staging\nresponse: {n: 0}\n"},
+    )
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+
+    results = await brain.run_exact((READ_A, READ_A))
+
+    assert [result.status for result in results] == ["executed", "executed"]
+
+
+async def test_exact_batch_with_no_calls_runs_nothing() -> None:
+    brain = _brain(build_filter_kit())
+
+    assert await brain.run_exact(()) == []
+
+
+async def test_local_read_tool_in_a_cassette_passes_the_filter() -> None:
+    kit = build_filter_kit()
+    brain = _brain(kit)
+
+    events = await _collect(brain, BrainRequest(text="lista mis to-dos"))
+
+    uses = _tool_uses(events)
+    assert [(use.name, use.allowed) for use in uses] == [(TODOS_LIST, True)]
+
+
+async def test_exact_batch_request_is_a_plain_exact_turn(tmp_path: Path) -> None:
+    cassettes = _cassettes(tmp_path / "c", {"exact.yaml": "profile: staging\nresponse: {}\n"})
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+
+    events = await _collect(brain, exact_batch_request((READ_A,)))
+
+    assert _tool_uses(events)[0].allowed is True
+    assert isinstance(events[-1], Done)
+
+
+def _twice_step(call: ToolCall, number: int) -> str:
+    """One YAML tool step of a cassette, with a numbered response."""
+    return (
+        f'  - tool: {{name: "{call.name}", input: {{calendarId: "a"}}, '
+        f"response: {{n: {number}}}}}\n"
+    )

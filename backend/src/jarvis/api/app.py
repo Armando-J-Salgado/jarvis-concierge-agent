@@ -9,8 +9,9 @@ closes the brain and the store. ``brain_factory`` replaces the brain chosen by `
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,6 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jarvis import __version__
 from jarvis.actions.changes import ActionChange
+from jarvis.actions.describe import describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
@@ -34,10 +36,13 @@ from jarvis.api.security import (
     write_token_file,
 )
 from jarvis.api.state import Services
+from jarvis.api.static import dashboard_router, mount_assets
+from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
-from jarvis.brain.base import Brain
+from jarvis.brain.base import Brain, ExactBatchBrain, ExactResult
 from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
+from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
 from jarvis.config.loader import ProfileConfig, load_profile_config
 from jarvis.events.bus import EventBus
@@ -45,9 +50,13 @@ from jarvis.events.schema import Clock, utc_now
 from jarvis.settings import Settings
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
-from jarvis.store.repositories import ActionsRepository, ObservedResourcesRepository
+from jarvis.store.repositories import ActionRecord, ActionsRepository, ObservedResourcesRepository
+from jarvis.todos.handlers import project_handlers, todo_handlers
+from jarvis.todos.projects import ProjectsService
+from jarvis.todos.service import SHUTDOWN_SYNC_TIMEOUT, TodosService
 from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
+from jarvis.tools.model import Capability, Context, FilterContext, ToolCall
 from jarvis.tools.provenance import Provenance
 
 DB_FILE_NAME = "jarvis.db"
@@ -87,6 +96,8 @@ def create_app(
     app.include_router(public)
     app.include_router(protected)
     app.include_router(ws_router)
+    app.include_router(dashboard_router(settings))
+    mount_assets(app, settings)
 
     @app.exception_handler(RequestValidationError)
     async def _invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
@@ -111,16 +122,28 @@ def _lifespan(
             app.state.services = services
             worker = asyncio.create_task(services.queue.run())
             try:
+                services.todos.recover_interrupted()  # rows a dead process left syncing
+                if services.todos.writes_allowed and services.todos.has_open_changes():
+                    services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield
             finally:
                 worker.cancel()
                 with suppress(asyncio.CancelledError):
                     await worker
+                await _sync_on_close(services.todos)
                 await brain.aclose()
         finally:
             conn.close()
 
     return lifespan
+
+
+async def _sync_on_close(todos: TodosService) -> None:
+    """Sends what is still queued, within a short timeout; the rest stays queued (plan § 6)."""
+    if not todos.writes_allowed or not todos.has_open_changes():
+        return
+    with suppress(Exception):
+        await asyncio.wait_for(todos.sync(), timeout=SHUTDOWN_SYNC_TIMEOUT)
 
 
 def _build(
@@ -137,20 +160,84 @@ def _build(
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
 
-    registry = ActionsRegistry(repo, clock=now, publish=publish_change)
+    registry = ActionsRegistry(
+        repo,
+        clock=now,
+        publish=publish_change,
+        describe_write=lambda call: describe_notion_write(call, profile.notion_sources),
+    )
     provenance = Provenance(profile.sandbox, ObservedResourcesRepository(conn))
     tool_filter = ToolFilter(CATALOG, profile.releases, provenance, registry.is_jarvis_event)
-    brain = _make_brain(settings, tool_filter, provenance, profile, registry, brain_factory)
-    actions = ActionsService(registry, brain, publish_change, clock=now)
+    writes_allowed = (
+        settings.env == "staging" or profile.releases.capabilities.todos_notion.released
+    )
+
+    # The TO-DO service, the brain and the queue refer to each other: the callbacks below read
+    # them when they run, after this function has bound all three (plan § 6, D-048, D-057).
+    def schedule_refresh() -> None:
+        queue.enqueue_job(todos.refresh)
+
+    def schedule_job(work: Callable[[], Awaitable[object]]) -> None:
+        queue.enqueue_job(work)
+
+    def after_settled(record: ActionRecord) -> None:
+        """An accepted or undone Notion action changes the TO-DOs: a Refresh follows (D-057)."""
+        if record.capability == str(Capability.TODOS_NOTION):
+            schedule_refresh()
+
+    async def run_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
+        return await cast(ExactBatchBrain, brain).run_exact(calls)
+
+    todos = TodosService(
+        conn,
+        sources=profile.notion_sources,
+        staging=settings.env == "staging",
+        writes_allowed=writes_allowed,
+        run_exact=run_exact,
+        registry=registry,
+        publish=bus.publish,
+        clock=now,
+        schedule=schedule_refresh,
+    )
+    projects = ProjectsService(
+        todos=todos,
+        sources=profile.notion_sources,
+        writes_allowed=writes_allowed,
+        run_exact=run_exact,
+        registry=registry,
+        schedule_refresh=schedule_refresh,
+    )
+    local_handlers: LocalHandlers = {
+        **todo_handlers(todos),
+        **project_handlers(projects, schedule_job),
+    }
+
+    def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
+        registry.record_executed(call, response, ctx)
+        if ctx.context is not Context.EXACT:
+            todos.note_order_write(call)
+
+    brain = _make_brain(
+        settings,
+        tool_filter,
+        provenance,
+        profile,
+        on_executed,
+        local_handlers,
+        brain_factory,
+    )
+    actions = ActionsService(registry, brain, publish_change, clock=now, settled=after_settled)
     queue = CommandQueue(bus, brain, actions, maxsize=settings.queue_max, clock=now)
     services = Services(
         settings=settings,
         token=token,
+        tickets=TicketStore(now),
         bus=bus,
         queue=queue,
         actions=actions,
         registry=registry,
         actions_repo=repo,
+        todos=todos,
     )
     return services, brain
 
@@ -160,22 +247,24 @@ def _make_brain(
     tool_filter: ToolFilter,
     provenance: Provenance,
     profile: ProfileConfig,
-    registry: ActionsRegistry,
+    on_executed: OnExecuted,
+    local_handlers: LocalHandlers,
     brain_factory: BrainFactory | None,
 ) -> Brain:
     if brain_factory is not None:
-        return brain_factory(tool_filter, provenance, registry.record_executed)
+        return brain_factory(tool_filter, provenance, on_executed)
     if settings.brain == "sdk":
         return SdkBrain(
             settings,
             tool_filter,
             provenance,
             profile,
-            on_executed=registry.record_executed,
+            on_executed=on_executed,
+            local_handlers=local_handlers,
         )
     return FakeBrain(
         settings.cassette_dir,
         tool_filter,
         provenance,
-        on_executed=registry.record_executed,
+        on_executed=on_executed,
     )

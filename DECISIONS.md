@@ -354,3 +354,54 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-13 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
 - Contexto: crear o editar un evento con invitados les envía invitaciones por correo (comunicación saliente), igual que responder una invitación, que D-037 prohíbe.
 - Decisión: un evento con `attendees`/`attendeeEmails` (al crear) o `addedAttendees`/`addedAttendeeEmails` (al editar) solo se ejecuta como **acción propuesta que el usuario acepta** (contexto `exact`, D-049). Los eventos sin invitados se crean directo y con deshacer. Las reuniones con Google Meet del diseño (§9.6) siguen siendo posibles con esa autorización.
+### D-053 · Estructura de Notion de Jarvis
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente · Reemplaza la parte de D-002 que hablaba de "cada base"
+- Contexto: Una página de TO-DOs por proyecto más un dashboard general con métricas globales en vivo, como pidió el usuario; las métricas nativas de Notion solo funcionan sobre una base. Además, Refresh lee una sola base.
+- Decisión: Una página raíz (`Jarvis` en production, `Jarvis Sandbox` en staging) con: arriba, los **9 gráficos de métricas** de `docs/Plans/PHASE_2_dashboard-todos.md` § 1.3, cada uno en un bloque plegable (nativos y en vivo; requieren Plus o Education Plus), la base **Projects** (`Name`, `Status` Planned/Active/Finished, `End (estimated)`) y **una sola base global `All TO-DOs`** (`Name`, `Status` Pending/In progress/Finished, `Project` → Projects, las 4 fechas de D-002 y las fórmulas `Overdue`, `Due this week`, `Cycle days`, `Delay days`). Cada proyecto es una fila de Projects y su página muestra un tablero de sus TO-DOs (vista filtrada). En production, las dos bases viven en una subpágina `Data` y la raíz muestra primero los gráficos y debajo las vistas enlazadas de Projects y de TO-DOs.
+
+### D-054 · `fuentes-notion` v2
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: Desaparece la necesidad de que el backend escriba configuración.
+- Decisión: Registra `root_page_id`, `projects: {database_id, data_source_id}` y `todos: {database_id, data_source_id, project_property, status_map, dates}`. Como hay una sola base de TO-DOs, **crear o eliminar proyectos no cambia el archivo**: se escribe una vez al montar la estructura (con aprobación, D-040) y después solo a mano.
+
+### D-055 · Lecturas y escrituras deterministas ("exact batch")
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: El panel tiene que mostrar datos fieles y baratos; el modelo solo transporta.
+- Decisión: Refresh y sincronizar no dependen del texto del modelo: el backend dicta las llamadas exactas (una lista), el cerebro las ejecuta en contexto `exact` con **Haiku** y el backend lee los datos del `tool_response` capturado en `PostToolUse`. En `exact`, cada llamada autorizada se permite **una sola vez**; cualquier otra se rechaza. Extiende D-049 de una llamada a una lista.
+
+### D-056 · Herramientas locales de Jarvis
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: El diseño exige que la voz y el clic recorran la misma ruta (cola local). Así una orden no escribe en Notion directamente y responder "qué tengo hoy" no gasta Notion.
+- Decisión: (servidor MCP en proceso del SDK, prefijo `mcp__jarvis__`): `todos_list` (lee la caché, sin gastar Notion), `todo_set_status` (encola el cambio, la misma ruta que el clic), `todos_refresh` (pide una lectura de Notion), `project_create` y `project_finish`. Se catalogan como cualquier herramienta (D-041) con capacidad `todos_notion`.
+
+### D-057 · Cuándo se lee Notion
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: Respuesta del usuario: leer solo cuando hace falta, para cuidar la cuota.
+- Decisión: Solo con: el botón Refresh, `todos_refresh` (la pide el modelo cuando la orden necesita datos frescos), y automáticamente después de una orden que **escribió** en una base registrada en `fuentes-notion`. Nunca al abrir el dashboard. La sincronización de la cola corre al pedirla, al cerrar la app y al arrancar si quedó algo pendiente (diseño § 9.4).
+
+### D-058 · Token para el dashboard
+2026-12-16 · Decidió: Claude (aprobado por el usuario) · Estado: vigente
+- Contexto: Es la forma más simple de dar el token solo a la propia página.
+- Decisión: FastAPI sirve `frontend/dist` y entrega `index.html` con el token del arranque en `<meta name="jarvis-token">`. En desarrollo, un plugin de Vite lee `data/session.token` y lo inyecta igual. Otro sitio web no puede leer ese HTML (misma política de origen y la validación de Origin de D-046).
+
+### D-059 · En exacto, se ejecuta el input autorizado, no el del modelo
+2026-12-17 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Contexto: En el smoke real de la feature 4, Haiku a veces envuelve los argumentos de una llamada exacta como texto dentro de una clave `input`. El filtro la rechaza (`context`) y Haiku abandona el lote: el Refresh falla de forma intermitente (2 de 5 corridas).
+- Decisión: En contexto `exact`, el `PreToolUse` reemplaza el input de la llamada por el de una llamada autorizada con cupo y el mismo nombre de herramienta (`updatedInput` del hook): si el input coincide exactamente con una, esa; si no, la primera de ese nombre que siga con cupo. El modelo solo elige la herramienta; lo que se ejecuta y lo que pasa por las capas 4 y 5 del filtro es siempre el input autorizado. Las llamadas que quedan `not_executed` se reintentan una vez en un lote nuevo. La instrucción exacta deja de usar la palabra "input". Refuerza D-055: nada fuera de la lista puede ejecutarse.
+### D-060 · El Refresh lee vistas guardadas (modo `view`), no el modo `rows`
+2026-12-17 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Contexto: En el smoke real de la feature 4 se agotó el cupo compartido del workspace para consultas `sql` **y** `rows` ("Query Data Source allowance", plan Education Plus) tras unas 20 consultas en media hora; se reinicia en minutos. El plan (§ 1.4) suponía que `rows` no tenía límite. El modo `view` no tiene cupo propio de la herramienta y devuelve filas con la misma forma (`url`, propiedades por nombre, `Project` como texto JSON, `has_more`/`next_cursor`).
+- Decisión: Refresh consulta, en modo `view` (`{"data": {"mode": "view", "view_url": "<url de la base>?v=<id de la vista>", "page_size": 100, "start_cursor"?}}`), una vista guardada "Jarvis · Open" de cada base (TO-DOs y Projects) con el filtro `Status != Finished`. Las URL van en `fuentes-notion` (`todos.open_view_url`, `projects.open_view_url`; amplía D-054). El backend vuelve a descartar los terminados por su cuenta (si alguien cambia el filtro de la vista en Notion, el panel sigue bien). La procedencia de las filas de una consulta `view` cuenta solo si la base de la `view_url` ya está observada dentro del sandbox. Las vistas las crea el Orchestrator al montar la estructura (staging: 2026-12-17; production: en el cierre). Jarvis no usa el modo `rows` ni `sql`.
+### D-061 · En exacto se puede cargar una herramienta del lote con ToolSearch
+2026-12-18 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Contexto: Las herramientas de los conectores se cargan bajo demanda. En el smoke de la feature 5, `notion-update-page` no estaba cargada en el cliente efímero del lote exacto; Haiku solo puede cargarla con `ToolSearch`, que el filtro rechaza en exacto y la instrucción prohibía. Resultado: ninguna escritura exacta se ejecutaba (finalizar proyecto, sincronizar, aceptar propuestas).
+- Decisión: En contexto `exact`, el filtro permite `ToolSearch` solo si su consulta es `select:<nombres>` y **todos** los nombres pertenecen a llamadas del lote autorizado; no gasta cupo y no cuenta como llamada del lote. Cualquier otra consulta de `ToolSearch` (por palabras clave o con nombres fuera del lote) se rechaza. La instrucción exacta indica cargar las herramientas que falten con `ToolSearch` y `select:`. No cambia D-055 ni D-059: lo único que se ejecuta contra los conectores sigue siendo lo autorizado.
+### D-062 · Un TO-DO terminado sin sincronizar sigue visible en el panel
+2026-12-19 · Decidió: Claude · Estado: vigente
+- Contexto: Las vistas Hoy/Mañana (plan § 6) ocultan los `finished`. Con la cola local, un TO-DO marcado como terminado desaparecía del panel antes de subir a Notion: no se podía desmarcar con un clic y la prueba e2e del plan (§ 9: marcar → recargar → sigue marcado) no podía cumplirse.
+- Decisión: Un TO-DO con un cambio en la cola que todavía no subió (`pending` o `syncing`) se muestra en la lista que le corresponde por su fin estimado (como si no estuviera terminado), con su estado en cola y la marca `pending_sync: true`. Desmarcarlo vuelve al estado original y cancela el cambio (la cola ya lo hace). Tras una sincronización correcta, el terminado deja de mostrarse; se deshace desde el panel de acciones. Los `finished` que llegan de Notion siguen sin mostrarse.
+
+### D-063 · El dashboard abre el WebSocket con un ticket de un solo uso
+2026-12-19 · Decidió: Claude · Estado: vigente
+- Contexto: En el cierre de la fase 2, el Reviewer vio el token de la sesión en la consola de Chromium: cuando falla el WebSocket, el navegador imprime la URL `ws://…/ws?token=<token>`. El token también podría quedar en historiales o en logs de acceso. Amplía D-046 y D-058.
+- Decisión: El dashboard pide un ticket con `POST /ws/ticket` (protegida por el token, como el resto de la API) y abre `/ws?ticket=<ticket>`. El ticket es aleatorio, vale una sola vez y caduca a los 30 segundos; un ticket usado, caducado o desconocido se rechaza como un token inválido. El backend sigue aceptando `?token=` para los clientes que no son navegador (`ws_client.py`, scripts). Los tickets viven solo en memoria y no se loguean.

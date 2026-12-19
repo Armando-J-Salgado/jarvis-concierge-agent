@@ -4,7 +4,8 @@ Nothing here decides anything: these are the values that the catalog, the guards
 provenance registry and ``ToolFilter`` pass to each other.
 """
 
-from collections.abc import Mapping
+import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
@@ -41,6 +42,7 @@ TargetKind = Literal[
     "gmail_thread",
     "gmail_label_name",
     "workspace",
+    "local",
 ]
 Profile = Literal["staging", "production"]
 
@@ -49,6 +51,72 @@ Profile = Literal["staging", "production"]
 class ToolCall:
     name: str
     input: Mapping[str, Any]
+
+
+def call_key(call: ToolCall) -> str | None:
+    """Canonical JSON of a call's name and input (D-049). None when the input is not JSON-able."""
+    try:
+        return json.dumps(
+            {"name": call.name, "input": dict(call.input)},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+class ExactBudget:
+    """The calls an exact order authorizes, with one quota per listed call (D-055).
+
+    Created per order. Two identical calls in the list are two quotas. ``consume`` is the only
+    way a quota goes down, and the filter calls it only when its final decision is allow.
+    """
+
+    def __init__(self, calls: Iterable[ToolCall]) -> None:
+        self._remaining: dict[str, int] = {}
+        self._calls: dict[str, ToolCall] = {}
+        self._order: list[str] = []
+        for call in calls:
+            key = call_key(call)
+            if key is None:
+                continue
+            if key not in self._remaining:
+                self._calls[key] = call
+                self._order.append(key)
+            self._remaining[key] = self._remaining.get(key, 0) + 1
+
+    def choose(self, call: ToolCall) -> ToolCall | None:
+        """The authorized call that runs in place of ``call`` (D-059), or None.
+
+        An identical call with a quota left is itself. Otherwise it is the first authorized call
+        with the same tool name that still has a quota, in list order. Nothing is spent here.
+        """
+        if self.has(call):
+            key = call_key(call)
+            return self._calls[key] if key is not None else None
+        for key in self._order:
+            if self._calls[key].name == call.name and self._remaining.get(key, 0) > 0:
+                return self._calls[key]
+        return None
+
+    def names(self) -> frozenset[str]:
+        """The tool names of every listed call, whatever quota is left (D-061: ToolSearch)."""
+        return frozenset(call.name for call in self._calls.values())
+
+    def has(self, call: ToolCall) -> bool:
+        """True if ``call`` still has a quota. Does not consume it."""
+        key = call_key(call)
+        return key is not None and self._remaining.get(key, 0) > 0
+
+    def consume(self, call: ToolCall) -> bool:
+        """Spend one quota of ``call``. False (and nothing spent) when there is none left."""
+        key = call_key(call)
+        if key is None or self._remaining.get(key, 0) <= 0:
+            return False
+        self._remaining[key] -= 1
+        return True
 
 
 @dataclass(frozen=True)
@@ -70,9 +138,11 @@ class Decision:
 
 @dataclass(frozen=True)
 class FilterContext:
+    """The order's context. ``exact_budget`` is set only for exact orders (D-049, D-055)."""
+
     context: Context
     profile: Profile
-    exact_call: ToolCall | None
+    exact_budget: ExactBudget | None
 
 
 def allow(reason: str, rule: str = "allow") -> Decision:

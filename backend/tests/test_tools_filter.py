@@ -16,6 +16,7 @@ from jarvis.tools.model import (
     Capability,
     Context,
     Decision,
+    ExactBudget,
     FilterContext,
     Kind,
     Profile,
@@ -93,7 +94,7 @@ def _chat(profile: Profile = "staging") -> FilterContext:
 
 
 def _exact(call: ToolCall) -> FilterContext:
-    return FilterContext(Context.EXACT, "staging", call)
+    return FilterContext(Context.EXACT, "staging", ExactBudget([call]))
 
 
 def _news() -> FilterContext:
@@ -121,7 +122,7 @@ def test_prohibited_tools_are_rejected_everywhere(name: str, profile: Profile) -
     contexts = [
         FilterContext(Context.CHAT, profile, None),
         FilterContext(Context.NEWS, profile, None),
-        FilterContext(Context.EXACT, profile, call),
+        FilterContext(Context.EXACT, profile, ExactBudget([call])),
     ]
     for context in contexts:
         decision = tool_filter.decide(call, context)
@@ -153,6 +154,7 @@ def test_prohibited_connector_prefix_is_rejected_even_when_unknown_to_the_catalo
         "NotebookEdit",
         "mcp__unknown_server__do_thing",
         "mcp__claude_ai_Gmail__not_a_real_tool",
+        "mcp__claude_ai_Notion__notion-update-view",
     ],
 )
 @pytest.mark.parametrize("context", [Context.CHAT, Context.NEWS])
@@ -230,7 +232,7 @@ def test_exact_identical_call_in_production_without_release_is_rejected() -> Non
     call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=Releases()).decide(
-        call, FilterContext(Context.EXACT, "production", call)
+        call, FilterContext(Context.EXACT, "production", ExactBudget([call]))
     )
 
     assert decision.allow is False
@@ -241,7 +243,7 @@ def test_exact_identical_call_in_production_with_release_is_allowed() -> None:
     call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=_releases(Capability.MAIL)).decide(
-        call, FilterContext(Context.EXACT, "production", call)
+        call, FilterContext(Context.EXACT, "production", ExactBudget([call]))
     )
 
     assert decision.allow is True
@@ -790,7 +792,9 @@ def test_an_ownership_failure_rejects_with_internal_error() -> None:
 
 def _exact_for(value: str) -> FilterContext:
     return FilterContext(
-        Context.EXACT, "staging", ToolCall(NOTION_PREFIX + "notion-fetch", {"id": value})
+        Context.EXACT,
+        "staging",
+        ExactBudget([ToolCall(NOTION_PREFIX + "notion-fetch", {"id": value})]),
     )
 
 
@@ -865,3 +869,105 @@ def test_a_write_in_a_capability_without_a_release_is_rejected_in_production() -
     )
 
     assert decision.allow is False
+
+
+# ---- ToolSearch in exact (D-061) -------------------------------------------------
+
+_FETCH = "mcp__claude_ai_Notion__notion-fetch"
+_UPDATE = "mcp__claude_ai_Notion__notion-update-page"
+
+
+def _exact_listing(*calls: ToolCall) -> FilterContext:
+    return FilterContext(Context.EXACT, "staging", ExactBudget(list(calls)))
+
+
+def test_exact_tool_search_select_of_listed_names_is_allowed_without_spending_quota() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+    context = _exact_listing(update)
+
+    decision = _filter().decide(ToolCall("ToolSearch", {"query": f"select:{_UPDATE}"}), context)
+
+    assert decision.allow is True
+    assert context.exact_budget is not None
+    assert context.exact_budget.has(update) is True
+
+
+def test_exact_tool_search_select_may_name_several_listed_tools() -> None:
+    fetch = ToolCall(_FETCH, {"id": "a" * 32})
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_FETCH},{_UPDATE}"}),
+        _exact_listing(fetch, update),
+    )
+
+    assert decision.allow is True
+
+
+def test_exact_tool_search_select_of_a_name_outside_the_batch_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_FETCH}"}), _exact_listing(update)
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_exact_tool_search_with_a_keyword_query_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": "notion update"}), _exact_listing(update)
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_exact_tool_search_with_an_empty_select_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": "select:"}), _exact_listing(update)
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_exact_tool_search_with_max_results_is_allowed() -> None:
+    # The real model sends max_results with the select query (staging smoke of feature 5).
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "max_results": 5}),
+        _exact_listing(update),
+    )
+
+    assert decision.allow is True
+
+
+def test_exact_tool_search_with_a_non_integer_max_results_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "max_results": "5"}),
+        _exact_listing(update),
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_exact_tool_search_with_other_extra_input_is_rejected() -> None:
+    update = ToolCall(_UPDATE, {"page_id": "a" * 32, "command": "update_properties"})
+
+    decision = _filter().decide(
+        ToolCall("ToolSearch", {"query": f"select:{_UPDATE}", "extra": True}),
+        _exact_listing(update),
+    )
+
+    assert (decision.allow, decision.rule) == (False, "context")
+
+
+def test_tool_search_keeps_working_in_chat_and_news() -> None:
+    assert _filter().decide(ToolCall("ToolSearch", {"query": "notion"}), _chat()).allow is True
+    assert _filter().decide(ToolCall("ToolSearch", {"query": "notion"}), _news()).allow is True

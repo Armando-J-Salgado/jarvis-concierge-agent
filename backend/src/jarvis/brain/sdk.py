@@ -16,7 +16,7 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from claude_agent_sdk import (
     Message,
     PermissionResult,
     PermissionResultDeny,
+    PreToolUseHookSpecificOutput,
     RateLimitEvent,
     ResultMessage,
     TextBlock,
@@ -41,23 +42,29 @@ from claude_agent_sdk import (
 )
 
 from jarvis.brain.base import (
+    DEFAULT_EXACT_TIMEOUT,
     BrainEvent,
     BrainRequest,
     Done,
     Error,
+    ExactResult,
     Quota,
     Status,
     Text,
     ToolUse,
+    exact_batch_request,
+    run_missing_once_more,
 )
-from jarvis.brain.hooks import BRAIN_LOGGER, OnExecuted, ToolGate
+from jarvis.brain.hooks import BRAIN_LOGGER, ExactCollector, OnExecuted, ToolGate, drain_exact
+from jarvis.brain.local_tools import LocalHandlers, build_jarvis_server
 from jarvis.brain.quota import quota_from_raw
 from jarvis.brain.session import ClientLike, SdkSession
 from jarvis.config.loader import ProfileConfig
 from jarvis.logging_setup import log_tool_event
 from jarvis.settings import Settings, personal_profile_dir
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Context, Decision, FilterContext, ToolCall, deny
+from jarvis.tools.model import Context, Decision, ExactBudget, FilterContext, ToolCall, deny
+from jarvis.tools.names import LOCAL_SERVER_NAME, LOCAL_TOOL_NAMES
 from jarvis.tools.prohibitions import PROHIBITED_TOOL_NAMES
 from jarvis.tools.provenance import Provenance
 
@@ -82,10 +89,17 @@ BrainClientFactory = Callable[[ClaudeAgentOptions], ClientLike]
 
 
 class _Channel:
-    """Where the hooks report: the context of the order in progress and the sink of its events."""
+    """Where the hooks report: the context of the order in progress, its sink, and its batch.
 
-    def __init__(self) -> None:
+    ``collector`` is set only for an exact batch (D-055): it receives every executed call.
+    ``chosen`` maps the ``tool_use_id`` of each allowed call to the call that ran in its place
+    (D-059), so that ``PostToolUse`` records the authorized call and not the model's.
+    """
+
+    def __init__(self, collector: ExactCollector | None = None) -> None:
         self.context: FilterContext | None = None
+        self.collector = collector
+        self.chosen: dict[str, ToolCall] = {}
         self._sink: Callable[[BrainEvent], None] | None = None
 
     def open(self, context: FilterContext, sink: Callable[[BrainEvent], None]) -> None:
@@ -94,6 +108,7 @@ class _Channel:
 
     def close(self) -> None:
         self.context = None
+        self.chosen.clear()
         self._sink = None
 
     def emit(self, event: BrainEvent) -> None:
@@ -112,6 +127,7 @@ class SdkBrain:
         client_factory: BrainClientFactory = ClaudeSDKClient,
         clock: Callable[[], float] = time.monotonic,
         on_executed: OnExecuted | None = None,
+        local_handlers: LocalHandlers | None = None,
     ) -> None:
         # The releases and the sandbox are already inside the filter; the profile config is
         # kept so that the brain can read its profile-specific values later.
@@ -121,6 +137,7 @@ class SdkBrain:
         self._factory = client_factory
         self._personal_dir = personal_profile_dir()
         self._system_append = _system_append(settings.env)
+        self._local_handlers = local_handlers
         self._logger = logging.getLogger(BRAIN_LOGGER)
         self._main = _Channel()
         self._session = SdkSession(
@@ -132,13 +149,24 @@ class SdkBrain:
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
         """Process one order. Every failure becomes an ``Error`` event."""
-        async with self._lock:
-            if request.context is Context.EXACT:
-                async for event in self._run_exact(request):
-                    yield event
-            else:
-                async for event in self._run_chat(request):
-                    yield event
+        async for event in self._turn(request, None):
+            yield event
+
+    async def run_exact(
+        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+    ) -> list[ExactResult]:
+        """Run ``calls`` as one exact batch on Haiku and return their results in order (D-055).
+
+        Never raises. A call whose response does not arrive in ``timeout`` seconds is
+        ``not_executed``.
+        """
+
+        async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
+            collector = ExactCollector(batch)
+            await drain_exact(self._turn(exact_batch_request(batch), collector), timeout)
+            return collector.results()
+
+        return await run_missing_once_more(calls, once)
 
     async def reset_session(self) -> None:
         await self._session.reset()
@@ -148,9 +176,20 @@ class SdkBrain:
 
     # ---- orders -------------------------------------------------------------
 
+    async def _turn(
+        self, request: BrainRequest, collector: ExactCollector | None
+    ) -> AsyncIterator[BrainEvent]:
+        async with self._lock:
+            if request.context is Context.EXACT:
+                async for event in self._run_exact(request, collector):
+                    yield event
+            else:
+                async for event in self._run_chat(request):
+                    yield event
+
     async def _run_chat(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
         context = FilterContext(
-            context=request.context, profile=self._settings.env, exact_call=None
+            context=request.context, profile=self._settings.env, exact_budget=None
         )
         try:
             client = await self._session.acquire(request.model)
@@ -163,14 +202,16 @@ class SdkBrain:
         ):
             yield event
 
-    async def _run_exact(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
-        call = request.exact_call
-        if call is None:  # BrainRequest guarantees it; kept for the type checker.
-            yield Error(kind="exact_failed", message=_FAILED_EXACT)
-            return
-        context = FilterContext(context=Context.EXACT, profile=self._settings.env, exact_call=call)
-        channel = _Channel()
+    async def _run_exact(
+        self, request: BrainRequest, collector: ExactCollector | None
+    ) -> AsyncIterator[BrainEvent]:
+        budget = ExactBudget(request.exact_calls)
+        context = FilterContext(
+            context=Context.EXACT, profile=self._settings.env, exact_budget=budget
+        )
+        channel = _Channel(collector)
         try:
+            instruction = _exact_instruction(request.exact_calls)
             client = self._open(request.model, channel)
             await client.connect()
         except Exception:
@@ -178,9 +219,7 @@ class SdkBrain:
             return
         failure = Error(kind="exact_failed", message=_FAILED_EXACT)
         try:
-            async for event in self._converse(
-                client, channel, context, _exact_instruction(call), failure, None
-            ):
+            async for event in self._converse(client, channel, context, instruction, failure, None):
                 yield event
         finally:
             await _disconnect_quietly(client)
@@ -243,11 +282,15 @@ class SdkBrain:
             cwd=str(RUNTIME_DIR),
             env={"CLAUDE_CONFIG_DIR": str(self._personal_dir)},
             model=model,
-            tools=list(INTEGRATED_TOOLS),
+            tools=[*INTEGRATED_TOOLS, *LOCAL_TOOL_NAMES],
+            mcp_servers={LOCAL_SERVER_NAME: build_jarvis_server(self._local_handlers)},
             disallowed_tools=list(PROHIBITED_TOOL_NAMES),
             hooks={
                 "PreToolUse": [HookMatcher(matcher=None, hooks=[self._pre_hook(channel)])],
                 "PostToolUse": [HookMatcher(matcher=None, hooks=[self._post_hook(channel)])],
+                "PostToolUseFailure": [
+                    HookMatcher(matcher=None, hooks=[self._failure_hook(channel)])
+                ],
             },
             can_use_tool=self._safety_net(channel),
             system_prompt={
@@ -263,19 +306,25 @@ class SdkBrain:
         ) -> HookJSONOutput:
             if input_data["hook_event_name"] != "PreToolUse":
                 return {}
+            chosen: ToolCall | None = None
             try:
-                decision = self._decide(
+                chosen, decision = self._decide(
                     str(input_data["tool_name"]), input_data["tool_input"], channel
                 )
             except Exception:
                 decision = deny("internal error while checking the call", "internal_error")
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow" if decision.allow else "deny",
-                    "permissionDecisionReason": decision.reason,
-                }
+            output: PreToolUseHookSpecificOutput = {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "allow" if decision.allow else "deny",
+                "permissionDecisionReason": decision.reason,
             }
+            if decision.allow and chosen is not None and tool_use_id is not None:
+                channel.chosen[tool_use_id] = chosen
+                if channel.context is not None and channel.context.context is Context.EXACT:
+                    # D-059: in an exact batch the call runs with the authorized input, whatever
+                    # the model wrote. Outside it the model's input is never rewritten.
+                    output["updatedInput"] = dict(chosen.input)
+            return {"hookSpecificOutput": output}
 
         return pre_tool_use
 
@@ -289,28 +338,62 @@ class SdkBrain:
             if ctx is None:
                 return {}
             try:
-                call = ToolCall(name=input_data["tool_name"], input=dict(input_data["tool_input"]))
-                self._gate.post_tool_use(call, input_data["tool_response"], ctx)
+                call = channel.chosen.pop(tool_use_id, None) if tool_use_id is not None else None
+                if call is None:
+                    call = ToolCall(
+                        name=input_data["tool_name"], input=dict(input_data["tool_input"])
+                    )
+                self._gate.post_tool_use(call, input_data["tool_response"], ctx, channel.collector)
             except Exception:
                 channel.emit(Error(kind="post_tool_failed", message=SESSION_TOOL_FAILED))
             return {}
 
         return post_tool_use
 
-    def _decide(self, name: str, tool_input: Any, channel: _Channel) -> Decision:
+    def _failure_hook(self, channel: _Channel) -> HookCallback:
+        """A call the hooks allowed failed in the connector (D-060). Its entry in ``chosen`` goes,
+        and an exact batch marks the authorized call ``failed``, which is never retried. The error
+        text is not read or logged (D-050)."""
+
+        async def post_tool_use_failure(
+            input_data: HookInput, tool_use_id: str | None, context: HookContext
+        ) -> HookJSONOutput:
+            if input_data["hook_event_name"] != "PostToolUseFailure":
+                return {}
+            try:
+                call = channel.chosen.pop(tool_use_id, None) if tool_use_id is not None else None
+                if call is None:
+                    call = ToolCall(
+                        name=str(input_data["tool_name"]), input=dict(input_data["tool_input"])
+                    )
+                self._gate.tool_failed(call, channel.collector)
+            except Exception:
+                self._logger.warning(
+                    "tool failure not recorded",
+                    extra={"event": "brain", "reason": "internal_error"},
+                )
+            return {}
+
+        return post_tool_use_failure
+
+    def _decide(
+        self, name: str, tool_input: Any, channel: _Channel
+    ) -> tuple[ToolCall | None, Decision]:
+        """The call that runs in place of the model's (None if none), and the verdict."""
         ctx = channel.context
         if ctx is None:
-            return deny(NO_ORDER_REASON, "no_order")
+            return None, deny(NO_ORDER_REASON, "no_order")
+        chosen: ToolCall | None = None
         try:
             call = ToolCall(name=name, input=dict(tool_input))
-            decision = self._gate.pre_tool_use(call, ctx)
+            chosen, decision = self._gate.decide(call, ctx)
         except Exception:
             decision = deny("internal error while checking the call", "internal_error")
         channel.emit(Status(state="acting"))
         channel.emit(
             ToolUse(name=name, allowed=decision.allow, reason=decision.reason, rule=decision.rule)
         )
-        return decision
+        return chosen, decision
 
     def _safety_net(self, channel: _Channel) -> CanUseTool:
         async def can_use_tool(
@@ -348,13 +431,33 @@ def _translate(message: Message) -> list[BrainEvent]:
     return []
 
 
-def _exact_instruction(call: ToolCall) -> str:
-    """The fixed text sent to the model for an exact order: that call, and nothing else."""
-    payload = json.dumps(dict(call.input), ensure_ascii=False, sort_keys=True)
-    return (
-        f"Call the tool {call.name} exactly once with exactly this JSON input: {payload}. "
-        "Do not call any other tool and do not write anything else."
+def _exact_instruction(calls: Sequence[ToolCall]) -> str:
+    """The fixed text sent to the model for an exact batch: those calls in that order, and nothing
+    else (D-055). The model only chooses the tool; the arguments that run are the authorized ones
+    (D-059), so the instruction does not ask for a wrapper.
+
+    If a tool of the batch is not loaded yet, the instruction gives the one literal ToolSearch
+    query to make, with the distinct names of the batch (D-061): once, and only then. No other
+    way of searching is allowed.
+    """
+    listed = "; ".join(
+        f"{number}. {call.name} with arguments {_payload(call)}"
+        for number, call in enumerate(calls, start=1)
     )
+    names = ",".join(dict.fromkeys(call.name for call in calls))
+    query = json.dumps({"query": f"select:{names}"}, ensure_ascii=False)
+    return (
+        "Call these tools, each exactly once and in this order. Pass each JSON object as the "
+        "tool's arguments, as top-level fields; do not wrap it in a key or a string. "
+        f"Calls: {listed}. If any of these tools is not loaded yet, make one ToolSearch call with "
+        f"exactly these arguments: {query}. Make that ToolSearch call once, and only if a tool is "
+        "missing; never search in any other way. Do not call Skill or any other tool, and do not "
+        "write anything else."
+    )
+
+
+def _payload(call: ToolCall) -> str:
+    return json.dumps(dict(call.input), ensure_ascii=False, sort_keys=True)
 
 
 def _system_append(env: str) -> str:

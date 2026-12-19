@@ -16,9 +16,7 @@ Any unexpected error rejects the call with ``rule="internal_error"`` (fail close
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
 """
 
-import json
 from collections.abc import Callable, Mapping
-from typing import Any
 
 from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
@@ -33,6 +31,7 @@ from jarvis.tools.model import (
     allow,
     deny,
 )
+from jarvis.tools.names import TOOL_SEARCH
 from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
 from jarvis.tools.targets import TargetError
@@ -76,6 +75,8 @@ class ToolFilter:
             return deny("tool is not in the catalog", "catalog")
 
         if context.context is Context.EXACT:
+            if call.name == TOOL_SEARCH:
+                return _exact_tool_search(call, context)
             rejection = _check_exact(call, context)
         else:
             rejection = _check_context(spec, context)
@@ -88,8 +89,10 @@ class ToolFilter:
                 return verdict
 
         if spec.kind is Kind.READ:
-            return allow("read tool")
-        return self._check_profile(spec, call, context)
+            decision = allow("read tool")
+        else:
+            decision = self._check_profile(spec, call, context)
+        return _spend_quota_if_allowed(decision, call, context)
 
     def _check_profile(self, spec: ToolSpec, call: ToolCall, context: FilterContext) -> Decision:
         if spec.targets is None:
@@ -112,13 +115,52 @@ class ToolFilter:
 
 
 def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
-    """Layer 3 for exact: only the authorized call passes; it still goes through layers 4 and 5."""
-    authorized = context.exact_call
-    if authorized is None:
-        return deny("exact context has no authorized call", "context")
-    if authorized.name != call.name or not _same_input(call.input, authorized.input):
-        return deny("exact context allows only the authorized call", "context")
+    """Layer 3 for exact: only a call with quota left passes; it still goes through layers 4 and 5.
+
+    The quota is only peeked here. It is spent by ``_spend_quota_if_allowed`` after layer 5.
+    """
+    budget = context.exact_budget
+    if budget is None:
+        return deny("exact context has no authorized calls", "context")
+    if not budget.has(call):
+        return deny("exact context allows only the authorized calls", "context")
     return None
+
+
+_SELECT_PREFIX = "select:"
+_TOOL_SEARCH_REASON = "exact context allows ToolSearch only with a select: query for listed tools"
+# The model sends ``max_results`` along with the query (seen in the staging smoke of feature 5).
+_TOOL_SEARCH_KEYS = frozenset({"query", "max_results"})
+
+
+def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
+    """ToolSearch in exact (D-061): allowed only as ``{"query": "select:<names>"}`` where every name
+    belongs to a listed call. It spends no quota and is not a listed call; it loads a deferred tool
+    so that the listed call can run. Keyword queries and names outside the batch are rejected."""
+    budget = context.exact_budget
+    if budget is None or "query" not in call.input or not set(call.input) <= _TOOL_SEARCH_KEYS:
+        return deny(_TOOL_SEARCH_REASON, "context")
+    max_results = call.input.get("max_results", 1)
+    if not isinstance(max_results, int) or isinstance(max_results, bool):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    query = call.input["query"]
+    if not isinstance(query, str) or not query.startswith(_SELECT_PREFIX):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    names = [name.strip() for name in query[len(_SELECT_PREFIX) :].split(",")]
+    listed = budget.names()
+    if not names or any(name not in listed for name in names):
+        return deny(_TOOL_SEARCH_REASON, "context")
+    return allow("exact tool search for listed tools")
+
+
+def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:
+    """Spend the exact quota of an allowed call (D-055). A rejection keeps the quota intact."""
+    if not decision.allow or context.context is not Context.EXACT:
+        return decision
+    budget = context.exact_budget
+    if budget is None or not budget.consume(call):
+        return deny("exact context allows only the authorized calls", "context")
+    return decision
 
 
 def _check_context(spec: ToolSpec, context: FilterContext) -> Decision | None:
@@ -134,22 +176,3 @@ def _is_released(releases: Releases, capability: Capability) -> bool:
     if getter is None:
         return False
     return getter(releases).released
-
-
-def _same_input(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
-    """Deep equality through a canonical JSON form. Anything not JSON-able is not equal."""
-    left_json = _canonical(left)
-    return left_json is not None and left_json == _canonical(right)
-
-
-def _canonical(value: Mapping[str, Any]) -> str | None:
-    try:
-        return json.dumps(
-            dict(value),
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-    except (TypeError, ValueError):
-        return None

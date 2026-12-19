@@ -6,7 +6,7 @@ Error bodies are fixed English sentences (D-051) and never echo the request.
 """
 
 from collections.abc import Callable
-from typing import Annotated, Any, get_args
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +16,15 @@ from jarvis import __version__
 from jarvis.api.command_queue import Accepted, QueueFullError
 from jarvis.api.security import require_token
 from jarvis.api.state import Services, get_services
+from jarvis.api.tickets import TICKET_TTL
 from jarvis.store.repositories import ActionRecord, ActionStatus
+from jarvis.todos.model import todo_to_json
+from jarvis.todos.service import (
+    WRITES_BLOCKED_CODE,
+    WRITES_BLOCKED_REASON,
+    UnknownTodoError,
+    WritesBlockedError,
+)
 
 MAX_COMMAND_LENGTH = 4000
 UNDOABLE_STATUSES: frozenset[str] = frozenset({"done", "accepted", "undo_failed"})
@@ -34,9 +42,20 @@ class CommandIn(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_COMMAND_LENGTH)
 
 
+class TodoStatusIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["pending", "in_progress", "finished"]
+
+
 class AcceptedOut(BaseModel):
     command_id: str
     position: int
+
+
+class TicketOut(BaseModel):
+    ticket: str
+    expires_in: int
 
 
 class ActionOut(BaseModel):
@@ -73,7 +92,7 @@ def _action_out(record: ActionRecord) -> ActionOut:
         created_at=record.created_at.isoformat(),
         updated_at=record.updated_at.isoformat(),
         expires_at=record.expires_at.isoformat() if record.expires_at is not None else None,
-        undoable=record.status in UNDOABLE_STATUSES and record.inverse_json is not None,
+        undoable=_is_undoable(record),
     )
 
 
@@ -105,6 +124,13 @@ async def post_session_reset(services: ServicesDep) -> AcceptedOut:
     return _accepted(services.queue.enqueue_reset_session)
 
 
+@protected.post("/ws/ticket", response_model=TicketOut)
+async def post_ws_ticket(services: ServicesDep) -> TicketOut:
+    """A one-time ticket for ``/ws?ticket=`` (D-063). The browser uses it so the token never
+    reaches a URL."""
+    return TicketOut(ticket=services.tickets.issue(), expires_in=int(TICKET_TTL.total_seconds()))
+
+
 @protected.get("/actions", response_model=list[ActionOut])
 async def get_actions(
     services: ServicesDep,
@@ -129,6 +155,51 @@ async def get_quota(services: ServicesDep) -> dict[str, Any]:
     return quota.payload.model_dump()
 
 
+# ---- TO-DOs (plan § 6, § 7) ---------------------------------------------------
+
+
+def _require_writes(services: Services) -> None:
+    """Production refuses TO-DO writes until ``todos_notion`` is released (D-028)."""
+    if not services.todos.writes_allowed:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": WRITES_BLOCKED_CODE, "reason": WRITES_BLOCKED_REASON},
+        )
+
+
+@protected.get("/todos")
+async def get_todos(services: ServicesDep) -> dict[str, Any]:
+    return services.todos.panel_data()
+
+
+@protected.post("/todos/refresh", status_code=202, response_model=AcceptedOut)
+async def post_todos_refresh(services: ServicesDep) -> AcceptedOut:
+    return _accepted(lambda: services.queue.enqueue_job(services.todos.refresh))
+
+
+@protected.post("/todos/sync", status_code=202, response_model=AcceptedOut)
+async def post_todos_sync(services: ServicesDep) -> AcceptedOut:
+    _require_writes(services)
+    return _accepted(lambda: services.queue.enqueue_job(services.todos.sync))
+
+
+@protected.post("/todos/{todo_id}/status")
+async def post_todo_status(
+    todo_id: str, body: TodoStatusIn, services: ServicesDep
+) -> dict[str, Any]:
+    _require_writes(services)
+    try:
+        todo = services.todos.set_status(todo_id, body.status)
+    except UnknownTodoError:
+        raise HTTPException(status_code=404, detail="the TO-DO is not in the cache") from None
+    except WritesBlockedError:
+        raise HTTPException(
+            status_code=403,
+            detail={"code": WRITES_BLOCKED_CODE, "reason": WRITES_BLOCKED_REASON},
+        ) from None
+    return todo_to_json(todo)
+
+
 # ---- public ------------------------------------------------------------------
 
 
@@ -140,3 +211,12 @@ async def get_health(request: Request) -> dict[str, str]:
         "brain": services.settings.brain,
         "version": __version__,
     }
+
+
+def _is_undoable(record: ActionRecord) -> bool:
+    """Same rule as the service: ``failed`` is undoable only for a partial batch (plan § 7)."""
+    if record.inverse_json is None:
+        return False
+    if record.status in UNDOABLE_STATUSES:
+        return True
+    return record.status == "failed" and record.reason == "partial"

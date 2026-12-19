@@ -1,8 +1,10 @@
-"""``WS /ws?token=``: every event of every order, after the last quota and last status (D-046).
+"""``WS /ws?token=`` or ``?ticket=``: every event of every order, after the last quota and last
+status (D-046).
 
-The token is checked before ``accept``: a wrong or missing token closes the socket with code 1008
-and the handshake is refused (the client never gets a session). The handshake's ``Host`` and
-``Origin`` are checked before this route, in the middleware.
+The token (``?token=``) or the one-time ticket (``?ticket=``, D-063) is checked before ``accept``:
+a wrong, missing, used or expired one closes the socket with code 1008 and the handshake is
+refused (the client never gets a session). The handshake's ``Host`` and ``Origin`` are checked
+before this route, in the middleware.
 
 Each client has its own bus subscription. If the bus drops it (its queue was full), the route
 closes the socket with code 1013 ("try again later"). A client that disconnects ends the route.
@@ -13,7 +15,7 @@ import asyncio
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from jarvis.api.security import token_matches
-from jarvis.api.state import get_services
+from jarvis.api.state import Services, get_services
 from jarvis.events.bus import Subscription
 from jarvis.events.schema import Event
 
@@ -23,10 +25,19 @@ WS_DROPPED = 1013
 router = APIRouter()
 
 
+def _admitted(services: Services, token: str | None, ticket: str | None) -> bool:
+    """A ticket (D-063) decides when it is given; otherwise the token does (D-046)."""
+    if ticket is not None:
+        return services.tickets.redeem(ticket)
+    return token_matches(token, services.token)
+
+
 @router.websocket("/ws")
-async def events_socket(websocket: WebSocket, token: str | None = None) -> None:
+async def events_socket(
+    websocket: WebSocket, token: str | None = None, ticket: str | None = None
+) -> None:
     services = get_services(websocket)
-    if not token_matches(token, services.token):
+    if not _admitted(services, token, ticket):
         await websocket.close(code=WS_AUTH_FAILED)
         return
     await websocket.accept()

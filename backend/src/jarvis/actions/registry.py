@@ -9,7 +9,7 @@ State machine (``ALLOWED_TRANSITIONS``): see ``actions/README.md``.
 
 import json
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -18,14 +18,28 @@ from jarvis.actions.changes import ActionChange
 from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionStatus
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_DELETE_EVENT,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
+    TODO_SET_STATUS,
+    TODOS_REFRESH,
+)
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
+# A name for the description of a chat write (F-03), or None to keep the generic phrase.
+Describer = Callable[[ToolCall], str | None]
 
 PROPOSAL_TTL = timedelta(hours=24)
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
+# Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
+# writes it to Notion (``record_done``), so the chat hook does not record them.
+QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset(
+    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH}
+)
 
 # Every legal change of status. Anything else is refused without touching the store.
 ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
@@ -40,6 +54,9 @@ ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
         ("pending", "rejected"),
         ("pending", "expired"),
         ("pending", "failed"),
+        # A partial deletion is undoable (plan § 7): its undo is the restore of what did run.
+        ("failed", "undone"),
+        ("failed", "undo_failed"),
     }
 )
 
@@ -98,6 +115,26 @@ def canonical_call_json(call: ToolCall) -> str:
         raise ValueError("the call input is not JSON-serializable") from exc
 
 
+def canonical_calls_json(calls: Sequence[ToolCall]) -> str:
+    """Canonical text of a batch of calls (plan § 7). One call keeps the single-call form, so
+    records written before batches existed read the same; more than one is a JSON array."""
+    if not calls:
+        raise ValueError("a batch needs at least one call")
+    if len(calls) == 1:
+        return canonical_call_json(calls[0])
+    return "[" + ",".join(canonical_call_json(call) for call in calls) + "]"
+
+
+def parse_calls_json(raw: str) -> list[ToolCall]:
+    """Inverse of ``canonical_calls_json``. Raises ``ValueError`` on a malformed text."""
+    data = json.loads(raw)
+    if isinstance(data, list):
+        if not data:
+            raise ValueError("stored batch is empty")
+        return [parse_call_json(json.dumps(item)) for item in data]
+    return [parse_call_json(raw)]
+
+
 def parse_call_json(raw: str) -> ToolCall:
     """Inverse of ``canonical_call_json``. Raises ``ValueError`` on a malformed text."""
     data = json.loads(raw)
@@ -111,13 +148,19 @@ def parse_call_json(raw: str) -> ToolCall:
 
 
 def is_connector_error(response: Any) -> bool:
-    """True if a connector response reports a failure: MCP ``isError`` or a dict ``error``."""
+    """True if a connector response reports a failure.
+
+    Recognized forms: MCP ``isError``, a dict ``error``, and the Notion validation shape
+    ``{"code": ..., "message": ...}``.
+    """
     if not isinstance(response, Mapping):
         return False
     if response.get("isError") is True:
         return True
     error = response.get("error")
-    return error is not None and error is not False
+    if error is not None and error is not False:
+        return True
+    return isinstance(response.get("code"), str) and isinstance(response.get("message"), str)
 
 
 class ActionsRegistry:
@@ -128,12 +171,14 @@ class ActionsRegistry:
         clock: Clock,
         catalog: Mapping[str, ToolSpec] = CATALOG,
         publish: Publisher | None = None,
+        describe_write: Describer | None = None,
     ) -> None:
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
-        self._exact: ExactResult | None = None
+        self._describe_write = describe_write
+        self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
     # ---- hook: PostToolUse (called by ToolGate for every allowed call) -----
@@ -149,13 +194,15 @@ class ActionsRegistry:
             )
 
     def _record(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
+        if call.name in QUEUED_LOCAL_TOOLS:
+            return
         spec = self._catalog.get(call.name)
         if spec is None or spec.kind is Kind.READ:
             return
         if ctx.context is Context.EXACT:
             # The service owns this action; it only needs the response for the inverse.
             if not is_connector_error(response):
-                self._exact = ExactResult(call=call, response=response)
+                self._exact.append(ExactResult(call=call, response=response))
             return
         if is_connector_error(response):
             return
@@ -163,11 +210,49 @@ class ActionsRegistry:
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
-            description=DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+            description=self._description_of(call, spec),
             call_json=canonical_call_json(call),
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
         )
+        self._announce(record)
+
+    def _description_of(self, call: ToolCall, spec: ToolSpec) -> str:
+        if self._describe_write is not None:
+            named = self._describe_write(call)
+            if named is not None:
+                return named
+        return DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind])
+
+    def record_done(
+        self, call: ToolCall, inverse: ToolCall | None, description: str | None = None
+    ) -> None:
+        """Register a write that the TO-DO sync or a project operation made in Notion, with the
+        inverse it built. ``description`` names what was done (F-03); without it the generic
+        phrase of the tool is used.
+
+        The sync knows the previous values (the cache), which the connector does not return, so
+        it passes the inverse. Never raises: a failure only logs the exception name.
+        """
+        try:
+            spec = self._catalog.get(call.name)
+            if spec is None or spec.kind is Kind.READ:
+                raise ValueError("only catalogued writes can be recorded as done")
+            record = self._repo.add(
+                action_type="executed",
+                capability=str(spec.capability),
+                description=description
+                or DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
+                call_json=canonical_call_json(call),
+                inverse_json=canonical_call_json(inverse) if inverse is not None else None,
+                status="done",
+            )
+        except Exception as exc:
+            self._logger.error(
+                "could not record a synced action",
+                extra={"event": "action", "reason": type(exc).__name__},
+            )
+            return
         self._announce(record)
 
     def _announce(self, record: ActionRecord) -> None:
@@ -185,11 +270,12 @@ class ActionsRegistry:
     # ---- exact-order slot (used by the service, under its lock) ------------
 
     def start_exact(self) -> None:
-        self._exact = None
+        self._exact = []
 
-    def take_exact(self) -> ExactResult | None:
+    def take_exact(self) -> list[ExactResult]:
+        """The calls of the exact order that executed, in the order they ran (D-049, D-055)."""
         result = self._exact
-        self._exact = None
+        self._exact = []
         return result
 
     def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
@@ -217,14 +303,21 @@ class ActionsRegistry:
     # ---- proposals ---------------------------------------------------------
 
     def propose(self, call: ToolCall, description: str) -> ActionRecord:
-        spec = self._catalog.get(call.name)
-        if spec is None or spec.kind is Kind.READ:
+        return self.propose_calls([call], description)
+
+    def propose_calls(self, calls: Sequence[ToolCall], description: str) -> ActionRecord:
+        """A proposal that runs a batch of calls when accepted (plan § 7: deletions in chunks)."""
+        if not calls:
+            raise ValueError("a proposal needs at least one call")
+        writes = [self._catalog.get(call.name) for call in calls]
+        catalogued = [spec for spec in writes if spec is not None and spec.kind is not Kind.READ]
+        if len(catalogued) != len(calls):
             raise ValueError("only catalogued writes or deletes can be proposed")
         record = self._repo.add(
             action_type="proposed",
-            capability=str(spec.capability),
+            capability=str(catalogued[0].capability),
             description=description,
-            call_json=canonical_call_json(call),
+            call_json=canonical_calls_json(calls),
             inverse_json=None,
             status="pending",
             expires_at=self._clock() + PROPOSAL_TTL,

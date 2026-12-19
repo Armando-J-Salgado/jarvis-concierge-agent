@@ -4,7 +4,6 @@
 > Solo lo escribe el Orchestrator. Es un solo archivo y se sobrescribe cada vez. Cuando no hay nada pendiente, contiene únicamente la línea de estado vacío.
 
 Sin trabajo pendiente.
-
 <!--
 Plantilla (copiar al escribir un handoff y borrar la línea "Sin trabajo pendiente."):
 

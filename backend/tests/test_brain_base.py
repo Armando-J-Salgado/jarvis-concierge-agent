@@ -11,6 +11,7 @@ from jarvis.brain.base import (
     Status,
     Text,
     ToolUse,
+    exact_batch_request,
 )
 from jarvis.tools.model import Context, ToolCall
 
@@ -19,7 +20,7 @@ def test_request_defaults_to_chat_sonnet_without_call() -> None:
     request = BrainRequest(text="hola")
 
     assert request.context is Context.CHAT
-    assert request.exact_call is None
+    assert request.exact_calls == ()
     assert request.model == "sonnet"
 
 
@@ -31,9 +32,9 @@ def test_exact_request_requires_the_authorized_call() -> None:
 def test_exact_request_with_call_is_accepted() -> None:
     call = ToolCall("mcp__claude_ai_Notion__notion-create-pages", {"parent": "x"})
 
-    request = BrainRequest(text="deshacer", context=Context.EXACT, exact_call=call)
+    request = BrainRequest(text="deshacer", context=Context.EXACT, exact_calls=(call,))
 
-    assert request.exact_call == call
+    assert request.exact_calls == (call,)
 
 
 def test_request_and_events_are_frozen() -> None:
@@ -68,3 +69,26 @@ def test_events_carry_only_their_declared_fields() -> None:
         "five_hour_resets_at",
         "seven_day_resets_at",
     }
+
+
+def test_exact_batch_needs_at_least_one_call() -> None:
+    with pytest.raises(ValueError):
+        BrainRequest(text="lote", context=Context.EXACT, exact_calls=())
+
+
+def test_only_an_exact_request_may_carry_calls() -> None:
+    call = ToolCall("mcp__claude_ai_Notion__notion-fetch", {"id": "x"})
+
+    with pytest.raises(ValueError):
+        BrainRequest(text="chat", exact_calls=(call,))
+
+
+def test_exact_batch_request_runs_the_calls_on_haiku() -> None:
+    first = ToolCall("mcp__claude_ai_Notion__notion-fetch", {"id": "a"})
+    second = ToolCall("mcp__claude_ai_Notion__notion-fetch", {"id": "b"})
+
+    request = exact_batch_request([first, second])
+
+    assert request.context is Context.EXACT
+    assert request.exact_calls == (first, second)
+    assert request.model == "haiku"

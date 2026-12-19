@@ -26,6 +26,7 @@ from jarvis.tools.inverses import (
     calendar_create_event_inverse,
     copy_inverse,
     notion_create_inverse,
+    notion_delete_inverse,
     swap_label_lists_inverse,
 )
 from jarvis.tools.model import Capability, Kind
@@ -39,6 +40,11 @@ from jarvis.tools.names import (
     NOTION_DELETE_PAGES,
     NOTION_PREFIX,
     NOTION_RESTORE_PAGES,
+    PROJECT_CREATE,
+    PROJECT_FINISH,
+    TODO_SET_STATUS,
+    TODOS_LIST,
+    TODOS_REFRESH,
 )
 from jarvis.tools.targets import (
     Extractor,
@@ -46,11 +52,14 @@ from jarvis.tools.targets import (
     gmail_label_name,
     gmail_message,
     gmail_thread,
+    local_field,
+    local_fixed,
     notion_create_parent,
     notion_database_parent,
     notion_field,
     notion_id_list,
     notion_move_destinations,
+    notion_view_destination,
 )
 
 
@@ -235,6 +244,12 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             guard=notion_update_data_source_guard,
         ),
         ToolSpec(
+            NOTION_PREFIX + "notion-create-view",
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=notion_view_destination,
+        ),
+        ToolSpec(
             NOTION_PREFIX + "notion-move-pages",
             Capability.TODOS_NOTION,
             Kind.WRITE,
@@ -245,7 +260,7 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Capability.TODOS_NOTION,
             Kind.DELETE,
             targets=notion_id_list("page_ids"),
-            inverse=copy_inverse(NOTION_RESTORE_PAGES, {"page_ids": "page_ids"}),
+            inverse=notion_delete_inverse,
             guard=exact_only_guard("deleting Notion pages needs an authorized call"),
         ),
         ToolSpec(
@@ -261,6 +276,28 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Capability.TODOS_NOTION,
             Kind.WRITE,
             targets=notion_id_list("page_ids"),
+        ),
+        # ---- Jarvis local tools (D-056) --------------------------------------
+        ToolSpec(TODOS_LIST, Capability.TODOS_NOTION, Kind.READ),
+        ToolSpec(
+            TODO_SET_STATUS,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_field("todo_id"),
+        ),
+        # Only schedules a read of Notion: it writes nothing, so it is a read (D-057).
+        ToolSpec(TODOS_REFRESH, Capability.TODOS_NOTION, Kind.READ),
+        ToolSpec(
+            PROJECT_CREATE,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_fixed("projects"),
+        ),
+        ToolSpec(
+            PROJECT_FINISH,
+            Capability.TODOS_NOTION,
+            Kind.WRITE,
+            targets=local_field("project_id"),
         ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),

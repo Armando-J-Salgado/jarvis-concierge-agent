@@ -54,10 +54,18 @@ _(Se completan a medida que cada feature los agrega.)_
 | Preparar el backend | `cd backend; uv sync` |
 | Verificadores del backend (D-013) | desde `backend/`: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest` |
 | Arrancar el servidor local (token en `data/session.token`) | desde `backend/`: `uv run python -m jarvis` (`JARVIS_BRAIN=fake` por defecto) |
+| Preparar y construir el dashboard (FastAPI sirve `frontend/dist` en `http://127.0.0.1:8765/`) | desde `frontend/`: `npm ci`, `npm run build` |
+| Dashboard en desarrollo (con el backend arrancado; abrir `http://localhost:5173`, no `127.0.0.1`) | desde `frontend/`: `npm run dev` |
+| Verificadores del frontend | desde `frontend/`: `npx eslint .`, `npx tsc --noEmit`, `npx vitest run`, `npm run build` |
+| Instalar el navegador del e2e (una vez) | desde `frontend/`: `npx playwright install chromium` |
+| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2` (`-Headed` para ver el navegador) |
+| Tests del panel de TO-DOs (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/TodosPanel.test.tsx` |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` |
 | Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
+| Tests de los TO-DOs (backend) | desde `backend/`: `uv run pytest tests/test_todos_*.py tests/test_api_todos.py tests/test_actions_todos.py` |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
+| Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |
 | Probar la statusline de cuota | `node --test ".claude/statusline/*.test.mjs"` |
 | Revisar secretos antes de un PR | `powershell -NoProfile -File tools/ci/gitleaks.ps1` (`-Staged` para lo preparado; exit 1 hallazgos, 2 sin Docker) |
 | Pruebas de QA de una fase (Reviewer) | `powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase <n>` y `run-e2e.ps1 -Phase <n> [-Headed]`; smoke manual en `tools/qa-analysis/SMOKE_MANUAL.md` |

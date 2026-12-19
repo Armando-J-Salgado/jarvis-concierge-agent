@@ -1,5 +1,90 @@
 # frontend
 
-El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS, Framer Motion y react-three-fiber.
+El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion. La esfera es provisional y 2D; la 3D (react-three-fiber) llega en una fase posterior y no está instalada.
 
-**Estado:** vacío. Se crea en la fase 2 (dashboard y TO-DOs).
+**Qué muestra (fase 2):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
+
+**Panel de TO-DOs** (`src/components/TodosPanel.tsx`, datos en `src/todos/`; si el perfil no tiene fuentes de Notion lo dice; "The last Refresh failed; showing the last good read." solo si había una lectura buena, y "The last Refresh failed." si nunca la hubo): Today y Tomorrow (secciones apiladas), cada TO-DO con su nombre (como texto, nunca HTML), proyecto, marca **Overdue** y estado. El check pasa el TO-DO a `finished`; **Start** lo pasa a `in_progress`; desmarcar antes de sincronizar devuelve el estado original y cancela el cambio, también después de recargar. El contador "N changes to sync" (`aria-live="polite"`) va con el botón **Sync**, y "Updated HH:MM" muestra la hora local de la última lectura. Al abrir carga `GET /todos` (solo caché); **Refresh** (`POST /todos/refresh`) es la única forma de leer Notion (D-057). Cada cambio se muestra al instante y el backend lo corrige con el evento `panel` o con la respuesta de la API. Si una escritura responde 403 con `todos_writes_blocked` (production sin liberar, D-028), el motivo se muestra y los checks y Sync se deshabilitan. Un TO-DO terminado sin sincronizar sigue en su día (D-062).
+
+Tras recargar, un TO-DO con cambio pendiente trae `original_status` (solo mientras hay un cambio), así que se puede desmarcar y el cambio se cancela. Sync queda deshabilitado mientras la cola no está `idle` y hasta que llega el resultado (una lectura del panel).
+
+Botones **Daily summary** (deshabilitado hasta su fase) y **Refresh**: deshabilitado mientras Jarvis trabaja.
+
+## Archivos clave
+
+```
+index.html                       marca <meta name="jarvis-token" content="__JARVIS_SLOT__">
+vite.config.ts                   React, Tailwind, plugin de desarrollo, configuración de Vitest
+vite/jarvisDevPlugin.ts          dev: proxy a 127.0.0.1:8765 y token desde data/session.token
+src/main.tsx, src/App.tsx        arranque: lee el token de la página y crea el cliente HTTP
+src/config/token.ts              lee el token del <meta> (nunca lo guarda)
+src/api/client.ts                rutas HTTP (X-Jarvis-Token), ApiError, describeError
+src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ignora lo desconocido)
+src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
+src/state/reducer.ts             estado global (un reducer, sin librerías)
+src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
+src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, Panel
+src/todos/model.ts               forma del panel de TO-DOs (GET /todos y evento panel), lectura tolerante, hora "HH:MM"
+src/state/reducer.ts             también el panel de TO-DOs: cambio optimista y originales de los cambios pendientes
+playwright.config.ts             e2e: solo Chromium, baseURL del backend que arranca el script, sin trazas ni informe HTML
+e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sincronizar, cancelar, orden por la barra)
+```
+
+## De dónde sale el token
+
+El backend escribe un token nuevo en cada arranque en `data/session.token` (D-046) y lo entrega en `GET /` dentro de `<meta name="jarvis-token">` (D-058). La página lo lee del `<meta>` y lo usa solo en la cabecera `X-Jarvis-Token`. No se guarda en `localStorage` ni se escribe en la consola o en logs.
+
+**Cómo se autentica el WebSocket (D-063):** antes de cada intento de conexión, el front pide `POST /ws/ticket` (con el token en la cabecera) y abre `/ws?ticket=<ticket>`. El ticket vale una vez y caduca a los 30 s, así que el token nunca va en una URL ni en la consola del navegador. Si `POST /ws/ticket` responde 401, el token ya no vale y el panel dice "Session expired — reload the page". Un fallo de red al pedir el ticket mantiene el backoff (500 ms → 10 s).
+
+## Cómo correr
+
+**Producción (la que usa Jarvis):** desde `frontend/`, una vez y cada vez que cambie el front:
+
+```powershell
+npm ci
+npm run build          # tsc --noEmit + vite build → dist/
+```
+
+Luego, desde `backend/`, `uv run python -m jarvis` y abrir `http://127.0.0.1:8765/`. El backend sirve `dist/` con el token. Si no hay build, `GET /` responde 503 con `Dashboard not built: run npm run build in frontend/`; la API sigue funcionando.
+
+**Desarrollo (con recarga en caliente):** con el backend arrancado, desde `frontend/`:
+
+```powershell
+npm run dev            # http://localhost:5173
+```
+
+Usa `localhost:5173` (no `127.0.0.1:5173`): el backend solo acepta ese Origin de desarrollo (D-046). El plugin de Vite lee el token en cada carga de página, así que si reinicias el backend basta con recargar. Si `data/session.token` no existe, la página avisa "No session token in this page".
+
+## Cómo probar
+
+Desde `frontend/`:
+
+```powershell
+npx eslint .
+npx tsc --noEmit
+npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, barra de órdenes, proveedor
+```
+
+Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. Vitest solo recoge `src/**` y `vite/**`; no recoge `e2e/`.
+
+### E2E con Playwright
+
+`e2e/` lo corre Playwright (solo Chromium). No se ejecuta solo: el script de QA arranca un backend con FakeBrain sobre una carpeta de datos temporal y pasa su URL:
+
+```powershell
+npm ci                                # una vez: instala @playwright/test desde el lockfile
+npx playwright install chromium       # una vez: descarga el navegador
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2          # -Headed para ver el navegador
+```
+
+El script reconstruye `dist/` si falta o es más viejo que `src/`, elige un puerto libre entre 8801 y 8810 (no toca el 8765 de un Jarvis real), prepara la carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes del FakeBrain y las bases observadas), arranca el backend con `JARVIS_BRAIN=fake` y lo detiene siempre. Códigos: 0 verde, 1 fallas, 2 entorno no listo. Para correr Playwright a mano con un backend ya arrancado: `JARVIS_E2E_BASE_URL=http://127.0.0.1:<puerto> npx playwright test`.
+
+Artefactos: solo capturas de las fallas, en `frontend/test-results/` (ignorada por Git). No hay trazas ni informe HTML: una traza guarda las cabeceras de cada petición, y ahí viaja el token (D-046). La carpeta temporal (con el token y la base) se borra al terminar.
+
+## Sesión caducada
+
+Cuando el WebSocket se cae, el cliente pide un ticket nuevo antes de reconectar. Si `POST /ws/ticket` responde **401** (token rechazado, por ejemplo tras reiniciar el backend) deja de reintentar y muestra "Session expired — reload the page" con un botón **Reload**. Cualquier otra respuesta, o un fallo de red, mantiene el reintento con backoff (500 ms → 10 s). La sonda antigua (`GET /quota` tras cada caída) se quitó: el ticket ya es la comprobación del token.
+
+## Límites conocidos
+
+- Un handshake rechazado por el backend llega al navegador como **1006**, no 1008; por eso el token se comprueba con `POST /ws/ticket` antes de cada intento y no con el cierre del socket.

@@ -1,0 +1,8 @@
+# Exact request whose tool step wraps the authorized arguments in an "input" key: the authorized
+# call runs instead (D-059), as the SDK brain does with updatedInput.
+match: "deshaz el evento envuelto"
+steps:
+  - tool:
+      name: "mcp__claude_ai_Google_Calendar__create_event"
+      input: {input: "{\"calendarId\": \"sandbox-cal\", \"summary\": \"Prueba\"}"}
+      response: {id: "evt_3"}

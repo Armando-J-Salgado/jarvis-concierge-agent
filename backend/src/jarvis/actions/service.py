@@ -1,17 +1,19 @@
 """ActionsService: undo, accept, reject and expiry of actions (D-048, D-049, D-050).
 
-Every operation runs under one ``asyncio.Lock``. Undo and accept run the authorized call in the
-``exact`` context, so it goes through every filter layer again (D-049). A brain or store
-failure becomes an ``ActionOutcome`` with ``ok=False``; nothing is raised to the caller.
+Every operation runs under one ``asyncio.Lock``. Undo and accept run the authorized calls in the
+``exact`` context, so they go through every filter layer again (D-049). An action can hold a
+batch of calls (plan § 7: deletions in chunks of 20); the batch is one exact order and it counts
+as done only if every call executed. A brain or store failure becomes an ``ActionOutcome`` with
+``ok=False``; nothing is raised to the caller.
 
-Known gap: the brain executes the call before the status changes, so a crash between the two
+Known gap: the brain executes the calls before the status changes, so a crash between the two
 (a store error right after a successful call) leaves the action in its previous status.
 """
 
 import asyncio
 import inspect
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,8 +21,10 @@ from jarvis.actions.changes import ActionChange
 from jarvis.actions.registry import (
     ACTIONS_LOGGER,
     ActionsRegistry,
+    ExactResult,
     canonical_call_json,
-    parse_call_json,
+    canonical_calls_json,
+    parse_calls_json,
 )
 from jarvis.brain.base import Brain, BrainRequest, Error, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionStatus
@@ -30,6 +34,7 @@ from jarvis.tools.model import Context, ToolCall
 _UNDOABLE: frozenset[ActionStatus] = frozenset({"done", "accepted", "undo_failed"})
 _BRAIN_ERROR = "brain_error"
 _NOT_EXECUTED = "not_executed"
+_PARTIAL = "partial"
 
 
 @dataclass(frozen=True)
@@ -43,10 +48,11 @@ class ActionOutcome:
 class _ExactRun:
     ok: bool
     reason: str | None
-    response: Any = None
+    executed: tuple[ExactResult, ...] = ()
 
 
 Publish = Callable[[ActionChange], Awaitable[None] | None]
+Settled = Callable[[ActionRecord], None]
 BrainSource = Brain | Callable[[], Brain]
 Clock = Callable[[], Any]
 
@@ -59,12 +65,14 @@ class ActionsService:
         publish: Publish,
         *,
         clock: Clock,
+        settled: Settled | None = None,
     ) -> None:
         self._registry = registry
         self._brain_source = brain
         self._brain: Brain | None = None
         self._publish = publish
         self._clock = clock
+        self._settled = settled
         self._lock = asyncio.Lock()
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -102,15 +110,18 @@ class ActionsService:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status not in _UNDOABLE:
+        if not _undoable(record):
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
-        inverse = _parse_or_none(record.inverse_json)
-        if inverse is None:
+        inverses = _parse_or_none(record.inverse_json)
+        if inverses is None:
             return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
 
-        run = await self._run_exact(inverse, f"undo action {record.id}")
+        run = await self._run_exact(inverses, f"undo action {record.id}")
         if run.ok:
-            return await self._move(record, "undone", None, ok=True)
+            outcome = await self._move(record, "undone", None, ok=True)
+            if outcome.ok:
+                self._after_settle(record)
+            return outcome
         return await self._move(record, "undo_failed", run.reason, ok=False)
 
     async def _accept(self, action_id: int) -> ActionOutcome:
@@ -122,18 +133,34 @@ class ActionsService:
         if self._registry.is_expired(record):
             return await self._move(record, "expired", "expired", ok=False)
 
-        call = _parse_or_none(record.call_json)
-        if call is None:
+        calls = _parse_or_none(record.call_json)
+        if calls is None:
             return await self._move(record, "failed", "invalid_call", ok=False)
 
-        run = await self._run_exact(call, f"accept action {record.id}")
+        run = await self._run_exact(calls, f"accept action {record.id}")
+        if not run.ok and run.reason == _PARTIAL:
+            return await self._settle_partial(record, run)
         if not run.ok:
             return await self._move(record, "failed", run.reason, ok=False)
 
-        inverse = self._inverse(call, run.response)
+        inverses = [self._inverse(done.call, done.response) for done in run.executed]
         outcome = await self._move(record, "accepted", None, ok=True)
-        if outcome.ok and inverse is not None:
-            self._registry.set_inverse(record.id, canonical_call_json(inverse))
+        if outcome.ok:
+            self._after_settle(record)
+            built = [inverse for inverse in inverses if inverse is not None]
+            if built and len(built) == len(inverses):
+                self._registry.set_inverse(record.id, canonical_calls_json(built))
+        return outcome
+
+    async def _settle_partial(self, record: ActionRecord, run: _ExactRun) -> ActionOutcome:
+        """A batch that ran only in part: ``failed`` with reason ``partial``, and the inverse of the
+        calls that did run, so the user can undo what was changed (plan § 7)."""
+        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        outcome = await self._move(record, "failed", _PARTIAL, ok=False)
+        built = [inverse for inverse in inverses if inverse is not None]
+        moved = outcome.reason == _PARTIAL
+        if moved and built and len(built) == len(inverses):
+            self._registry.set_inverse(record.id, canonical_calls_json(built))
         return outcome
 
     async def _reject(self, action_id: int) -> ActionOutcome:
@@ -146,38 +173,35 @@ class ActionsService:
 
     # ---- helpers ----------------------------------------------------------------
 
-    async def _run_exact(self, call: ToolCall, text: str) -> _ExactRun:
-        """Run ``call`` in the exact context and tell whether it executed."""
+    async def _run_exact(self, calls: Sequence[ToolCall], text: str) -> _ExactRun:
+        """Run ``calls`` in the exact context and tell whether all of them executed."""
         self._registry.start_exact()
-        allowed_seen = False
         denied_rule: str | None = None
         brain_error = False
         try:
             brain = self._get_brain()
             async for event in brain.run(
-                BrainRequest(text=text, context=Context.EXACT, exact_call=call)
+                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls))
             ):
                 if isinstance(event, ToolUse):
                     if not event.allowed:
                         denied_rule = denied_rule or event.rule
-                    elif event.name == call.name:
-                        allowed_seen = True
                 elif isinstance(event, Error):
                     brain_error = True
         except Exception as exc:
             self._log_failure("exact run", exc)
             brain_error = True
-        result = self._registry.take_exact()
+        executed = tuple(self._registry.take_exact())
 
         if denied_rule is not None:
             return _ExactRun(ok=False, reason=denied_rule)
         if brain_error:
             return _ExactRun(ok=False, reason=_BRAIN_ERROR)
-        if not allowed_seen or result is None:
+        if not _same_calls(executed, calls):
+            if executed:
+                return _ExactRun(ok=False, reason=_PARTIAL, executed=executed)
             return _ExactRun(ok=False, reason=_NOT_EXECUTED)
-        if canonical_call_json(result.call) != canonical_call_json(call):
-            return _ExactRun(ok=False, reason=_NOT_EXECUTED)
-        return _ExactRun(ok=True, reason=None, response=result.response)
+        return _ExactRun(ok=True, reason=None, executed=executed)
 
     def _get_brain(self) -> Brain:
         if self._brain is None:
@@ -191,6 +215,15 @@ class ActionsService:
         except Exception as exc:
             self._log_failure("inverse", exc)
             return None
+
+    def _after_settle(self, record: ActionRecord) -> None:
+        """Tells the owner of a settled action (e.g. the TO-DO refresh, D-057). Never raises."""
+        if self._settled is None:
+            return
+        try:
+            self._settled(record)
+        except Exception as exc:
+            self._log_failure("settled", exc)
 
     async def _move(
         self, record: ActionRecord, new: ActionStatus, reason: str | None, *, ok: bool
@@ -237,10 +270,26 @@ class ActionsService:
         )
 
 
-def _parse_or_none(raw: str | None) -> ToolCall | None:
+def _same_calls(executed: Sequence[ExactResult], planned: Sequence[ToolCall]) -> bool:
+    """True if the executed calls are exactly the planned ones (each once, any order)."""
+    done = sorted(canonical_call_json(item.call) for item in executed)
+    return done == sorted(canonical_call_json(call) for call in planned)
+
+
+def _parse_or_none(raw: str | None) -> list[ToolCall] | None:
     if raw is None:
         return None
     try:
-        return parse_call_json(raw)
+        return parse_calls_json(raw)
     except ValueError:
         return None
+
+
+def _undoable(record: ActionRecord) -> bool:
+    """Undo is allowed from the undoable statuses, and from ``failed`` only for a partial batch
+    that kept its inverse (plan § 7)."""
+    if record.status in _UNDOABLE:
+        return True
+    return (
+        record.status == "failed" and record.reason == _PARTIAL and record.inverse_json is not None
+    )

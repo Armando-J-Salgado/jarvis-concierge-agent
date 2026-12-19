@@ -280,6 +280,43 @@ def test_queue_enqueue_get_and_change_status(conn: sqlite3.Connection) -> None:
     assert repo.list_by_status("pending") == []
 
 
+def test_queue_lists_open_items_of_a_kind_in_order(conn: sqlite3.Connection) -> None:
+    repo = QueueRepository(conn)
+    first = repo.enqueue("todo_status", '{"todo_id": "a"}')
+    other = repo.enqueue("other", "{}")
+    second = repo.enqueue("todo_status", '{"todo_id": "b"}')
+    repo.set_status(first.id, "done")
+    failed = repo.enqueue("todo_status", '{"todo_id": "c"}')
+    repo.set_status(failed.id, "failed")
+
+    open_items = repo.list_open("todo_status")
+
+    assert [item.id for item in open_items] == [second.id, failed.id]
+    assert other.id not in [item.id for item in open_items]
+
+
+def test_queue_update_replaces_status_and_payload(conn: sqlite3.Connection) -> None:
+    repo = QueueRepository(conn)
+    item = repo.enqueue("todo_status", '{"status": "pending"}')
+
+    assert repo.update(item.id, "failed", '{"status": "finished"}') is True
+
+    fetched = repo.get(item.id)
+    assert fetched is not None
+    assert fetched.status == "failed"
+    assert fetched.payload_json == '{"status": "finished"}'
+    assert repo.update(999, "done", "{}") is False
+
+
+def test_queue_delete_removes_the_item(conn: sqlite3.Connection) -> None:
+    repo = QueueRepository(conn)
+    item = repo.enqueue("todo_status", "{}")
+
+    assert repo.delete(item.id) is True
+    assert repo.get(item.id) is None
+    assert repo.delete(item.id) is False
+
+
 # ---- progress ----------------------------------------------------------------
 
 
@@ -372,7 +409,7 @@ def test_migration_two_adds_reason_and_keeps_the_rows_of_version_one(tmp_path: P
         migrate(connection, MIGRATIONS[:1])
         connection.execute(V1_ROW)
 
-        migrate(connection)
+        migrate(connection, MIGRATIONS[:2])
 
         columns = {row[1] for row in connection.execute("PRAGMA table_info(actions)")}
         assert "reason" in columns
@@ -388,9 +425,9 @@ def test_migration_two_is_idempotent(tmp_path: Path) -> None:
     try:
         migrate(connection, MIGRATIONS[:1])
         connection.execute(V1_ROW)
-        migrate(connection)
+        migrate(connection, MIGRATIONS[:2])
 
-        migrate(connection)
+        migrate(connection, MIGRATIONS[:2])
 
         assert MetaRepository(connection).get("schema_version") == "2"
         assert len(ActionsRepository(connection).list_by_status("done")) == 1
@@ -420,3 +457,39 @@ def test_transition_stores_the_reason_and_a_plain_transition_clears_it(
     undone = repo.get(action.id)
     assert undone is not None
     assert undone.reason is None
+
+
+# ---- queue: in-flight rows (migration 3, plan § 6) -----------------------------
+
+
+def test_queue_accepts_syncing_and_recovers_it_to_failed(conn: sqlite3.Connection) -> None:
+    repo = QueueRepository(conn)
+    item = repo.enqueue("todo_status", "{}")
+
+    assert repo.set_status(item.id, "syncing") is True
+    assert repo.list_open("todo_status") == []
+    assert [i.id for i in repo.list_open("todo_status", include_syncing=True)] == [item.id]
+
+    assert repo.recover_syncing("todo_status") == 1
+    fetched = repo.get(item.id)
+    assert fetched is not None
+    assert fetched.status == "failed"
+    assert repo.recover_syncing("todo_status") == 0
+
+
+def test_migration_three_allows_syncing_and_keeps_the_queue_rows(tmp_path: Path) -> None:
+    connection = connect(tmp_path / "jarvis.db")
+    try:
+        migrate(connection, MIGRATIONS[:2])
+        QueueRepository(connection).enqueue("todo_status", '{"todo_id": "a"}')
+
+        migrate(connection)
+
+        repo = QueueRepository(connection)
+        rows = repo.list_by_status("pending")
+        assert len(rows) == 1
+        assert rows[0].payload_json == '{"todo_id": "a"}'
+        assert repo.set_status(rows[0].id, "syncing") is True
+        assert MetaRepository(connection).get("schema_version") == "3"
+    finally:
+        connection.close()

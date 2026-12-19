@@ -19,10 +19,10 @@ from support_actions import (
     open_store,
 )
 
-from jarvis.actions.registry import ActionsRegistry, canonical_call_json
+from jarvis.actions.registry import ActionsRegistry, canonical_call_json, is_connector_error
 from jarvis.brain.base import BrainEvent, BrainRequest, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionsRepository
-from jarvis.tools.model import Context, FilterContext, ToolCall
+from jarvis.tools.model import Context, ExactBudget, FilterContext, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
@@ -166,7 +166,7 @@ def test_record_executed_never_raises_on_bad_input(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal", "summary": object()})
-    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_call=None)
+    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_budget=None)
 
     registry.record_executed(call, {"id": "evt_2"}, ctx)
 
@@ -178,16 +178,15 @@ def test_exact_context_creates_no_action_but_keeps_the_response(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
-    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_budget=ExactBudget([call]))
 
     registry.record_executed(call, {"ok": True}, ctx)
 
     assert all_actions(conn) == []
-    kept = registry.take_exact()
-    assert kept is not None
+    [kept] = registry.take_exact()
     assert kept.call == call
     assert kept.response == {"ok": True}
-    assert registry.take_exact() is None
+    assert registry.take_exact() == []
 
 
 def test_exact_context_keeps_no_response_on_connector_error(
@@ -195,11 +194,11 @@ def test_exact_context_keeps_no_response_on_connector_error(
 ) -> None:
     registry = make_registry(conn, clock)
     call = ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"})
-    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_call=call)
+    ctx = FilterContext(context=Context.EXACT, profile="staging", exact_budget=ExactBudget([call]))
 
     registry.record_executed(call, {"isError": True}, ctx)
 
-    assert registry.take_exact() is None
+    assert registry.take_exact() == []
 
 
 # ---- is_jarvis_event and the delete guard -------------------------------------
@@ -346,3 +345,45 @@ def test_staging_trash_inside_the_sandbox_is_done_with_untrash_as_inverse(
         "name": GMAIL_PREFIX + "untrash_message",
         "input": {"messageId": "msg_1"},
     }
+
+
+def test_is_connector_error_recognizes_code_and_message() -> None:
+    error = {"code": "validation_error", "message": "Invalid value", "request_id": "req_1"}
+
+    assert is_connector_error(error) is True
+    assert is_connector_error({"isError": True}) is True
+    assert is_connector_error({"error": "boom"}) is True
+    assert is_connector_error({"result": "ok"}) is False
+    assert is_connector_error({"code": "only-code"}) is False
+
+
+def test_a_chat_write_is_named_by_the_describer_and_the_generic_phrase_is_kept_otherwise(
+    conn: sqlite3.Connection,
+) -> None:
+    clock = FakeClock()
+    named: list[str | None] = [None]
+    registry = ActionsRegistry(
+        ActionsRepository(conn),
+        clock=clock,
+        describe_write=lambda _call: named[0],
+    )
+    call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal"})
+    ctx = FilterContext(context=Context.CHAT, profile="staging", exact_budget=None)
+
+    registry.record_executed(call, {"id": "evt_1"}, ctx)
+    named[0] = "Added TO-DO Check smoke output"
+    registry.record_executed(call, {"id": "evt_2"}, ctx)
+
+    descriptions = [row.description for row in all_actions(conn)]
+    assert descriptions == ["Created a calendar event", "Added TO-DO Check smoke output"]
+
+
+def test_record_done_uses_the_description_it_is_given(conn: sqlite3.Connection) -> None:
+    registry = ActionsRegistry(ActionsRepository(conn), clock=FakeClock())
+    call = ToolCall(name=CREATE, input={"calendarId": "sandbox-cal"})
+
+    registry.record_done(call, None, description="Finished project Review Smoke")
+    registry.record_done(call, None)
+
+    descriptions = [row.description for row in all_actions(conn)]
+    assert descriptions == ["Finished project Review Smoke", "Created a calendar event"]

@@ -1,0 +1,8 @@
+# A local read (D-056): the TO-DOs come from Jarvis's own cache, so Notion is not called.
+match: "lista mis to-dos"
+steps:
+  - tool:
+      name: "mcp__jarvis__todos_list"
+      input: {}
+      response: {todos: []}
+  - text: "No tienes TO-DOs."
