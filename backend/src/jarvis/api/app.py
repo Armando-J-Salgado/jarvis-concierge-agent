@@ -35,6 +35,7 @@ from jarvis.api.security import (
     write_token_file,
 )
 from jarvis.api.state import Services
+from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.ws import router as ws_router
 from jarvis.brain.base import Brain, ExactBatchBrain, ExactResult
 from jarvis.brain.fake import FakeBrain
@@ -93,6 +94,8 @@ def create_app(
     app.include_router(public)
     app.include_router(protected)
     app.include_router(ws_router)
+    app.include_router(dashboard_router(settings))
+    mount_assets(app, settings)
 
     @app.exception_handler(RequestValidationError)
     async def _invalid_request(_request: Request, _exc: RequestValidationError) -> JSONResponse:
