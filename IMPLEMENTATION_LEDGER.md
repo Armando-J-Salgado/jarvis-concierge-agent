@@ -4,7 +4,7 @@
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
 Fase activa: **2 — Dashboard base y TO-DOs** · Plan: [docs/Plans/PHASE_2_dashboard-todos.md](docs/Plans/PHASE_2_dashboard-todos.md)
-Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal: 17 % / 3 %
+Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal: 39 % / 5 %
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@ Inicio: 2026-12-16 · Última actualización: 2026-12-19 · Cuota 5 h / semanal:
 | Proyectos de Notion: crear, finalizar y eliminar con propuesta | terminada | Coder | feature/proyectos-notion | #29 | 2026-12-19 | Implementada y en verde (1455 tests, rama sin PR). Smoke real en staging OK: crear proyecto por orden (con tablero), crear TO-DO por orden, finalizar (deshacible) + propuesta, aceptar borrado (proyecto + TO-DO a la papelera), deshacer (restaura), deshacer finalizar. D-061: en exacto se carga la herramienta con ToolSearch select. D-059 a D-061 aprobadas por el usuario (2026-12-19). Pendiente para la feature 7: parsear el borrado confirmado (forma ya capturada) y que Haiku no intente ToolSearch en lotes de solo lectura |
 | Dashboard base: distribución, barra de órdenes, cuota y acciones | terminada | Coder | feature/dashboard-base | #30 | 2026-12-19 | Frontend nuevo servido por FastAPI con el token (D-058), CSP estricta. Probado en Chromium real: órdenes, cola, sesión caducada con Reload. 91 tests de frontend |
 | Panel de TO-DOs y pruebas e2e | terminada | Coder | feature/panel-todos | #31 | 2026-12-19 | Today/Tomorrow, check, Start, Sync. D-062 (terminado sin sincronizar visible, original_status). Lector del borrado confirmado con restore desde la respuesta. ToolSearch literal en exacto. E2E: 5 escenarios en verde con un-e2e.ps1 -Phase 2. Mejoras menores: nombre del TO-DO en la acción, lista apretada en ventanas bajas |
-| Cierre de la fase: Reviewer, smoke real y PR a master | en curso | Orchestrator + Reviewer | feature/cierre-fase-2 | — | 2026-12-19 | Reviewer sobre development (staging con escrituras en el sandbox) |
+| Cierre de la fase: Reviewer, smoke real y PR a master | en revisión | Orchestrator + Reviewer | feature/cierre-fase-2 | — | 2026-12-19 | Reviewer: apto con observaciones (reporte en tools/qa-analysis/reports/phase2-2026-12-19.md). F-01 (ticket del WS, D-063), F-02 y F-03 corregidas por el Coder; e2e 6/6. Production: estructura de D-053 montada en "Jarvis" con el OK del usuario; Refresh real mostró sus TO-DOs de hoy y mañana, escrituras 403 y el usuario confirmó los gráficos. Falta: PR a master con el OK del usuario y decidir la liberación de todos_notion |
 
 ## Bloqueos y dudas abiertas
 
