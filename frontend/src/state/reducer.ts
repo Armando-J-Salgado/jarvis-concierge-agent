@@ -10,6 +10,8 @@ export interface DashboardState {
   replyCommandId: string | null;
   /** An error of the last order or job, as the backend words it (fixed English text, D-051). */
   error: string | null;
+  /** The order waiting in the queue, with its position; null once it leaves the queue. */
+  queued: { commandId: string; position: number | null } | null;
   quota: QuotaPayload | null;
   /** Bumped by every action event, so the actions panel reloads GET /actions. */
   actionsVersion: number;
@@ -31,6 +33,7 @@ export function initialState(connection: ConnectionState): DashboardState {
     reply: "",
     replyCommandId: null,
     error: null,
+    queued: null,
     quota: null,
     actionsVersion: 0,
     actionReasons: {},
@@ -38,14 +41,26 @@ export function initialState(connection: ConnectionState): DashboardState {
   };
 }
 
+function clearIfSame(
+  queued: DashboardState["queued"],
+  commandId: string | null,
+): DashboardState["queued"] {
+  return queued !== null && queued.commandId === commandId ? null : queued;
+}
+
 function applyEvent(state: DashboardState, event: DashboardEvent): DashboardState {
   switch (event.type) {
     case "status": {
       const startsOrder = event.payload.state === "queued" || event.payload.state === "thinking";
       const isNewOrder = startsOrder && event.command_id !== state.replyCommandId;
+      const queued =
+        event.payload.state === "queued" && event.command_id !== null
+          ? { commandId: event.command_id, position: event.payload.position }
+          : null;
       return {
         ...state,
         status: event.payload,
+        queued,
         error: event.payload.state === "queued" ? null : state.error,
         reply: isNewOrder ? "" : state.reply,
         replyCommandId: isNewOrder ? event.command_id : state.replyCommandId,
@@ -61,11 +76,13 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
     }
     case "quota":
       return { ...state, quota: event.payload };
-    case "error":
+    case "error": {
+      const queued = clearIfSame(state.queued, event.command_id);
       if (event.payload.kind === "action_rejected") {
-        return { ...state, actionError: event.payload.message };
+        return { ...state, queued, actionError: event.payload.message };
       }
-      return { ...state, error: event.payload.message };
+      return { ...state, queued, error: event.payload.message };
+    }
     case "action": {
       const reasons =
         event.payload.reason === null
@@ -79,6 +96,7 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       };
     }
     case "done":
+      return { ...state, queued: clearIfSame(state.queued, event.command_id) };
     case "tool":
     case "panel":
       return state;

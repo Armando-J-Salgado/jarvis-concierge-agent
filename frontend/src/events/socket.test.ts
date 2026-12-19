@@ -162,3 +162,88 @@ describe("createEventSocket", () => {
     expect(FakeSocket.instances).toHaveLength(1);
   });
 });
+
+describe("token probe after a drop", () => {
+  it("stops and reports unauthorized when the probe says the token is refused", async () => {
+    const states: string[] = [];
+    createEventSocket({
+      url: "ws://x/ws?token=t",
+      onEvent: ignore,
+      onState: (state) => states.push(state),
+      createSocket: factory,
+      isTokenRefused: async () => true,
+    });
+    latest().open();
+
+    latest().drop(1006);
+    await vi.advanceTimersByTimeAsync(RECONNECT.maxMs * 2);
+
+    expect(states).toEqual(["open", "reconnecting", "unauthorized"]);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("keeps the backoff when the probe answers the token is fine", async () => {
+    createEventSocket({
+      url: "ws://x/ws?token=t",
+      onEvent: ignore,
+      onState: ignore,
+      createSocket: factory,
+      isTokenRefused: async () => false,
+    });
+    latest().open();
+
+    latest().drop(1006);
+    await vi.advanceTimersByTimeAsync(RECONNECT.initialMs);
+
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("keeps the backoff when the probe cannot reach the server", async () => {
+    createEventSocket({
+      url: "ws://x/ws?token=t",
+      onEvent: ignore,
+      onState: ignore,
+      createSocket: factory,
+      isTokenRefused: () => Promise.reject(new TypeError("network down")),
+    });
+    latest().open();
+
+    latest().drop(1006);
+    await vi.advanceTimersByTimeAsync(RECONNECT.initialMs);
+
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("probes when the first connection never opened", async () => {
+    const probe = vi.fn(async () => false);
+    createEventSocket({
+      url: "ws://x/ws?token=t",
+      onEvent: ignore,
+      onState: ignore,
+      createSocket: factory,
+      isTokenRefused: probe,
+    });
+
+    latest().drop(1000);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not probe after a normal close of an open socket", async () => {
+    const probe = vi.fn(async () => false);
+    createEventSocket({
+      url: "ws://x/ws?token=t",
+      onEvent: ignore,
+      onState: ignore,
+      createSocket: factory,
+      isTokenRefused: probe,
+    });
+    latest().open();
+
+    latest().drop(1001);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(probe).not.toHaveBeenCalled();
+  });
+});

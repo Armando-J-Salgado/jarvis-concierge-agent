@@ -1,3 +1,4 @@
+import { reloadPage } from "../config/page";
 import { useDashboard } from "../state/contexts";
 import type { ConnectionState } from "../state/reducer";
 import { ActionsPanel } from "./ActionsPanel";
@@ -11,7 +12,7 @@ const CONNECTION_TEXT: Record<ConnectionState, string | null> = {
   connecting: "Connecting…",
   open: null,
   reconnecting: "Reconnecting…",
-  unauthorized: "The session token was refused. Restart Jarvis and reload this page.",
+  unauthorized: "Session expired — reload the page",
   "no-token": "No session token in this page. Open the dashboard from the Jarvis server.",
 };
 
@@ -35,6 +36,15 @@ export function Dashboard() {
             <p role="status" className="text-sm text-amber-200">
               {connectionText}
             </p>
+          )}
+          {state.connection === "unauthorized" && (
+            <button
+              type="button"
+              onClick={reloadPage}
+              className="rounded-lg bg-amber-300 px-3 py-1 text-sm font-medium text-slate-950 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
+            >
+              Reload
+            </button>
           )}
           <button
             type="button"

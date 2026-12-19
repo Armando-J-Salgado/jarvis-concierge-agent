@@ -1,26 +1,29 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import type { ReactElement } from "react";
+import { ApiError, type ApiClient } from "../api/client";
 import { ApiContext, DashboardContext } from "../state/contexts";
-import { initialState } from "../state/reducer";
+import { initialState, type DashboardState } from "../state/reducer";
 import { fakeApi } from "../test/fakeApi";
 import { CommandBar } from "./CommandBar";
 
-function renderBar(api = fakeApi()) {
-  return render(
+function tree(api: ApiClient, state: DashboardState): ReactElement {
+  return (
     <ApiContext.Provider value={api}>
-      <DashboardContext.Provider value={{ state: initialState("open"), dispatch: vi.fn() }}>
+      <DashboardContext.Provider value={{ state, dispatch: vi.fn() }}>
         <CommandBar />
       </DashboardContext.Provider>
-    </ApiContext.Provider>,
+    </ApiContext.Provider>
   );
 }
 
+function renderBar(api: ApiClient = fakeApi(), state: DashboardState = initialState("open")) {
+  return render(tree(api, state));
+}
+
 describe("CommandBar", () => {
-  it("sends the trimmed order to POST /command and shows the queue position", async () => {
-    const api = fakeApi({
-      postCommand: vi.fn(async () => ({ command_id: "c9", position: 2 })),
-    });
+  it("sends the trimmed order to POST /command", async () => {
+    const api = fakeApi();
     renderBar(api);
 
     fireEvent.change(screen.getByLabelText("Order for Jarvis"), { target: { value: "  hola  " } });
@@ -28,8 +31,28 @@ describe("CommandBar", () => {
 
     expect(api.postCommand).toHaveBeenCalledWith("hola");
     await waitFor(() => {
-      expect(screen.getByRole("status").textContent).toBe("Queued at position 2");
+      expect((screen.getByLabelText("Order for Jarvis") as HTMLInputElement).value).toBe("");
     });
+  });
+
+  it("shows the queue position while the order is queued", () => {
+    renderBar(fakeApi(), {
+      ...initialState("open"),
+      queued: { commandId: "c9", position: 2 },
+    });
+
+    expect(screen.getByRole("status").textContent).toBe("Queued at position 2");
+  });
+
+  it("clears the queue position when the order leaves the queue", () => {
+    const api = fakeApi();
+    const queued = { ...initialState("open"), queued: { commandId: "c9", position: 1 } };
+    const { rerender } = renderBar(api, queued);
+    expect(screen.getByRole("status").textContent).toBe("Queued at position 1");
+
+    rerender(tree(api, { ...queued, queued: null }));
+
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("stays disabled while the text is empty or only spaces", () => {

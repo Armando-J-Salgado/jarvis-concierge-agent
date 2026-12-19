@@ -55,6 +55,10 @@ npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, 
 
 Las pruebas no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. El E2E con Playwright llega en la feature de TO-DOs (`tools/qa-analysis/run-e2e.ps1`).
 
+## Sesión caducada
+
+Cuando el WebSocket se cae sin haber abierto, o con 1006, el cliente pide `GET /quota` con el token. Si responde **401** (token rechazado, por ejemplo tras reiniciar el backend) deja de reintentar y muestra "Session expired — reload the page" con un botón **Reload**. Cualquier otra respuesta, o un fallo de red, mantiene el reintento con backoff (500 ms → 10 s).
+
 ## Límites conocidos
 
-- Un handshake rechazado por el backend (token malo) llega al navegador como cierre **1006**, no 1008, porque el backend lo rechaza antes de aceptar. Por eso la UI no puede distinguir "token rechazado" de "servidor caído" y reintenta con tope de 10 s. Para cambiarlo haría falta una comprobación con `GET /quota` en el cliente o un cambio en el backend.
+- Un handshake rechazado por el backend llega al navegador como **1006**, no 1008; por eso la sonda de `GET /quota` es la que distingue el token rechazado.

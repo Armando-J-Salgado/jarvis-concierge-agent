@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
+import { reloadPage } from "../config/page";
+
+vi.mock("../config/page", () => ({ reloadPage: vi.fn() }));
 import { Dashboard } from "../components/Dashboard";
 import type { SocketFactory, SocketLike } from "../events/socket";
 import { fakeApi } from "../test/fakeApi";
@@ -32,8 +36,7 @@ class FakeSocket implements SocketLike {
 
 const createSocket: SocketFactory = (url) => new FakeSocket(url);
 
-function renderDashboard(token: string | null = "tok-123") {
-  const api = fakeApi();
+function renderDashboard(token: string | null = "tok-123", api = fakeApi()) {
   render(
     <DashboardProvider token={token} api={api} createSocket={createSocket}>
       <Dashboard />
@@ -91,9 +94,14 @@ describe("dashboard with the WebSocket", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => expect(api.postCommand).toHaveBeenCalledWith("hola"));
-    await waitFor(() => {
-      expect(screen.getByText("Queued at position 1")).toBeTruthy();
+    act(() => {
+      socket().emit("status", { state: "queued", position: 1 }, "c1");
     });
+    expect(screen.getByText("Queued at position 1")).toBeTruthy();
+    act(() => {
+      socket().emit("status", { state: "thinking", position: null }, "c1");
+    });
+    expect(screen.queryByText("Queued at position 1")).toBeNull();
   });
 
   it("says it is reconnecting after a drop", () => {
@@ -115,7 +123,7 @@ describe("dashboard with the WebSocket", () => {
       socket().onclose?.({ code: 1008 });
     });
 
-    expect(screen.getByText(/session token was refused/)).toBeTruthy();
+    expect(screen.getByText("Session expired — reload the page")).toBeTruthy();
   });
 
   it("says there is no token when the page has none", () => {
@@ -130,5 +138,54 @@ describe("dashboard with the WebSocket", () => {
     const button = screen.getByRole("button", { name: "Daily summary" });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.getAttribute("title")).toBe("Available in a later phase");
+  });
+});
+
+describe("token probe after a drop", () => {
+  function dropped(api: ReturnType<typeof fakeApi>) {
+    renderDashboard("tok-123", api);
+    act(() => {
+      socket().onclose?.({ code: 1006 });
+    });
+  }
+
+  it("stops and shows a persistent message with Reload when GET /quota answers 401", async () => {
+    const api = fakeApi({
+      getQuota: vi.fn(async () => {
+        throw new ApiError(401, "missing or invalid token");
+      }),
+    });
+    dropped(api);
+
+    await waitFor(() => {
+      expect(screen.getByText("Session expired — reload the page")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps reconnecting when GET /quota answers 200", async () => {
+    const api = fakeApi();
+    dropped(api);
+
+    await waitFor(() => expect(api.getQuota).toHaveBeenCalled());
+    expect(screen.getByText("Reconnecting…")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+  });
+
+  it("keeps reconnecting when the server cannot be reached", async () => {
+    const api = fakeApi({
+      getQuota: vi.fn(async () => {
+        throw new TypeError("Failed to fetch");
+      }),
+    });
+    dropped(api);
+
+    await waitFor(() => expect(api.getQuota).toHaveBeenCalled());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Reconnecting…")).toBeTruthy();
+    expect(screen.queryByText("Session expired — reload the page")).toBeNull();
   });
 });

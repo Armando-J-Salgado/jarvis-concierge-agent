@@ -67,6 +67,38 @@ describe("dashboardReducer: status and text", () => {
   });
 });
 
+describe("dashboardReducer: queued order", () => {
+  it("keeps the queue position of an order while it is queued", () => {
+    const state = apply(initialState("open"), event("status", { state: "queued", position: 1 }, "c1"));
+
+    expect(state.queued).toEqual({ commandId: "c1", position: 1 });
+  });
+
+  it("clears it when the order leaves queued", () => {
+    const queued = apply(initialState("open"), event("status", { state: "queued", position: 1 }, "c1"));
+
+    expect(apply(queued, event("status", { state: "thinking", position: null }, "c1")).queued).toBeNull();
+  });
+
+  it("clears it when the order finishes or fails", () => {
+    const queued = apply(initialState("open"), event("status", { state: "queued", position: 2 }, "c1"));
+
+    expect(apply(queued, event("done", { session_id: null }, "c1")).queued).toBeNull();
+    expect(
+      apply(queued, event("error", { kind: "internal_error", message: "internal error" }, "c1")).queued,
+    ).toBeNull();
+  });
+
+  it("does not clear it for another order's done", () => {
+    const queued = apply(initialState("open"), event("status", { state: "queued", position: 2 }, "c1"));
+
+    expect(apply(queued, event("done", { session_id: null }, "c0")).queued).toEqual({
+      commandId: "c1",
+      position: 2,
+    });
+  });
+});
+
 describe("dashboardReducer: other event types", () => {
   it("stores the quota", () => {
     const state = apply(initialState("open"), event("quota", QUOTA, null));

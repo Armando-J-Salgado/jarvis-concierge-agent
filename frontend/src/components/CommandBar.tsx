@@ -1,15 +1,25 @@
 import { useState, type FormEvent } from "react";
 import { describeError } from "../api/client";
-import { useApi } from "../state/contexts";
+import { useApi, useDashboard } from "../state/contexts";
 
 const MAX_LENGTH = 4000;
 
 /** The order bar (D-021): sends the text to POST /command. The answer comes on the WebSocket. */
 export function CommandBar() {
   const api = useApi();
+  const { state } = useDashboard();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  // The queue position comes from the WebSocket and goes away when the order leaves the queue.
+  const queued = state.queued;
+  const queuedText =
+    queued === null
+      ? null
+      : queued.position === null
+        ? "Queued"
+        : `Queued at position ${queued.position}`;
+  const feedback = queuedText ?? sendError;
   const order = text.trim();
   const canSend = order.length > 0 && !sending;
 
@@ -19,15 +29,14 @@ export function CommandBar() {
       return;
     }
     setSending(true);
-    setFeedback(null);
+    setSendError(null);
     api
       .postCommand(order)
-      .then((accepted) => {
+      .then(() => {
         setText("");
-        setFeedback(`Queued at position ${accepted.position}`);
       })
       .catch((error: unknown) => {
-        setFeedback(describeError(error));
+        setSendError(describeError(error));
       })
       .finally(() => {
         setSending(false);

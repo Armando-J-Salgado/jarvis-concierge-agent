@@ -26,12 +26,14 @@ INDEX_HTML = (
     "</head><body></body></html>"
 )
 APP_JS = "console.log('dashboard');"
+FAVICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>'
 
 
 def _write_dist(dist: Path) -> None:
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text(INDEX_HTML, encoding="utf-8")
     (dist / "assets" / "app.js").write_text(APP_JS, encoding="utf-8")
+    (dist / "favicon.svg").write_text(FAVICON_SVG, encoding="utf-8")
 
 
 def _settings(tmp_path: Path, dist: Path) -> Settings:
@@ -99,6 +101,28 @@ async def test_assets_are_served_from_the_build(built: tuple[FastAPI, httpx.Asyn
 
     assert response.status_code == 200
     assert response.text == APP_JS
+
+
+async def test_the_favicon_is_served_from_the_build(
+    built: tuple[FastAPI, httpx.AsyncClient],
+) -> None:
+    _, client = built
+
+    response = await client.get("/favicon.svg")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/svg+xml")
+    assert response.text == FAVICON_SVG
+
+
+async def test_a_missing_favicon_is_a_plain_404(
+    not_built: tuple[FastAPI, httpx.AsyncClient],
+) -> None:
+    _, client = not_built
+
+    response = await client.get("/favicon.svg")
+
+    assert response.status_code == 404
 
 
 async def test_without_a_build_the_index_says_how_to_build_and_the_api_still_works(

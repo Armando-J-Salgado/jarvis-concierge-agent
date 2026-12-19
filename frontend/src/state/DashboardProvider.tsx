@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, type ReactNode } from "react";
-import type { ApiClient } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { buildSocketUrl, createEventSocket, type SocketFactory } from "../events/socket";
 import { ApiContext, DashboardContext } from "./contexts";
 import { dashboardReducer, initialState } from "./reducer";
@@ -26,6 +26,11 @@ export function DashboardProvider({ token, api, children, createSocket }: Dashbo
     const socket = createEventSocket({
       url: buildSocketUrl(window.location.origin, token),
       createSocket,
+      isTokenRefused: () =>
+        api.getQuota().then(
+          () => false,
+          (error: unknown) => error instanceof ApiError && error.status === 401,
+        ),
       onEvent: (event) => dispatch({ type: "event", event }),
       onState: (connection) => {
         dispatch({ type: "socket", state: connection });

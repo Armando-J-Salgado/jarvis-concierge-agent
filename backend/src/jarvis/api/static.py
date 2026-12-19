@@ -9,8 +9,8 @@ Nothing here touches the protected routes, which keep requiring the token.
 import html
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from fastapi import APIRouter, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from jarvis.api.state import get_services
@@ -18,6 +18,7 @@ from jarvis.settings import Settings
 
 SLOT_MARKER = "__JARVIS_SLOT__"  # replaced by the token; not a secret
 INDEX_FILE_NAME = "index.html"
+FAVICON_FILE_NAME = "favicon.svg"
 ASSETS_URL_PATH = "/assets"
 ASSETS_DIR_NAME = "assets"
 NOT_BUILT_MESSAGE = "Dashboard not built: run npm run build in frontend/"
@@ -68,6 +69,13 @@ def dashboard_router(settings: Settings) -> APIRouter:
             )
         token = get_services(request).token
         return HTMLResponse(render_index(template, token), headers=security_headers)
+
+    @router.get("/favicon.svg")
+    async def get_favicon() -> FileResponse:
+        favicon = dist / FAVICON_FILE_NAME
+        if not favicon.is_file():
+            raise HTTPException(status_code=404, detail="not found")
+        return FileResponse(favicon, media_type="image/svg+xml")
 
     return router
 

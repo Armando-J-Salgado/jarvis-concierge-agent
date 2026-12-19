@@ -2,6 +2,8 @@ import { parseEvent, type DashboardEvent } from "./schema";
 
 /** The backend closes a socket with 1008 when the token is wrong (D-046). */
 export const WS_AUTH_FAILED = 1008;
+/** A refused handshake reaches the browser as 1006: the token is not told apart from a down server. */
+export const WS_ABNORMAL = 1006;
 
 export const RECONNECT = {
   initialMs: 500,
@@ -25,6 +27,11 @@ export interface EventSocketOptions {
   onEvent: (event: DashboardEvent) => void;
   onState: (state: SocketState) => void;
   createSocket?: SocketFactory;
+  /**
+   * After a drop that never opened, or a 1006, asks whether the token was refused (a cheap
+   * protected call). Resolves true only on a 401. A failure counts as "not refused".
+   */
+  isTokenRefused?: () => Promise<boolean>;
 }
 
 export interface EventSocket {
@@ -57,10 +64,32 @@ export function createEventSocket(options: EventSocketOptions): EventSocket {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let closedByCaller = false;
 
+  function scheduleRetry(): void {
+    timer = setTimeout(connect, retryDelay(attempt));
+    attempt += 1;
+  }
+
+  function probeThenRetry(probe: () => Promise<boolean>): void {
+    new Promise<boolean>((resolve) => resolve(probe()))
+      .catch(() => false)
+      .then((refused) => {
+        if (closedByCaller) {
+          return;
+        }
+        if (refused) {
+          options.onState("unauthorized");
+          return;
+        }
+        scheduleRetry();
+      });
+  }
+
   function connect(): void {
     const socket = createSocket(options.url);
     current = socket;
+    let opened = false;
     socket.onopen = () => {
+      opened = true;
       attempt = 0;
       options.onState("open");
     };
@@ -80,8 +109,12 @@ export function createEventSocket(options: EventSocketOptions): EventSocket {
         return;
       }
       options.onState("reconnecting");
-      timer = setTimeout(connect, retryDelay(attempt));
-      attempt += 1;
+      const probe = options.isTokenRefused;
+      if (probe !== undefined && (!opened || close.code === WS_ABNORMAL)) {
+        probeThenRetry(probe);
+        return;
+      }
+      scheduleRetry();
     };
   }
 
