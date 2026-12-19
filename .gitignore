@@ -9,6 +9,11 @@ __pycache__/
 node_modules/
 dist/
 
+# Playwright artifacts (failure screenshots, reports): never committed (D-046 token)
+test-results/
+playwright-report/
+blob-report/
+
 # Local data and secrets
 .env
 .env.*

@@ -2,7 +2,13 @@
 
 El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion. La esfera es provisional y 2D; la 3D (react-three-fiber) llega en una fase posterior y no está instalada.
 
-**Qué muestra (fase 2, feature "dashboard base"):** la distribución del diseño (diseño § 8): Acciones a la izquierda, TO-DOs a la derecha (solo el marco, con el estado vacío "No TO-DOs loaded yet"), Noticias y Fechas abajo ("Available in a later phase"), la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Botones **Refresh** (en el panel de TO-DOs, `POST /todos/refresh`, deshabilitado mientras Jarvis trabaja) y **Daily summary** (deshabilitado hasta su fase). Toda la UI va en inglés (D-051).
+**Qué muestra (fase 2):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
+
+**Panel de TO-DOs** (`src/components/TodosPanel.tsx`, datos en `src/todos/`): Today y Tomorrow (secciones apiladas), cada TO-DO con su nombre (como texto, nunca HTML), proyecto, marca **Overdue** y estado. El check pasa el TO-DO a `finished`; **Start** lo pasa a `in_progress`; desmarcar antes de sincronizar devuelve el estado original y cancela el cambio. El contador "N changes to sync" (`aria-live="polite"`) va con el botón **Sync**, y "Updated HH:MM" muestra la hora local de la última lectura. Al abrir carga `GET /todos` (solo caché); **Refresh** (`POST /todos/refresh`) es la única forma de leer Notion (D-057). Cada cambio se muestra al instante y el backend lo corrige con el evento `panel` o con la respuesta de la API. Si una escritura responde 403 con `todos_writes_blocked` (production sin liberar, D-028), el motivo se muestra y los checks y Sync se deshabilitan. Un TO-DO terminado sin sincronizar sigue en su día (D-062).
+
+Límite conocido: tras recargar la página, un TO-DO con un cambio pendiente aparece marcado pero sin su estado original, así que su check queda deshabilitado hasta sincronizar (el backend no envía el estado original en el panel).
+
+Botones **Daily summary** (deshabilitado hasta su fase) y **Refresh**: deshabilitado mientras Jarvis trabaja.
 
 ## Archivos clave
 
@@ -18,6 +24,10 @@ src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 1
 src/state/reducer.ts             estado global (un reducer, sin librerías)
 src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
 src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, Panel
+src/todos/model.ts               forma del panel de TO-DOs (GET /todos y evento panel), lectura tolerante, hora "HH:MM"
+src/state/reducer.ts             también el panel de TO-DOs: cambio optimista y originales de los cambios pendientes
+playwright.config.ts             e2e: solo Chromium, baseURL del backend que arranca el script, sin trazas ni informe HTML
+e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sincronizar, cancelar, orden por la barra)
 ```
 
 ## De dónde sale el token
@@ -50,10 +60,24 @@ Desde `frontend/`:
 ```powershell
 npx eslint .
 npx tsc --noEmit
-npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, barra de órdenes, proveedor
+npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, barra de órdenes, proveedor
 ```
 
-Las pruebas no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. El E2E con Playwright llega en la feature de TO-DOs (`tools/qa-analysis/run-e2e.ps1`).
+Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. Vitest solo recoge `src/**` y `vite/**`; no recoge `e2e/`.
+
+### E2E con Playwright
+
+`e2e/` lo corre Playwright (solo Chromium). No se ejecuta solo: el script de QA arranca un backend con FakeBrain sobre una carpeta de datos temporal y pasa su URL:
+
+```powershell
+npm ci                                # una vez: instala @playwright/test desde el lockfile
+npx playwright install chromium       # una vez: descarga el navegador
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2          # -Headed para ver el navegador
+```
+
+El script reconstruye `dist/` si falta o es más viejo que `src/`, elige un puerto libre entre 8801 y 8810 (no toca el 8765 de un Jarvis real), prepara la carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes del FakeBrain y las bases observadas), arranca el backend con `JARVIS_BRAIN=fake` y lo detiene siempre. Códigos: 0 verde, 1 fallas, 2 entorno no listo. Para correr Playwright a mano con un backend ya arrancado: `JARVIS_E2E_BASE_URL=http://127.0.0.1:<puerto> npx playwright test`.
+
+Artefactos: solo capturas de las fallas, en `frontend/test-results/` (ignorada por Git). No hay trazas ni informe HTML: una traza guarda las cabeceras de cada petición, y ahí viaja el token (D-046). La carpeta temporal (con el token y la base) se borra al terminar.
 
 ## Sesión caducada
 
