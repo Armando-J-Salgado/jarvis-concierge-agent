@@ -136,3 +136,18 @@ describe("createApiClient: TO-DO routes", () => {
     expect(failure).toMatchObject({ status: 403, code: "todos_writes_blocked", message: "todos_notion is not released" });
   });
 });
+
+describe("requestSocketTicket", () => {
+  it("POSTs /ws/ticket with the token and returns only the ticket (D-063)", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { ticket: "abc", expires_in: 30 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const ticket = await api.requestSocketTicket();
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/ws/ticket");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("X-Jarvis-Token")).toBe("tok");
+    expect(ticket).toBe("abc");
+  });
+});

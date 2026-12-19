@@ -10,7 +10,7 @@ Desde `backend/`:
 uv run python -m jarvis
 ```
 
-Imprime la URL y la **ruta** del archivo del token (`data/session.token`), nunca el token. Si la configuración del perfil no es válida, imprime el motivo y sale con código 1. El access log de uvicorn está apagado (`access_log=False`): el token viaja en la query del WebSocket y no debe quedar en ningún log.
+Imprime la URL y la **ruta** del archivo del token (`data/session.token`), nunca el token. Si la configuración del perfil no es válida, imprime el motivo y sale con código 1. El access log de uvicorn está apagado (`access_log=False`): el token o el ticket viajan en la query del WebSocket y no deben quedar en ningún log.
 
 Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` o `sdk`), `JARVIS_DATA_DIR`, `JARVIS_CONFIG_DIR`, `JARVIS_CASSETTE_DIR` (cassettes del `FakeBrain`), `JARVIS_QUEUE_MAX` (20 por defecto).
 
@@ -22,7 +22,8 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `routes.py`: las rutas HTTP.
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `todos: TodosService`).
+- `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore` y `todos: TodosService`).
 
 ## Flujo de una orden
 
@@ -45,7 +46,8 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | Ruta | Token | Qué hace |
 | --- | --- | --- |
 | `POST /command` `{text}` | sí | Encola la orden → `202 {command_id, position}`; `429` si la cola está llena |
-| `WS /ws?token=` | sí | Envía la última `quota` y el último `status` y luego todos los eventos |
+| `POST /ws/ticket` | sí | Un ticket de un solo uso para el WebSocket → `200 {ticket, expires_in: 30}` (D-063) |
+| `WS /ws?ticket=` o `WS /ws?token=` | sí (ticket o token) | Envía la última `quota` y el último `status` y luego todos los eventos. El navegador usa el ticket; el token queda para clientes que no son navegador |
 | `GET /quota` | sí | Última cuota (`five_hour_pct`, …) o `{"status": "unknown"}` |
 | `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale` |
 | `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
@@ -72,10 +74,11 @@ Los errores al cliente son frases fijas en inglés (D-051). Un cuerpo inválido 
 
 - **Host:** `TrustedHostMiddleware` solo acepta `127.0.0.1` y `localhost`. Responde **400** en HTTP (también `/health`) y en el WebSocket (el handshake se rechaza con 400).
 - **Origin:** si el navegador lo envía, debe ser `http://127.0.0.1:<port>`, `http://localhost:<port>` o `http://localhost:5173`. En HTTP, **403**. En el WebSocket, el servidor cierra antes de aceptar con código **1008**, así que el handshake se rechaza. Sin `Origin` (clientes que no son navegador), pasa si el token es correcto.
-- **Token:** `secrets.token_urlsafe(32)` en cada arranque, escrito de forma atómica (archivo temporal y rename) en `data/session.token`. HTTP lo recibe en `X-Jarvis-Token`; el WebSocket, en `?token=`. Se compara con `hmac.compare_digest`. Falta o no coincide: **401** en HTTP; en el WebSocket, cierre **1008** antes de aceptar.
+- **Token:** `secrets.token_urlsafe(32)` en cada arranque, escrito de forma atómica (archivo temporal y rename) en `data/session.token`. HTTP lo recibe en `X-Jarvis-Token`. Se compara con `hmac.compare_digest`. Falta o no coincide: **401** en HTTP.
+- **Ticket del WebSocket (D-063):** el navegador no pone cabeceras en el handshake, así que pide `POST /ws/ticket` (con el token) justo antes de cada intento y abre `/ws?ticket=<ticket>`. El ticket vale una vez y caduca a los 30 s; usado, caducado o desconocido se rechaza igual que un token malo. Si el ticket viene en la URL, decide él (no se mira `?token=`). Un cliente que no es navegador puede seguir usando `/ws?token=<token>`. En el WebSocket, un ticket o token malo cierra con **1008** antes de aceptar.
 - **CORS:** solo para los tres orígenes anteriores, con `X-Jarvis-Token` permitido.
 - **Sin documentación pública:** `/docs`, `/redoc` y `/openapi.json` están apagados.
-- **Logs:** ninguno registra el token, el texto de la orden ni respuestas (D-050). `access_log=False` no basta: uvicorn escribe la URL del WebSocket (con `?token=`) en las líneas de su logger `uvicorn.error`. Por eso `__main__.py` apaga la configuración de logs de uvicorn (`log_config=None`) y envía esas líneas por `RedactTokenFilter`, que oculta el valor (`token=***`).
+- **Logs:** ninguno registra el token, el ticket, el texto de la orden ni respuestas (D-050). `access_log=False` no basta: uvicorn escribe la URL del WebSocket (con `?token=` o `?ticket=`) en las líneas de su logger `uvicorn.error`. Por eso `__main__.py` apaga la configuración de logs de uvicorn (`log_config=None`) y envía esas líneas por `RedactTokenFilter`, que oculta el valor (`token=***`, `ticket=***`).
 
 ## Cómo probar
 
@@ -83,7 +86,7 @@ Desde `backend/`:
 
 ```powershell
 uv run pytest tests/test_api_static.py                       # dashboard: meta con token, CSP, assets, sin dist
-uv run pytest tests/test_api_security.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
 uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
 uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre
 ```

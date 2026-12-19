@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, type ReactNode } from "react";
 import { ApiError, type ApiClient } from "../api/client";
-import { buildSocketUrl, createEventSocket, type SocketFactory } from "../events/socket";
+import { createEventSocket, type SocketFactory } from "../events/socket";
 import { ApiContext, DashboardContext } from "./contexts";
 import { dashboardReducer, initialState } from "./reducer";
 
@@ -24,13 +24,11 @@ export function DashboardProvider({ token, api, children, createSocket }: Dashbo
       return;
     }
     const socket = createEventSocket({
-      url: buildSocketUrl(window.location.origin, token),
+      origin: window.location.origin,
       createSocket,
-      isTokenRefused: () =>
-        api.getQuota().then(
-          () => false,
-          (error: unknown) => error instanceof ApiError && error.status === 401,
-        ),
+      // POST /ws/ticket is the token check: a 401 there means the token is refused (D-063).
+      requestTicket: () => api.requestSocketTicket(),
+      isRefused: (error) => error instanceof ApiError && error.status === 401,
       onEvent: (event) => dispatch({ type: "event", event }),
       onState: (connection) => {
         dispatch({ type: "socket", state: connection });

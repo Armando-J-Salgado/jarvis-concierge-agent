@@ -1,9 +1,7 @@
 import { parseEvent, type DashboardEvent } from "./schema";
 
-/** The backend closes a socket with 1008 when the token is wrong (D-046). */
+/** The backend closes a socket with 1008 when the ticket is refused or used (D-046, D-063). */
 export const WS_AUTH_FAILED = 1008;
-/** A refused handshake reaches the browser as 1006: the token is not told apart from a down server. */
-export const WS_ABNORMAL = 1006;
 
 export const RECONNECT = {
   initialMs: 500,
@@ -23,26 +21,32 @@ export interface SocketLike {
 export type SocketFactory = (url: string) => SocketLike;
 
 export interface EventSocketOptions {
-  url: string;
+  /** The page origin; the socket URL is built on it with the `ws` scheme. */
+  origin: string;
   onEvent: (event: DashboardEvent) => void;
   onState: (state: SocketState) => void;
   createSocket?: SocketFactory;
   /**
-   * After a drop that never opened, or a 1006, asks whether the token was refused (a cheap
-   * protected call). Resolves true only on a 401. A failure counts as "not refused".
+   * Asks for a new one-time ticket (`POST /ws/ticket`, D-063). Called before every attempt, so the
+   * token never goes into a WebSocket URL and a used ticket is never reused.
    */
-  isTokenRefused?: () => Promise<boolean>;
+  requestTicket: () => Promise<string>;
+  /**
+   * True when a failed ticket request means the token is refused (a 401). That stops the client
+   * with `unauthorized`. Any other failure (the server is down) keeps the backoff.
+   */
+  isRefused: (error: unknown) => boolean;
 }
 
 export interface EventSocket {
   close(): void;
 }
 
-/** The `/ws` URL of the page's origin, with the token in the query (the backend expects it there). */
-export function buildSocketUrl(origin: string, token: string): string {
+/** The `/ws` URL of the page's origin, with a one-time ticket in the query (D-063). */
+export function buildSocketUrl(origin: string, ticket: string): string {
   const url = new URL("/ws", origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.search = `token=${encodeURIComponent(token)}`;
+  url.search = `ticket=${encodeURIComponent(ticket)}`;
   return url.toString();
 }
 
@@ -54,8 +58,9 @@ export function retryDelay(attempt: number): number {
 const browserSocket: SocketFactory = (url) => new WebSocket(url) as unknown as SocketLike;
 
 /**
- * Keeps one WebSocket to the backend open. Events that do not parse are dropped. After a drop it
- * retries with backoff; a 1008 close means the token is refused, so it stops and reports it.
+ * Keeps one WebSocket to the backend open. Each attempt first asks for a ticket. Events that do
+ * not parse are dropped. After a failure it retries with backoff; a refused ticket (401) or a
+ * 1008 close means the token is refused, so it stops and reports `unauthorized`.
  */
 export function createEventSocket(options: EventSocketOptions): EventSocket {
   const createSocket = options.createSocket ?? browserSocket;
@@ -69,27 +74,10 @@ export function createEventSocket(options: EventSocketOptions): EventSocket {
     attempt += 1;
   }
 
-  function probeThenRetry(probe: () => Promise<boolean>): void {
-    new Promise<boolean>((resolve) => resolve(probe()))
-      .catch(() => false)
-      .then((refused) => {
-        if (closedByCaller) {
-          return;
-        }
-        if (refused) {
-          options.onState("unauthorized");
-          return;
-        }
-        scheduleRetry();
-      });
-  }
-
-  function connect(): void {
-    const socket = createSocket(options.url);
+  function open(ticket: string): void {
+    const socket = createSocket(buildSocketUrl(options.origin, ticket));
     current = socket;
-    let opened = false;
     socket.onopen = () => {
-      opened = true;
       attempt = 0;
       options.onState("open");
     };
@@ -109,13 +97,30 @@ export function createEventSocket(options: EventSocketOptions): EventSocket {
         return;
       }
       options.onState("reconnecting");
-      const probe = options.isTokenRefused;
-      if (probe !== undefined && (!opened || close.code === WS_ABNORMAL)) {
-        probeThenRetry(probe);
-        return;
-      }
       scheduleRetry();
     };
+  }
+
+  function connect(): void {
+    timer = null;
+    new Promise<string>((resolve) => resolve(options.requestTicket())).then(
+      (ticket) => {
+        if (!closedByCaller) {
+          open(ticket);
+        }
+      },
+      (error: unknown) => {
+        if (closedByCaller) {
+          return;
+        }
+        if (options.isRefused(error)) {
+          options.onState("unauthorized");
+          return;
+        }
+        options.onState("reconnecting");
+        scheduleRetry();
+      },
+    );
   }
 
   connect();

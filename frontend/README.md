@@ -4,7 +4,7 @@ El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion.
 
 **Qué muestra (fase 2):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
 
-**Panel de TO-DOs** (`src/components/TodosPanel.tsx`, datos en `src/todos/`): Today y Tomorrow (secciones apiladas), cada TO-DO con su nombre (como texto, nunca HTML), proyecto, marca **Overdue** y estado. El check pasa el TO-DO a `finished`; **Start** lo pasa a `in_progress`; desmarcar antes de sincronizar devuelve el estado original y cancela el cambio, también después de recargar. El contador "N changes to sync" (`aria-live="polite"`) va con el botón **Sync**, y "Updated HH:MM" muestra la hora local de la última lectura. Al abrir carga `GET /todos` (solo caché); **Refresh** (`POST /todos/refresh`) es la única forma de leer Notion (D-057). Cada cambio se muestra al instante y el backend lo corrige con el evento `panel` o con la respuesta de la API. Si una escritura responde 403 con `todos_writes_blocked` (production sin liberar, D-028), el motivo se muestra y los checks y Sync se deshabilitan. Un TO-DO terminado sin sincronizar sigue en su día (D-062).
+**Panel de TO-DOs** (`src/components/TodosPanel.tsx`, datos en `src/todos/`; si el perfil no tiene fuentes de Notion lo dice; "The last Refresh failed; showing the last good read." solo si había una lectura buena, y "The last Refresh failed." si nunca la hubo): Today y Tomorrow (secciones apiladas), cada TO-DO con su nombre (como texto, nunca HTML), proyecto, marca **Overdue** y estado. El check pasa el TO-DO a `finished`; **Start** lo pasa a `in_progress`; desmarcar antes de sincronizar devuelve el estado original y cancela el cambio, también después de recargar. El contador "N changes to sync" (`aria-live="polite"`) va con el botón **Sync**, y "Updated HH:MM" muestra la hora local de la última lectura. Al abrir carga `GET /todos` (solo caché); **Refresh** (`POST /todos/refresh`) es la única forma de leer Notion (D-057). Cada cambio se muestra al instante y el backend lo corrige con el evento `panel` o con la respuesta de la API. Si una escritura responde 403 con `todos_writes_blocked` (production sin liberar, D-028), el motivo se muestra y los checks y Sync se deshabilitan. Un TO-DO terminado sin sincronizar sigue en su día (D-062).
 
 Tras recargar, un TO-DO con cambio pendiente trae `original_status` (solo mientras hay un cambio), así que se puede desmarcar y el cambio se cancela. Sync queda deshabilitado mientras la cola no está `idle` y hasta que llega el resultado (una lectura del panel).
 
@@ -20,7 +20,7 @@ src/main.tsx, src/App.tsx        arranque: lee el token de la página y crea el 
 src/config/token.ts              lee el token del <meta> (nunca lo guarda)
 src/api/client.ts                rutas HTTP (X-Jarvis-Token), ApiError, describeError
 src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ignora lo desconocido)
-src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); 1008 = token rechazado
+src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
 src/state/reducer.ts             estado global (un reducer, sin librerías)
 src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
 src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, Panel
@@ -32,7 +32,9 @@ e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sinc
 
 ## De dónde sale el token
 
-El backend escribe un token nuevo en cada arranque en `data/session.token` (D-046) y lo entrega en `GET /` dentro de `<meta name="jarvis-token">` (D-058). La página lo lee del `<meta>`, lo usa en la cabecera `X-Jarvis-Token` y en la query del WebSocket (`/ws?token=`, que es lo que exige el backend). No se guarda en `localStorage`, no se escribe en la consola ni en logs. Nota: la query del WebSocket aparece en la URL que ve el navegador; es el formato que el backend espera.
+El backend escribe un token nuevo en cada arranque en `data/session.token` (D-046) y lo entrega en `GET /` dentro de `<meta name="jarvis-token">` (D-058). La página lo lee del `<meta>` y lo usa solo en la cabecera `X-Jarvis-Token`. No se guarda en `localStorage` ni se escribe en la consola o en logs.
+
+**Cómo se autentica el WebSocket (D-063):** antes de cada intento de conexión, el front pide `POST /ws/ticket` (con el token en la cabecera) y abre `/ws?ticket=<ticket>`. El ticket vale una vez y caduca a los 30 s, así que el token nunca va en una URL ni en la consola del navegador. Si `POST /ws/ticket` responde 401, el token ya no vale y el panel dice "Session expired — reload the page". Un fallo de red al pedir el ticket mantiene el backoff (500 ms → 10 s).
 
 ## Cómo correr
 
@@ -81,8 +83,8 @@ Artefactos: solo capturas de las fallas, en `frontend/test-results/` (ignorada p
 
 ## Sesión caducada
 
-Cuando el WebSocket se cae sin haber abierto, o con 1006, el cliente pide `GET /quota` con el token. Si responde **401** (token rechazado, por ejemplo tras reiniciar el backend) deja de reintentar y muestra "Session expired — reload the page" con un botón **Reload**. Cualquier otra respuesta, o un fallo de red, mantiene el reintento con backoff (500 ms → 10 s).
+Cuando el WebSocket se cae, el cliente pide un ticket nuevo antes de reconectar. Si `POST /ws/ticket` responde **401** (token rechazado, por ejemplo tras reiniciar el backend) deja de reintentar y muestra "Session expired — reload the page" con un botón **Reload**. Cualquier otra respuesta, o un fallo de red, mantiene el reintento con backoff (500 ms → 10 s). La sonda antigua (`GET /quota` tras cada caída) se quitó: el ticket ya es la comprobación del token.
 
 ## Límites conocidos
 
-- Un handshake rechazado por el backend llega al navegador como **1006**, no 1008; por eso la sonda de `GET /quota` es la que distingue el token rechazado.
+- Un handshake rechazado por el backend llega al navegador como **1006**, no 1008; por eso el token se comprueba con `POST /ws/ticket` antes de cada intento y no con el cierre del socket.

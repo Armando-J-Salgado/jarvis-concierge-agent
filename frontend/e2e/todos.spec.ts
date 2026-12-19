@@ -99,3 +99,18 @@ test("an order from the bar is answered under the sphere", async ({ page }) => {
     timeout: READ_TIMEOUT,
   });
 });
+
+test("no WebSocket the page opens carries the session token in its URL (D-063)", async ({ page }) => {
+  const socketUrls: string[] = [];
+  page.on("websocket", (socket) => socketUrls.push(socket.url()));
+
+  await openDashboard(page);
+  await expect.poll(() => socketUrls.length, { timeout: READ_TIMEOUT }).toBeGreaterThan(0);
+
+  const token = await page.locator('meta[name="jarvis-token"]').getAttribute("content");
+  expect(token).toBeTruthy();
+  for (const url of socketUrls) {
+    expect(url).not.toContain(token ?? "");
+    expect(url).toContain("ticket=");
+  }
+});
