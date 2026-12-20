@@ -50,7 +50,12 @@ from jarvis.events.schema import Clock, utc_now
 from jarvis.settings import Settings
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
-from jarvis.store.repositories import ActionRecord, ActionsRepository, ObservedResourcesRepository
+from jarvis.store.repositories import (
+    ActionRecord,
+    ActionsRepository,
+    ObservedResourcesRepository,
+    ProductionObservedResourcesRepository,
+)
 from jarvis.todos.handlers import project_handlers, todo_handlers
 from jarvis.todos.projects import ProjectsService
 from jarvis.todos.service import SHUTDOWN_SYNC_TIMEOUT, TodosService
@@ -166,7 +171,16 @@ def _build(
         publish=publish_change,
         describe_write=lambda call: describe_notion_write(call, profile.notion_sources),
     )
-    provenance = Provenance(profile.sandbox, ObservedResourcesRepository(conn))
+    # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
+    # in the other. Production's root is the root_page_id of its fuentes-notion.
+    staging_observed = ObservedResourcesRepository(conn)
+    production_observed = ProductionObservedResourcesRepository(conn)
+    provenance = Provenance(
+        profile.sandbox,
+        staging_observed,
+        production_root=profile.notion_sources.root_page_id,
+        production_observed=production_observed,
+    )
     tool_filter = ToolFilter(CATALOG, profile.releases, provenance, registry.is_jarvis_event)
     writes_allowed = (
         settings.env == "staging" or profile.releases.capabilities.todos_notion.released
@@ -191,13 +205,13 @@ def _build(
     todos = TodosService(
         conn,
         sources=profile.notion_sources,
-        staging=settings.env == "staging",
         writes_allowed=writes_allowed,
         run_exact=run_exact,
         registry=registry,
         publish=bus.publish,
         clock=now,
         schedule=schedule_refresh,
+        observed=staging_observed if settings.env == "staging" else production_observed,
     )
     projects = ProjectsService(
         todos=todos,

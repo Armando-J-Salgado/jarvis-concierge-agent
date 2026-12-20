@@ -48,7 +48,13 @@ def _filter(
     return ToolFilter(
         catalog=catalog,
         releases=releases or Releases(),
-        provenance=Provenance(SANDBOX, _Observed()),
+        # Production has its own root and store (D-064): it observes OBS_NOTION by itself.
+        provenance=Provenance(
+            SANDBOX,
+            _Observed(),
+            production_root=SANDBOX.notion_root,
+            production_observed=_Observed(),
+        ),
         jarvis_created_events=lambda _event_id: False,
     )
 

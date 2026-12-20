@@ -209,7 +209,6 @@ class Harness:
         self.service = TodosService(
             conn,
             sources=options.pop("sources", sources()),
-            staging=options.pop("staging", True),
             writes_allowed=options.pop("writes_allowed", True),
             run_exact=options.pop("run_exact", self.exact),
             registry=self.registry,
@@ -218,6 +217,7 @@ class Harness:
             schedule=lambda: self.scheduled.append("refresh"),
             tz=None,
             batch_size=options.pop("batch_size", 5),
+            observed=options.pop("observed", None),
         )
         if options:
             raise TypeError(f"unknown options: {sorted(options)}")
