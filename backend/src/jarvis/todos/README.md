@@ -12,7 +12,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 - `calls.py`: las llamadas exactas (`todos_query`, `projects_query`, `fetch_call`, `update_call`). Las formas son las capturadas en el sandbox (plan § 1.4). La paginación usa `data.start_cursor`.
 - `service.py` → `TodosService.refresh()`: un lote exacto con una consulta de TO-DOs y otra de Projects (no terminados, `limit 100`). Mientras `has_more`, un lote más por página con el `next_cursor`. Tope de 50 páginas.
-- **En staging**, si una base o su data source no están observados en el almacén, el primer lote empieza con un `notion-fetch` de esa base (plan § 6). En production no hace falta.
+- Si una base o su data source no están observados en el almacén **de su perfil**, el primer lote empieza con un `notion-fetch` de esa base (plan § 6). Staging usa `observed_resources`; production, `production_observed_resources` (D-064), así que un ID observado en el sandbox no sirve en production.
 - Si una respuesta no se entiende o una llamada no se ejecuta, la caché **no se toca**, se marca `stale` y el panel lo dice.
 - Si el perfil no tiene `fuentes-notion` (o le falta una de las dos bases), Refresh **no llama a Notion**, responde `not_configured` y no marca `stale`: el panel lo dice con `sources_configured: false` (F-02).
 - Éxito: guarda `todos` y `projects` (con la hora) y vuelve a aplicar la cola encima de la lectura fresca. Un cambio que ya es cierto en Notion se cancela.

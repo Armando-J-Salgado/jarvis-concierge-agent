@@ -1,6 +1,7 @@
 """TO-DOs end to end (plan § 6): the real server (``create_app``) with FakeBrain.
 
-Marked ``integration``. The exact batches and the chat order replay cassettes written into
+Every test runs in both profiles: staging (sandbox) and production with todos_notion released
+(D-064). Marked ``integration``. The exact batches and the chat order replay cassettes written into
 ``tmp_path`` from the same call builders the backend uses (``jarvis.todos.calls``), so their inputs
 are the real ones. The sandbox bases are observed beforehand in the store, as a fetch would do.
 No connector and no Agent SDK.
@@ -40,6 +41,7 @@ from jarvis.store.migrations import migrate
 from jarvis.store.repositories import (
     ActionsRepository,
     ObservedResourcesRepository,
+    ProductionObservedResourcesRepository,
     QueueRepository,
 )
 from jarvis.todos.calls import projects_query, todos_query, update_call
@@ -55,22 +57,40 @@ ROWS = [
 PAGES_OF_THE_BATCH = (ROWS, [project_row()])
 
 
-def _setup(tmp_path: Path) -> Settings:
+RELEASED_TODOS_YAML = """
+capabilities:
+  todos_notion:
+    released: true
+    date: 2026-12-19
+    decision: "D-064"
+"""
+
+
+def _setup(tmp_path: Path, env: str = "staging") -> Settings:
     settings = make_settings(tmp_path)
-    (settings.config_dir / "staging" / "fuentes-notion.yaml").write_text(
-        SOURCES_YAML, encoding="utf-8"
-    )
+    if env == "production":
+        settings = settings.model_copy(update={"env": "production"})
+    profile_dir = settings.config_dir / env
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    (profile_dir / "fuentes-notion.yaml").write_text(SOURCES_YAML, encoding="utf-8")
+    if env == "production":
+        (profile_dir / "liberaciones.yaml").write_text(RELEASED_TODOS_YAML, encoding="utf-8")
     conn = connect(settings.data_dir / DB_FILE_NAME)
     migrate(conn)
-    observed = ObservedResourcesRepository(conn)
+    # Each profile observes its bases in its own store (D-043, D-064).
+    observed: ObservedResourcesRepository | ProductionObservedResourcesRepository = (
+        ObservedResourcesRepository(conn)
+        if env == "staging"
+        else ProductionObservedResourcesRepository(conn)
+    )
     for resource in (TODO_DB, TODO_DS, PROJECT_DB, PROJECT_DS, todo_id(1), todo_id(2)):
         observed.add("notion", resource, "notion-fetch")
     conn.close()
-    _write_cassettes(settings.cassette_dir)
+    _write_cassettes(settings.cassette_dir, env)
     return settings
 
 
-def _write_cassettes(directory: Path) -> None:
+def _write_cassettes(directory: Path, profile: str) -> None:
     """One exact-batch turn that answers every call the backend dictates, and a chat order."""
     cfg = sources()
     assert cfg.todos is not None and cfg.projects is not None
@@ -87,13 +107,13 @@ def _write_cassettes(directory: Path) -> None:
     write_cassette(
         directory,
         "batch.yaml",
-        {"match": "exact batch", "profile": "staging", "steps": batch_steps},
+        {"match": "exact batch", "profile": profile, "steps": batch_steps},
     )
     chat_step = _step(update_call(todo_id(1), {"Status": "In progress"}), {"page_id": todo_id(1)})
     write_cassette(
         directory,
         "marca.yaml",
-        {"match": "marca", "profile": "staging", "steps": [chat_step, {"text": "Marcada."}]},
+        {"match": "marca", "profile": profile, "steps": [chat_step, {"text": "Marcada."}]},
     )
 
 
@@ -101,9 +121,11 @@ def _step(call: Any, response: Any) -> dict[str, Any]:
     return {"tool": {"name": call.name, "input": dict(call.input), "response": response}}
 
 
-@pytest.fixture
-async def running(tmp_path: Path) -> AsyncIterator[tuple[FastAPI, httpx.AsyncClient]]:
-    app = create_app(_setup(tmp_path))
+@pytest.fixture(params=["staging", "production"])
+async def running(
+    request: pytest.FixtureRequest, tmp_path: Path
+) -> AsyncIterator[tuple[FastAPI, httpx.AsyncClient]]:
+    app = create_app(_setup(tmp_path, str(request.param)))
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:

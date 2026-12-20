@@ -12,7 +12,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 | 2 | `catalog` | No está en `catalog.py` (D-041). Rechazo. |
 | 3 | `context` | `exact`: solo pasa una llamada de la lista autorizada, con nombre e input idénticos; `ToolSearch` pasa solo como `{"query": "select:<nombres>"}` (con `max_results` entero opcional, que el modelo agrega) con nombres de la lista, sin gastar cupo (D-061) (JSON canónico, D-049), y cada una **una sola vez** (`ExactBudget`, D-055). En el brain, el hook reemplaza el input del modelo por el autorizado del mismo nombre que tenga cupo (D-059; `ExactBudget.choose`), así que el filtro recibe siempre la llamada autorizada. Si pasa, gasta su cupo; después **sigue** a las capas 4 y 5. `news`: solo `WebSearch`, `WebFetch`, `ToolSearch` y `Skill`; cualquier herramienta de conector (también lecturas) se rechaza, porque en noticias se procesa contenido web no confiable. `WebSearch`/`WebFetch` solo existen en `news`. |
 | 4 | `guard` | Reglas condicionales (`guards.py`). Las de "rechazo siempre" aplican también en `exact`; las de "solo en exact" pasan ahí y rechazan fuera. |
-| 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028). Aplica también en `exact`: deshacer una acción pasa si sus destinos siguen en el sandbox y la capacidad sigue liberada. |
+| 5 | `profile` | Lecturas pasan. Escrituras y borrados: primero se extraen los destinos (si no se pueden, rechazo en ambos perfiles). En `staging`, todos deben estar en el sandbox (D-027, D-043). En `production`, la capacidad debe estar liberada (D-028); si es `todos_notion`, además cada destino debe ser `local` o estar dentro del árbol de `root_page_id` de production (D-064, `destination is outside the Jarvis page`). Las demás capacidades de production no cambian. Aplica también en `exact`: deshacer una acción pasa si sus destinos siguen en el sandbox (o en el árbol, en production) y la capacidad sigue liberada. |
 | — | `allow` | Ninguna capa rechazó. |
 | — | `internal_error` | Cualquier excepción inesperada. Siempre rechaza (nunca permite). |
 
@@ -28,7 +28,7 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 - `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios).
 - `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa. El borrado de páginas (`notion-delete-pages`) se deshace con `notion-restore-pages` usando los ids que confirma la respuesta (`notion_delete_inverse`), y solo si todos fueron pedidos por la llamada.
 - `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
-- `provenance.py`: `Provenance.is_sandbox(target)` y `Provenance.observe(call, response, context)` sobre `ObservedResourcesRepository` (D-043). En `production` no registra nada. Reglas de Notion en la sección siguiente.
+- `provenance.py`: `Provenance.is_sandbox(target)` (staging, D-043) y `Provenance.is_production_destination(target)` (production, D-064), y `Provenance.observe(call, response, context)`. Cada perfil tiene su raíz y su almacén: staging, la raíz de `sandbox.yaml` sobre `observed_resources`; production, el `root_page_id` de su `fuentes-notion` sobre `production_observed_resources` (`ProductionObservedResourcesRepository`, que falla cerrado: tabla ausente o ilegible = vacío). Un ID de un perfil nunca vale en el otro. Production observa solo herramientas de Notion; sin raíz válida, ningún ID de Notion pasa. Reglas de Notion en la sección siguiente.
 - `filter.py`: `ToolFilter`, que une las capas.
 
 ## Lectores de Notion y procedencia (fase 2, plan § 1.4)
@@ -84,7 +84,7 @@ Nunca agregar lógica `if nombre == ...` en `filter.py`: las reglas van en la ta
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py
+uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py tests/test_tools_production_scope.py
 uv run --with pytest-cov pytest --cov=jarvis.tools   # cobertura (evidencia, no gate)
 ```
 
