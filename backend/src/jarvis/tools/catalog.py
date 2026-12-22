@@ -17,8 +17,10 @@ from jarvis.tools.guards import (
     calendar_create_guard,
     calendar_proposal_guard,
     calendar_update_guard,
+    combined,
     delete_event_guard,
     exact_only_guard,
+    mail_inbox_guard,
     notion_create_pages_guard,
     notion_update_data_source_guard,
     notion_update_page_guard,
@@ -26,9 +28,11 @@ from jarvis.tools.guards import (
 )
 from jarvis.tools.inverses import (
     Inverse,
+    PassInverse,
     calendar_create_event_inverse,
     calendar_update_event_inverse,
     copy_inverse,
+    mail_trash_inverse,
     notion_create_inverse,
     notion_delete_inverse,
     swap_label_lists_inverse,
@@ -41,6 +45,9 @@ from jarvis.tools.names import (
     GMAIL_PREFIX,
     GMAIL_UNLABEL_MESSAGE,
     GMAIL_UPDATE_MESSAGE_LABELS,
+    MAIL_CLASSES,
+    MAIL_READ,
+    MAIL_TRIAGE,
     NEWS_READ,
     NEWS_REFRESH,
     NOTION_DELETE_DATABASES,
@@ -83,6 +90,7 @@ class ToolSpec:
     inverse: Inverse | None = None
     guard: Guard | None = None
     photo_inverse: PhotoInverse | None = None
+    pass_inverse: PassInverse | None = None
 
 
 def index_specs(specs: Iterable[ToolSpec]) -> Mapping[str, ToolSpec]:
@@ -148,14 +156,15 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=gmail_message,
             inverse=swap_label_lists_inverse,
-            guard=system_label_guard("addLabelIds", "removeLabelIds"),
+            guard=combined(system_label_guard("addLabelIds", "removeLabelIds"), mail_inbox_guard),
         ),
+        # Its inverse needs the labels the mail pass read before the trash (D-085): see inverses.py.
         ToolSpec(
             GMAIL_PREFIX + "trash_message",
             Capability.MAIL,
             Kind.WRITE,
             targets=gmail_message,
-            inverse=copy_inverse(GMAIL_PREFIX + "untrash_message", {"messageId": "messageId"}),
+            pass_inverse=mail_trash_inverse,
         ),
         ToolSpec(
             GMAIL_PREFIX + "untrash_message",
@@ -325,6 +334,11 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
         # are system tools and run in chat. The Refresh itself is a news batch (D-042, D-055).
         ToolSpec(NEWS_READ, Capability.SYSTEM, Kind.READ),
         ToolSpec(NEWS_REFRESH, Capability.SYSTEM, Kind.READ),
+        # Mail triage (D-080, D-083): the classes are metadata only and write nothing in Gmail; the
+        # read and the schedule are local. The writes of a pass are decided in code (mail/service).
+        ToolSpec(MAIL_CLASSES, Capability.SYSTEM, Kind.READ),
+        ToolSpec(MAIL_READ, Capability.SYSTEM, Kind.READ),
+        ToolSpec(MAIL_TRIAGE, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),

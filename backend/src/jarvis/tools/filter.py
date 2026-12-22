@@ -16,7 +16,9 @@ The first layer that rejects wins; its ``rule`` names it:
    (D-028). In production, a released Notion write also needs every destination inside the
    tree of the production root (D-064); a released calendar write needs the primary calendar
    (``calendarId`` absent or ``primary``, D-070); other capabilities keep the release alone.
-   Applies in exact too.
+   Applies in exact too. Gmail in production (D-079) is decided by ``mail_production.py``: only the
+   admitted writes, on messages of the open mail pass; an undo batch (D-086) admits its listed
+   inverses without a pass.
 
 Any unexpected error rejects the call with ``rule="internal_error"`` (fail closed).
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
@@ -27,6 +29,7 @@ from collections.abc import Callable, Mapping
 from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
 from jarvis.tools.guards import UPDATE_EDITABLE_FIELDS, EventOwnership
+from jarvis.tools.mail_production import production_mail_decision
 from jarvis.tools.model import (
     Capability,
     Context,
@@ -37,7 +40,7 @@ from jarvis.tools.model import (
     allow,
     deny,
 )
-from jarvis.tools.names import CALENDAR_UPDATE_EVENT, TOOL_SEARCH
+from jarvis.tools.names import CALENDAR_UPDATE_EVENT, MAIL_CLASSES, TOOL_SEARCH
 from jarvis.tools.photos import TIME_FIELDS, EventPhotoLookup
 from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
@@ -89,6 +92,8 @@ class ToolFilter:
         if spec is None:
             return deny("tool is not in the catalog", "catalog")
 
+        if context.context is Context.MAIL and call.name == TOOL_SEARCH:
+            return _select_tool_search(call, frozenset({MAIL_CLASSES}), "mail tool search")
         if context.context is Context.EXACT or context.exact_budget is not None:
             if call.name == TOOL_SEARCH:
                 return _exact_tool_search(call, context)
@@ -151,6 +156,10 @@ class ToolFilter:
 
         if not _is_released(self._releases, spec.capability):
             return deny("capability is not released for production", "profile")
+        if spec.capability is Capability.MAIL:
+            # D-079: only the admitted Gmail writes, on messages the open triage pass observed.
+            undo = context.exact_budget is not None and context.exact_budget.undo
+            return production_mail_decision(call, self._provenance.open_mail_pass(), undo=undo)
         if spec.capability is Capability.CALENDAR and any(
             target.id != CALENDAR_PRIMARY for target in destinations
         ):
@@ -177,7 +186,7 @@ def _check_exact(call: ToolCall, context: FilterContext) -> Decision | None:
 
 
 _SELECT_PREFIX = "select:"
-_TOOL_SEARCH_REASON = "exact context allows ToolSearch only with a select: query for listed tools"
+_TOOL_SEARCH_REASON = "ToolSearch runs only with a select: query for listed tools"
 # The model sends ``max_results`` along with the query (seen in the staging smoke of feature 5).
 _TOOL_SEARCH_KEYS = frozenset({"query", "max_results"})
 
@@ -187,7 +196,15 @@ def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
     belongs to a listed call. It spends no quota and is not a listed call; it loads a deferred tool
     so that the listed call can run. Keyword queries and names outside the batch are rejected."""
     budget = context.exact_budget
-    if budget is None or "query" not in call.input or not set(call.input) <= _TOOL_SEARCH_KEYS:
+    if budget is None:
+        return deny(_TOOL_SEARCH_REASON, "context")
+    return _select_tool_search(call, budget.names(), "exact tool search for listed tools")
+
+
+def _select_tool_search(call: ToolCall, listed: frozenset[str], reason: str) -> Decision:
+    """ToolSearch that loads only ``listed`` tools, by a ``select:`` query (D-061). Keyword queries,
+    unknown names and extra keys are rejected. It spends no quota."""
+    if "query" not in call.input or not set(call.input) <= _TOOL_SEARCH_KEYS:
         return deny(_TOOL_SEARCH_REASON, "context")
     max_results = call.input.get("max_results", 1)
     if not isinstance(max_results, int) or isinstance(max_results, bool):
@@ -196,10 +213,9 @@ def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
     if not isinstance(query, str) or not query.startswith(_SELECT_PREFIX):
         return deny(_TOOL_SEARCH_REASON, "context")
     names = [name.strip() for name in query[len(_SELECT_PREFIX) :].split(",")]
-    listed = budget.names()
     if not names or any(name not in listed for name in names):
         return deny(_TOOL_SEARCH_REASON, "context")
-    return allow("exact tool search for listed tools")
+    return allow(reason)
 
 
 def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:
@@ -213,6 +229,9 @@ def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterC
 
 
 def _check_context(spec: ToolSpec, context: FilterContext) -> Decision | None:
+    if context.context is Context.MAIL and spec.name != MAIL_CLASSES:
+        # D-080: the classification sees metadata only, through its one tool; no connector, no web.
+        return deny("mail classification allows only the classes tool", "context")
     if context.context is Context.NEWS and spec.capability not in _NEWS_CAPABILITIES:
         return deny("news context allows web and system tools only", "context")
     if spec.capability is Capability.NEWS and context.context is not Context.NEWS:

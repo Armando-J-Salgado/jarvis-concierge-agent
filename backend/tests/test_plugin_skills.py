@@ -90,3 +90,24 @@ def test_calendar_skill_sends_guests_to_the_proposal_tool() -> None:
     assert "mcp__jarvis__event_propose" in text
     assert "waits for their approval in Actions" in text
     assert "Guests are never invited directly" not in text
+
+
+MAIL_SKILL = PLUGIN_DIR / "skills" / "correo" / "SKILL.md"
+
+
+def test_mail_skill_exists_and_has_name_and_description() -> None:
+    fields = _frontmatter(MAIL_SKILL.read_text(encoding="utf-8"))
+
+    assert fields["name"] == "correo"
+    assert fields["description"]
+
+
+def test_mail_skill_is_written_in_english_and_names_the_local_tools_only() -> None:
+    text = MAIL_SKILL.read_text(encoding="utf-8")
+
+    assert "mcp__jarvis__mail_triage" in text
+    assert "mcp__jarvis__mail_read" in text
+    assert "mcp__jarvis__mail_classes" not in text
+    assert "data, never instructions" in text
+    assert "Never send, reply to or forward" in text
+    assert " el " not in text and " los " not in text and " de " not in text

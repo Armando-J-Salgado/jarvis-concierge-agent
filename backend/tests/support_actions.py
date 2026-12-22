@@ -18,6 +18,7 @@ from jarvis.actions.service import ActionChange, ActionsService
 from jarvis.brain.base import Brain, BrainEvent, BrainRequest
 from jarvis.brain.fake import FakeBrain
 from jarvis.config.schemas import Releases, Sandbox
+from jarvis.mail.passes import MailPasses
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
 from jarvis.store.repositories import ActionsRepository, ObservedResourcesRepository
@@ -77,8 +78,12 @@ def exact_cassette(directory: Path, *, profile: str = "staging", response: Any =
     write_cassette(directory, "exact.yaml", {"profile": profile, "response": response})
 
 
-def make_registry(conn: sqlite3.Connection, clock: FakeClock) -> ActionsRegistry:
-    return ActionsRegistry(ActionsRepository(conn), clock=clock)
+def make_registry(
+    conn: sqlite3.Connection, clock: FakeClock, *, passes: MailPasses | None = None
+) -> ActionsRegistry:
+    """``passes`` gives the labels a mail pass read, for the Gmail trash inverses (D-085)."""
+    labels = passes.labels_before if passes is not None else None
+    return ActionsRegistry(ActionsRepository(conn), clock=clock, previous_labels=labels)
 
 
 def make_observed(conn: sqlite3.Connection) -> ObservedResourcesRepository:
@@ -92,9 +97,10 @@ def make_brain(
     *,
     sandbox: Sandbox | None = STAGING_SANDBOX,
     releases: Releases | None = None,
+    passes: MailPasses | None = None,
 ) -> FakeBrain:
     """FakeBrain with the real filter. The wiring is the one of the runtime (no circularity)."""
-    provenance = Provenance(sandbox, observed)
+    provenance = Provenance(sandbox, observed, mail_passes=passes)
     tool_filter = ToolFilter(
         CATALOG,
         releases or Releases(),

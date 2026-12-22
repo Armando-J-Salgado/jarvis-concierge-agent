@@ -19,8 +19,8 @@ offers_of_interest:               # promotions worth keeping: treated as informa
   - sender: "@shop.example.com"
     subject: "sale"
 
-# Own Gmail labels (D-084), available from phase 4, feature 2. The label must
-# exist in Gmail; a labeled email never goes to trash automatically.
-# labels:
-#   - label: "Work"
-#     sender: "@example.edu"
+# Own Gmail labels (D-084). The label must already exist in Gmail (Jarvis does not create
+# labels); a labeled email is never sent to trash automatically. Labels are apart from the class.
+labels:
+  - label: "Work"
+    sender: "@example.edu"

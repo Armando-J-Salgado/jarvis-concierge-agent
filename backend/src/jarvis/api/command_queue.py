@@ -25,6 +25,7 @@ When the queue drains, the worker emits ``status idle`` with ``command_id: null`
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Protocol
@@ -126,7 +127,10 @@ class CommandQueue:
         *,
         maxsize: int,
         clock: Callable[[], datetime],
+        order_scope: Callable[[], AbstractContextManager[object]] | None = None,
     ) -> None:
+        """``order_scope`` wraps each chat order (the mail pass of D-086); None wraps nothing."""
+        self._order_scope = order_scope
         self._bus = bus
         self._brain = brain
         self._actions = actions
@@ -206,8 +210,9 @@ class CommandQueue:
 
     async def _run_order(self, text: str) -> None:
         command_id = current_command_id()
-        async for event in self._brain.run(BrainRequest(text=text)):
-            self._publish(_translate(event, command_id, self._clock()))
+        with self._order_scope() if self._order_scope is not None else nullcontext():
+            async for event in self._brain.run(BrainRequest(text=text)):
+                self._publish(_translate(event, command_id, self._clock()))
 
     async def _run_action(
         self, operation: Callable[[int], Awaitable[object]], action_id: int, verb: str

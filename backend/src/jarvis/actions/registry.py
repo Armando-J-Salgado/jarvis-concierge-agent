@@ -29,6 +29,9 @@ from jarvis.tools.names import (
 from jarvis.tools.photos import EventPhoto, EventPhotoLookup
 from jarvis.tools.responses import CALENDAR_PRIMARY, canonical_calendar_id
 
+# Lookup of the labels a Gmail message had before a write, read in the open mail pass (D-085).
+LabelsBefore = Callable[[str], tuple[str, ...] | None]
+
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
 # A name for the description of a chat write (F-03), or None to keep the generic phrase.
@@ -180,10 +183,12 @@ class ActionsRegistry:
         describe_write: Describer | None = None,
         principal: Callable[[], str | None] | None = None,
         previous_photo: EventPhotoLookup | None = None,
+        previous_labels: LabelsBefore | None = None,
     ) -> None:
         """``principal`` gives the id of the user's own calendar when it is known (D-072), so that
         "primary" and that id count as the same calendar. Without it, "primary" is only itself.
-        ``previous_photo`` reads the photo of an event before an edit, for its inverse (D-068)."""
+        ``previous_photo`` reads the photo of an event before an edit, for its inverse (D-068).
+        ``previous_labels`` reads the labels a Gmail message had in the open mail pass (D-085)."""
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
@@ -191,6 +196,7 @@ class ActionsRegistry:
         self._describe_write = describe_write
         self._principal = principal
         self._previous_photo = previous_photo
+        self._previous_labels = previous_labels
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -219,26 +225,40 @@ class ActionsRegistry:
             return
         if is_connector_error(response):
             return
-        inverse = self._inverse_at_record(spec, call, response)
-        calendar_id, event_id = _event_pair(inverse)
+        inverses = as_calls(self._inverse_at_record(spec, call, response))
+        calendar_id, event_id = _event_pair(_single(inverses))
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
             description=self._description_of(call, spec),
             call_json=canonical_call_json(call),
-            inverse_json=canonical_call_json(inverse) if inverse is not None else None,
+            inverse_json=canonical_calls_json(inverses) if inverses else None,
             status="done",
             calendar_id=calendar_id,
             event_id=event_id,
         )
         self._announce(record)
 
-    def _inverse_at_record(self, spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:
+    def _inverse_at_record(
+        self, spec: ToolSpec, call: ToolCall, response: Any
+    ) -> ToolCall | tuple[ToolCall, ...] | None:
         """The inverse of a chat write, built right after the write. An edit reads the photo the
-        event had before it: the photo is saved after this hook runs (D-068)."""
-        if spec.photo_inverse is None:
-            return _inverse_of(spec, call, response)
-        return spec.photo_inverse(call.input, self._photo_before(call.input))
+        event had before it: the photo is saved after this hook runs (D-068). A Gmail write reads
+        the labels its message had in the open mail pass (D-085)."""
+        if spec.photo_inverse is not None:
+            return spec.photo_inverse(call.input, self._photo_before(call.input))
+        if spec.pass_inverse is not None:
+            return spec.pass_inverse(call.input, self._labels_before(call.input))
+        return _inverse_of(spec, call, response)
+
+    def _labels_before(self, tool_input: Mapping[str, Any]) -> tuple[str, ...] | None:
+        message_id = tool_input.get("messageId")
+        if self._previous_labels is None or not isinstance(message_id, str):
+            return None
+        try:
+            return self._previous_labels(message_id)
+        except Exception:
+            return None
 
     def _photo_before(self, tool_input: Mapping[str, Any]) -> EventPhoto | None:
         calendar = tool_input.get("calendarId")
@@ -260,7 +280,10 @@ class ActionsRegistry:
         return DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind])
 
     def record_done(
-        self, call: ToolCall, inverse: ToolCall | None, description: str | None = None
+        self,
+        call: ToolCall,
+        inverse: ToolCall | tuple[ToolCall, ...] | None,
+        description: str | None = None,
     ) -> None:
         """Register a write that the TO-DO sync or a project operation made in Notion, with the
         inverse it built. ``description`` names what was done (F-03); without it the generic
@@ -273,14 +296,15 @@ class ActionsRegistry:
             spec = self._catalog.get(call.name)
             if spec is None or spec.kind is Kind.READ:
                 raise ValueError("only catalogued writes can be recorded as done")
-            calendar_id, event_id = _event_pair(inverse)
+            inverses = as_calls(inverse)
+            calendar_id, event_id = _event_pair(_single(inverses))
             record = self._repo.add(
                 action_type="executed",
                 capability=str(spec.capability),
                 description=description
                 or DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
                 call_json=canonical_call_json(call),
-                inverse_json=canonical_call_json(inverse) if inverse is not None else None,
+                inverse_json=canonical_calls_json(inverses) if inverses else None,
                 status="done",
                 calendar_id=calendar_id,
                 event_id=event_id,
@@ -316,12 +340,15 @@ class ActionsRegistry:
         self._exact = []
         return result
 
-    def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
-        """The inverse of a call the service ran (accept, partial batch). An edit has none here:
-        the service asks after the write, when the photo before it is gone (D-068)."""
+    def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | tuple[ToolCall, ...] | None:
+        """The inverse of a call the service ran (accept, partial batch): a call, a batch or None.
+        An edit has none here: the service asks after the write, when the photo before it is gone
+        (D-068)."""
         spec = self._catalog.get(call.name)
         if spec is None or spec.photo_inverse is not None:
             return None
+        if spec.pass_inverse is not None:
+            return spec.pass_inverse(call.input, self._labels_before(call.input))
         return _inverse_of(spec, call, response)
 
     # ---- filter: ownership of events (D-037) -------------------------------
@@ -413,10 +440,26 @@ def _change_of(record: ActionRecord) -> ActionChange:
     )
 
 
-def _inverse_of(spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:
+def _inverse_of(
+    spec: ToolSpec, call: ToolCall, response: Any
+) -> ToolCall | tuple[ToolCall, ...] | None:
     if spec.inverse is None:
         return None
     return spec.inverse(call.input, response)
+
+
+def as_calls(value: ToolCall | tuple[ToolCall, ...] | None) -> tuple[ToolCall, ...] | None:
+    """An inverse as a batch: None stays None (not undoable), one call is a batch of one."""
+    if value is None:
+        return None
+    if isinstance(value, ToolCall):
+        return (value,)
+    return tuple(value)
+
+
+def _single(calls: tuple[ToolCall, ...] | None) -> ToolCall | None:
+    """The only call of a batch, or None when there is no batch or it has several calls."""
+    return calls[0] if calls is not None and len(calls) == 1 else None
 
 
 def _event_pair(inverse: ToolCall | None) -> tuple[str | None, str | None]:

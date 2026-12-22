@@ -9,6 +9,10 @@ CALENDAR_PREFIX = "mcp__claude_ai_Google_Calendar__"
 NOTION_PREFIX = "mcp__claude_ai_Notion__"
 
 GMAIL_SEARCH_THREADS = f"{GMAIL_PREFIX}search_threads"
+GMAIL_GET_MESSAGE = f"{GMAIL_PREFIX}get_message"
+GMAIL_LIST_LABELS = f"{GMAIL_PREFIX}list_labels"
+GMAIL_TRASH_MESSAGE = f"{GMAIL_PREFIX}trash_message"
+GMAIL_UNTRASH_MESSAGE = f"{GMAIL_PREFIX}untrash_message"
 GMAIL_LABEL_MESSAGE = f"{GMAIL_PREFIX}label_message"
 GMAIL_UNLABEL_MESSAGE = f"{GMAIL_PREFIX}unlabel_message"
 GMAIL_LABEL_THREAD = f"{GMAIL_PREFIX}label_thread"
@@ -52,6 +56,12 @@ EVENT_PROPOSE = f"{LOCAL_PREFIX}event_propose"
 NEWS_READ = f"{LOCAL_PREFIX}news_read"
 NEWS_REFRESH = f"{LOCAL_PREFIX}news_refresh"
 
+# Mail triage (plan phase 4, § 5): the classes the model gives (only in the mail context, D-080),
+# the read of the last pass, and the schedule of a triage pass.
+MAIL_CLASSES = f"{LOCAL_PREFIX}mail_classes"
+MAIL_READ = f"{LOCAL_PREFIX}mail_read"
+MAIL_TRIAGE = f"{LOCAL_PREFIX}mail_triage"
+
 LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_LIST,
     TODO_SET_STATUS,
@@ -61,4 +71,7 @@ LOCAL_TOOL_NAMES: tuple[str, ...] = (
     EVENT_PROPOSE,
     NEWS_READ,
     NEWS_REFRESH,
+    MAIL_CLASSES,
+    MAIL_READ,
+    MAIL_TRIAGE,
 )

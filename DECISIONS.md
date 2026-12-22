@@ -510,3 +510,12 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-22 · Decidió: Claude · Estado: vigente
 - Contexto: Captura real (plan de la fase 4, § 1.3): `trash_message` quita `INBOX` y `untrash_message` no lo devuelve, así que el correo restaurado queda fuera de la bandeja.
 - Decisión: La inversa de `trash_message` es compuesta: `untrash_message` y después `update_message_labels` con `addLabelIds:["INBOX"]`, solo si la foto previa del mensaje tenía `INBOX`. En production, D-079 admite poner `INBOX` únicamente como segundo paso de esa inversa. Como `trash`, `untrash`, `label` y `unlabel` responden `{}`, el resultado se confirma con una lectura posterior y no con la respuesta.
+
+### D-086 · Deshacer de correo y órdenes del chat bajo D-079
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: D-079 exige una pasada abierta para escribir en Gmail en production. Así quedaban fuera dos casos legítimos: deshacer días después una papelera de Jarvis, y una orden del chat ("trash the email from X") que lee y luego escribe.
+- Decisión:
+  - **Deshacer:** se admite fuera de una pasada solo como la inversa exacta de una acción ejecutada por Jarvis. La acción guarda el `messageId` y la foto de `labelIds` de su pasada, y el filtro deja pasar únicamente esas llamadas sobre ese mensaje (lote exacto, D-049 y D-055).
+  - **Órdenes del chat:** cada orden que puede tocar correo abre su propia pasada mientras dura, y lo que lee en esa orden queda observado. Una escritura sobre un mensaje que la orden no leyó se rechaza.
+  - **Staging:** la observación de `label:jarvis-test` guarda también los `labelIds` como foto, así que una papelera del chat en el sandbox es deshacible.
+- Nota a D-081: el conector de Gmail no muestra el contenido de Spam (lo omite por seguridad, captura del 2026-12-22), así que la única segunda señal real es Promociones. El triage nunca lee ni toca Spam.

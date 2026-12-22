@@ -159,6 +159,41 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        7,
+        (
+            # Mail triage (plan phase 4, D-083): the state of the last pass, one row. ``seen_json``
+            # holds the ids already triaged, ``marker_epoch`` the epoch the next pass reads from.
+            """
+            CREATE TABLE mail_state (
+                key                 TEXT PRIMARY KEY CHECK (key = 'triage'),
+                updated_at          TEXT NOT NULL,
+                status              TEXT NOT NULL,
+                marker_epoch        INTEGER,
+                seen_json           TEXT NOT NULL,
+                counts_json         TEXT NOT NULL,
+                more                INTEGER NOT NULL CHECK (more IN (0, 1)),
+                missing_labels_json TEXT NOT NULL
+            )
+            """,
+            # One row per message a pass decided. Only the id: sender and subject are read again
+            # from Gmail when they are shown (data minimisation, plan phase 4, D-082).
+            """
+            CREATE TABLE mail_triage (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id  TEXT NOT NULL,
+                pass_id     TEXT NOT NULL,
+                class       TEXT NOT NULL
+                    CHECK (class IN ('important', 'informational', 'junk', 'doubtful')),
+                source      TEXT NOT NULL CHECK (source IN ('rule', 'model', 'fallback')),
+                labels_json TEXT NOT NULL,
+                status      TEXT NOT NULL CHECK (status IN ('done', 'failed', 'unclassified')),
+                decided_at  TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX mail_triage_pass ON mail_triage (pass_id)",
+        ),
+    ),
 )
 
 

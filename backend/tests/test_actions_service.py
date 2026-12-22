@@ -27,11 +27,13 @@ from support_actions import (
     open_store,
     write_cassette,
 )
+from support_mail import mail_message
 
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionChange, ActionOutcome, ActionsService
 from jarvis.brain.base import BrainRequest, Error, ToolUse
 from jarvis.config.schemas import Capabilities, CapabilityRelease, Releases
+from jarvis.mail.passes import MailPasses
 from jarvis.store.repositories import ActionRecord, ActionsRepository
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import (
@@ -93,8 +95,11 @@ def service_for(
     changes: list[ActionChange],
     *,
     releases: Releases | None = None,
+    passes: MailPasses | None = None,
 ) -> tuple[ActionsService, RecordingBrain]:
-    brain = RecordingBrain(make_brain(cassettes, registry, make_observed(conn), releases=releases))
+    brain = RecordingBrain(
+        make_brain(cassettes, registry, make_observed(conn), releases=releases, passes=passes)
+    )
     return make_service(registry, brain, clock, changes), brain
 
 
@@ -131,9 +136,11 @@ async def create_sandbox_event(
 
 
 async def trashed_message_in_production(
-    conn: sqlite3.Connection, registry: ActionsRegistry, tmp_path: Path
+    conn: sqlite3.Connection, registry: ActionsRegistry, tmp_path: Path, passes: MailPasses
 ) -> int:
-    """A Gmail trash done in production with the capability released: it has an inverse."""
+    """A Gmail trash done in production with the capability released, inside a mail pass that read
+    the message (D-079, D-085): it has an inverse."""
+    passes.open([]).observe([mail_message("msg_p", ("INBOX", "UNREAD"))])
     cassettes = tmp_path / "prod_cassettes"
     write_cassette(
         cassettes,
@@ -153,7 +160,11 @@ async def trashed_message_in_production(
             ],
         },
     )
-    await run_order(conn, registry, cassettes, "trash", profile_releases=MAIL_RELEASED)
+    brain = make_brain(
+        cassettes, registry, make_observed(conn), releases=MAIL_RELEASED, passes=passes
+    )
+    async for _ in brain.run(BrainRequest(text="trash")):
+        pass
     trashed = [record for record in all_actions(conn) if TRASH in record.call_json]
     assert len(trashed) == 1
     return trashed[0].id
@@ -231,28 +242,22 @@ async def test_second_undo_does_not_run_the_brain_nor_change_the_state(
     assert len(changes) == 1
 
 
-async def test_undo_refused_by_the_filter_is_undo_failed_and_can_be_retried(
+async def test_undo_of_a_trash_runs_outside_a_pass_as_the_listed_inverse(
     conn: sqlite3.Connection, clock: FakeClock, changes: list[ActionChange], tmp_path: Path
 ) -> None:
-    registry = make_registry(conn, clock)
-    action_id = await trashed_message_in_production(conn, registry, tmp_path)
+    """D-086: the inverse of an action Jarvis executed runs in production with no mail pass open."""
+    passes = MailPasses()
+    registry = make_registry(conn, clock, passes=passes)
+    action_id = await trashed_message_in_production(conn, registry, tmp_path, passes)
+    passes.close()
     cassettes = tmp_path / "cassettes"
     exact_cassette(cassettes, profile="production", response={})
 
-    # The capability is not released (any more): the filter refuses the inverse.
-    refused, _ = service_for(conn, registry, cassettes, clock, changes)
-    outcome = await refused.undo(action_id)
-    assert outcome == ActionOutcome(ok=False, status="undo_failed", reason="profile")
-    assert record_of(conn, action_id).status == "undo_failed"
+    service, _ = service_for(conn, registry, cassettes, clock, changes, releases=MAIL_RELEASED)
+    outcome = await service.undo(action_id)
 
-    # Retry once the capability is released: undo_failed can go to undone.
-    retried, _ = service_for(conn, registry, cassettes, clock, changes, releases=MAIL_RELEASED)
-    outcome = await retried.undo(action_id)
     assert outcome == ActionOutcome(ok=True, status="undone", reason=None)
-    assert [(c.status, c.reason) for c in changes] == [
-        ("undo_failed", "profile"),
-        ("undone", None),
-    ]
+    assert [(c.status, c.reason) for c in changes] == [("undone", None)]
 
 
 async def test_undo_with_a_brain_error_is_undo_failed(

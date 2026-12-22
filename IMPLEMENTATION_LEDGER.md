@@ -7,13 +7,13 @@ Fase activa: 4 — Correo (plan `docs/Plans/PHASE_4_correo.md`, aprobado el 2026
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Sandbox de correo y capturas reales | en curso | Usuario + Orchestrator | `feature/correo-capturas` | — | 2026-12-22 | Lote de prueba recibido (8 de 9, falta "Una consulta rápida"); capturas hechas (§ 1.3, D-085). Falta la config `reglas-correo.yaml` de staging y production y el ejemplo |
-| 2 · Triage en el backend | pendiente | Coder | `feature/correo-triage` | — | 2026-12-22 | |
+| 1 · Sandbox de correo y capturas reales | terminada | Usuario + Orchestrator | `feature/correo-capturas` | #48 | 2026-12-22 | Capturas en el plan § 1.3 y D-085; reglas de staging y production creadas. Pendiente menor: reenviar "Una consulta rápida" (el dudoso) |
+| 2 · Triage en el backend | en revisión | Coder | `feature/correo-triage` | — | 2026-12-22 | Pasos 2a y 2b entregados; D-086. Smoke real en staging (10 correos de `jarvis-test`): leídos 2, papelera 1 por regla, etiqueta `jarvis-test/ESEN` 1, dudosos 2 (incluida la inyección), importantes 5; 9 llamadas, todas autorizadas, cero envíos; deshacer las 4 acciones dejó el sandbox igual (la papelera volvió a INBOX) |
 | 3 · Dudosos y reglas | pendiente | Coder | `feature/correo-dudosos` | — | 2026-12-22 | |
 | 4 · Limpieza inicial y e2e | pendiente | Coder | `feature/correo-limpieza` | — | 2026-12-22 | |
 | 5 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-22 | |
 
-Cuota al 2026-12-22 ~12:45: 5 h ~35 % · semanal 12 %.
+Cuota al 2026-12-22 ~17:25: 5 h ~10 % · semanal 13 %.
 
 ## Bloqueos y dudas abiertas
 

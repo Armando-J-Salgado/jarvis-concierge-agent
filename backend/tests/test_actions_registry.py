@@ -18,9 +18,11 @@ from support_actions import (
     make_registry,
     open_store,
 )
+from support_mail import mail_message
 
 from jarvis.actions.registry import ActionsRegistry, canonical_call_json, is_connector_error
 from jarvis.brain.base import BrainEvent, BrainRequest, ToolUse
+from jarvis.mail.passes import MailPasses
 from jarvis.store.repositories import ActionRecord, ActionsRepository
 from jarvis.tools.model import Context, ExactBudget, FilterContext, ToolCall
 from jarvis.tools.names import (
@@ -329,10 +331,15 @@ def test_same_write_with_a_successful_response_is_recorded(
     assert rows[0].description == "Moved a message to the trash"
 
 
-def test_staging_trash_inside_the_sandbox_is_done_with_untrash_as_inverse(
+def test_staging_trash_inside_the_sandbox_is_undone_by_restore_and_inbox_from_the_pass_photo(
     tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
 ) -> None:
-    registry = make_registry(conn, clock)
+    """D-085: the inverse of a trash is untrash, plus INBOX when the pass read the message in it."""
+    passes = MailPasses()
+    passes.open([]).observe([mail_message("msg_1", ("INBOX", "UNREAD"))])
+    registry = ActionsRegistry(
+        ActionsRepository(conn), clock=clock, previous_labels=passes.labels_before
+    )
     make_observed(conn).add("gmail_message", "msg_1", "test")
     cassettes = tmp_path / "cassettes"
     chat_cassette(cassettes, "trash.yaml", "trash", TRASH, {"messageId": "msg_1"}, {"id": "msg_1"})
@@ -342,10 +349,29 @@ def test_staging_trash_inside_the_sandbox_is_done_with_untrash_as_inverse(
     rows = all_actions(conn)
     assert len(rows) == 1
     assert rows[0].status == "done"
-    assert json.loads(rows[0].inverse_json or "null") == {
-        "name": GMAIL_PREFIX + "untrash_message",
-        "input": {"messageId": "msg_1"},
-    }
+    assert json.loads(rows[0].inverse_json or "null") == [
+        {"name": GMAIL_PREFIX + "untrash_message", "input": {"messageId": "msg_1"}},
+        {
+            "name": GMAIL_PREFIX + "update_message_labels",
+            "input": {"messageId": "msg_1", "addLabelIds": ["INBOX"]},
+        },
+    ]
+
+
+def test_a_staging_trash_with_no_pass_read_is_not_undoable(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    """D-085: without the labels of a pass reading there is no photo: the trash is not undoable."""
+    registry = make_registry(conn, clock)
+    make_observed(conn).add("gmail_message", "msg_1", "test")
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(cassettes, "trash.yaml", "trash", TRASH, {"messageId": "msg_1"}, {"id": "msg_1"})
+
+    run_chat(cassettes, registry, conn, "trash")
+
+    rows = all_actions(conn)
+    assert len(rows) == 1
+    assert rows[0].inverse_json is None
 
 
 def test_is_connector_error_recognizes_code_and_message() -> None:

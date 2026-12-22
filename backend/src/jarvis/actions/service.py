@@ -22,6 +22,7 @@ from jarvis.actions.registry import (
     ACTIONS_LOGGER,
     ActionsRegistry,
     ExactResult,
+    as_calls,
     canonical_call_json,
     canonical_calls_json,
     parse_calls_json,
@@ -116,7 +117,7 @@ class ActionsService:
         if inverses is None:
             return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
 
-        run = await self._run_exact(inverses, f"undo action {record.id}")
+        run = await self._run_exact(inverses, f"undo action {record.id}", undo=True)
         if run.ok:
             outcome = await self._move(record, "undone", None, ok=True)
             if outcome.ok:
@@ -143,24 +144,22 @@ class ActionsService:
         if not run.ok:
             return await self._move(record, "failed", run.reason, ok=False)
 
-        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        inverses = self._inverse_batch(run.executed)
         outcome = await self._move(record, "accepted", None, ok=True)
         if outcome.ok:
             self._after_settle(record)
-            built = [inverse for inverse in inverses if inverse is not None]
-            if built and len(built) == len(inverses):
-                self._registry.set_inverse(record.id, canonical_calls_json(built))
+            if inverses:
+                self._registry.set_inverse(record.id, canonical_calls_json(inverses))
         return outcome
 
     async def _settle_partial(self, record: ActionRecord, run: _ExactRun) -> ActionOutcome:
         """A batch that ran only in part: ``failed`` with reason ``partial``, and the inverse of the
         calls that did run, so the user can undo what was changed (plan § 7)."""
-        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        inverses = self._inverse_batch(run.executed)
         outcome = await self._move(record, "failed", _PARTIAL, ok=False)
-        built = [inverse for inverse in inverses if inverse is not None]
         moved = outcome.reason == _PARTIAL
-        if moved and built and len(built) == len(inverses):
-            self._registry.set_inverse(record.id, canonical_calls_json(built))
+        if moved and inverses:
+            self._registry.set_inverse(record.id, canonical_calls_json(inverses))
         return outcome
 
     async def _reject(self, action_id: int) -> ActionOutcome:
@@ -173,8 +172,11 @@ class ActionsService:
 
     # ---- helpers ----------------------------------------------------------------
 
-    async def _run_exact(self, calls: Sequence[ToolCall], text: str) -> _ExactRun:
-        """Run ``calls`` in the exact context and tell whether all of them executed."""
+    async def _run_exact(
+        self, calls: Sequence[ToolCall], text: str, *, undo: bool = False
+    ) -> _ExactRun:
+        """Run ``calls`` in the exact context and tell whether all of them executed. ``undo`` marks
+        the inverse of an executed action (D-086), which the mail gate admits outside a pass."""
         self._registry.start_exact()
         denied_rule: str | None = None
         brain_error = False
@@ -182,7 +184,7 @@ class ActionsService:
         try:
             brain = self._get_brain()
             async for event in brain.run(
-                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls))
+                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls), undo=undo)
             ):
                 if isinstance(event, ToolUse):
                     tool_uses += 1
@@ -212,12 +214,20 @@ class ActionsService:
             self._brain = source() if callable(source) else source
         return self._brain
 
-    def _inverse(self, call: ToolCall, response: Any) -> ToolCall | None:
-        try:
-            return self._registry.inverse_for(call, response)
-        except Exception as exc:
-            self._log_failure("inverse", exc)
-            return None
+    def _inverse_batch(self, executed: Sequence[ExactResult]) -> list[ToolCall] | None:
+        """The inverse of every executed call, in order, as one batch. None unless every call has an
+        inverse: a partly undoable batch is not undoable (D-049)."""
+        batch: list[ToolCall] = []
+        for done in executed:
+            try:
+                calls = as_calls(self._registry.inverse_for(done.call, done.response))
+            except Exception as exc:
+                self._log_failure("inverse", exc)
+                return None
+            if calls is None:
+                return None
+            batch.extend(calls)
+        return batch
 
     def _after_settle(self, record: ActionRecord) -> None:
         """Tells the owner of a settled action (e.g. the TO-DO refresh, D-057). Never raises."""
