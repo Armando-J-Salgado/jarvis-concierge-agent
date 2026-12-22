@@ -151,3 +151,38 @@ describe("requestSocketTicket", () => {
     expect(ticket).toBe("abc");
   });
 });
+
+describe("createApiClient: Dates and News routes", () => {
+  it("reads GET /dates and GET /news, and drops what is malformed", async () => {
+    const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async (url) =>
+      url === "/dates"
+        ? jsonResponse(200, { timezone: "America/El_Salvador", events: [{ id: 1 }], calendars: [] })
+        : jsonResponse(200, { topics: [{ name: "Tennis", error: null, headlines: [{ title: "t" }] }] }),
+    );
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const dates = await api.getDates();
+    const news = await api.getNews();
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/dates", "/news"]);
+    expect(dates.events).toEqual([]);
+    expect(dates.timezone).toBe("America/El_Salvador");
+    expect(news.topics[0]?.headlines).toEqual([]);
+  });
+
+  it("starts a Dates or News Refresh with POST and returns the command_id", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "j1", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const dates = await api.refreshDates();
+    await api.refreshNews();
+
+    expect(dates).toEqual({ command_id: "j1", position: 1 });
+    expect(fetchMock.mock.calls[0]).toMatchObject([
+      "/dates/refresh",
+      { method: "POST", headers: { "X-Jarvis-Token": "tok" } },
+    ]);
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("/news/refresh");
+    expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: "POST" });
+  });
+});

@@ -3,7 +3,8 @@ import { useDashboard } from "../state/contexts";
 import type { ConnectionState } from "../state/reducer";
 import { ActionsPanel } from "./ActionsPanel";
 import { CommandBar } from "./CommandBar";
-import { Panel } from "./Panel";
+import { DatesPanel } from "./DatesPanel";
+import { NewsPanel } from "./NewsPanel";
 import { QuotaBar } from "./QuotaBar";
 import { Sphere } from "./Sphere";
 import { TodosPanel } from "./TodosPanel";
@@ -17,10 +18,6 @@ const CONNECTION_TEXT: Record<ConnectionState, string | null> = {
 };
 
 const THINKING_STATES = new Set(["queued", "thinking", "acting"]);
-
-function LaterPhase() {
-  return <p className="text-sm text-slate-400">Available in a later phase</p>;
-}
 
 export function Dashboard() {
   const { state } = useDashboard();
@@ -65,9 +62,7 @@ export function Dashboard() {
         {/* Wireframe (docs/Wireframe/Dashboard.drawio.png): the tall panels on top, the short ones below. */}
         <div className="flex min-h-0 flex-col gap-4">
           <ActionsPanel className="flex-[3]" />
-          <Panel id="news-title" title="News" className="flex-[1]">
-            <LaterPhase />
-          </Panel>
+          <NewsPanel className="flex-[1]" />
         </div>
 
         <section aria-label="Jarvis" className="flex flex-col items-center justify-center gap-6">
@@ -86,9 +81,7 @@ export function Dashboard() {
 
         <div className="flex min-h-0 flex-col gap-4">
           <TodosPanel className="flex-[3]" />
-          <Panel id="dates-title" title="Dates" className="flex-[1]">
-            <LaterPhase />
-          </Panel>
+          <DatesPanel className="flex-[1]" />
         </div>
       </main>
 

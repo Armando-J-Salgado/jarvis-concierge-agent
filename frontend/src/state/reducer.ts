@@ -1,4 +1,6 @@
 import type { DashboardEvent, QuotaPayload, StatusPayload } from "../events/schema";
+import { parseDatesData, type DatesData } from "../dates/model";
+import { parseNewsData, type NewsData } from "../news/model";
 import { parseTodosData, type TodoItem, type TodoStatus, type TodosData } from "../todos/model";
 
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "unauthorized" | "no-token";
@@ -31,6 +33,14 @@ export interface DashboardState {
   todosReads: number;
   /** The reason the TO-DO writes are refused (D-028), or null while they are allowed. */
   todosBlocked: string | null;
+  /** The Dates panel (GET /dates, then the `panel` events). Null until the first read. */
+  dates: DatesData | null;
+  /** Bumped by every Dates read: the Refresh control waits for it (D-071). */
+  datesReads: number;
+  /** The News panel (GET /news, then the `panel` events). Null until the first read. */
+  news: NewsData | null;
+  /** Bumped by every News read: the Refresh control waits for it (D-071). */
+  newsReads: number;
 }
 
 export type DashboardAction =
@@ -39,7 +49,9 @@ export type DashboardAction =
   | { type: "quota"; quota: QuotaPayload | null }
   | { type: "todos-loaded"; data: TodosData }
   | { type: "todo-status"; todoId: string; status: TodoStatus }
-  | { type: "todos-blocked"; reason: string };
+  | { type: "todos-blocked"; reason: string }
+  | { type: "dates-loaded"; data: DatesData }
+  | { type: "news-loaded"; data: NewsData };
 
 export function initialState(connection: ConnectionState): DashboardState {
   return {
@@ -57,6 +69,10 @@ export function initialState(connection: ConnectionState): DashboardState {
     todoOriginals: {},
     todosReads: 0,
     todosBlocked: null,
+    dates: null,
+    datesReads: 0,
+    news: null,
+    newsReads: 0,
   };
 }
 
@@ -123,6 +139,15 @@ function applyTodosRead(state: DashboardState, data: TodosData): DashboardState 
   return { ...state, todos: data, todoOriginals: originals, todosReads: state.todosReads + 1 };
 }
 
+/** A Dates read (GET or a `panel` event) replaces the panel and counts as the result of a Refresh. */
+function applyDatesRead(state: DashboardState, data: DatesData): DashboardState {
+  return { ...state, dates: data, datesReads: state.datesReads + 1 };
+}
+
+function applyNewsRead(state: DashboardState, data: NewsData): DashboardState {
+  return { ...state, news: data, newsReads: state.newsReads + 1 };
+}
+
 function clearIfSame(
   queued: DashboardState["queued"],
   commandId: string | null,
@@ -183,6 +208,12 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       if (event.payload.panel === "todos") {
         return applyTodosRead(state, parseTodosData(event.payload.data));
       }
+      if (event.payload.panel === "dates") {
+        return applyDatesRead(state, parseDatesData(event.payload.data));
+      }
+      if (event.payload.panel === "news") {
+        return applyNewsRead(state, parseNewsData(event.payload.data));
+      }
       return state;
     case "tool":
       return state;
@@ -203,5 +234,9 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return changeTodoStatus(state, action.todoId, action.status);
     case "todos-blocked":
       return { ...state, todosBlocked: action.reason };
+    case "dates-loaded":
+      return applyDatesRead(state, action.data);
+    case "news-loaded":
+      return applyNewsRead(state, action.data);
   }
 }

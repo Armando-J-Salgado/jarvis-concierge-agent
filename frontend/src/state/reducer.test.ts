@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardEvent } from "../events/schema";
+import { parseDatesData } from "../dates/model";
+import { parseNewsData } from "../news/model";
 import { dashboardReducer, initialState, type DashboardState } from "./reducer";
 
 const TS = "2026-12-19T15:00:00Z";
@@ -236,5 +238,75 @@ describe("dashboardReducer: the TO-DOs panel", () => {
     const blocked = dashboardReducer(initialState("open"), { type: "todos-blocked", reason: "no" });
 
     expect(blocked.todosBlocked).toBe("no");
+  });
+});
+
+describe("dashboardReducer: the Dates and News panels", () => {
+  const DATES = {
+    updated_at: TS,
+    timezone: "America/El_Salvador",
+    window: { start: "2026-12-22T00:00:00-06:00", end: "2026-12-29T00:00:00-06:00" },
+    calendars: [{ id: "p", name: "p", primary: true, error: null }],
+    events: [
+      {
+        id: "e1",
+        calendar_id: "p",
+        calendar_name: "p",
+        title: "Reunion",
+        start: "2026-12-23T10:00:00-06:00",
+        end: "2026-12-23T10:30:00-06:00",
+        all_day: false,
+        meet_url: null,
+        html_link: null,
+        location: null,
+        status: "confirmed",
+        recurring_event_id: null,
+      },
+    ],
+  };
+  const NEWS = {
+    updated_at: TS,
+    topics: [{ name: "Tennis", error: null, headlines: [{ title: "T", url: "https://example.com/t", source: "example.com" }] }],
+  };
+
+  it("starts with no dates and no news read", () => {
+    expect(initialState("open")).toMatchObject({ dates: null, datesReads: 0, news: null, newsReads: 0 });
+  });
+
+  it("follows the dates panel events: a write or an undo changes the panel at once", () => {
+    const read = apply(initialState("open"), event("panel", { panel: "dates", data: DATES }));
+    const removed = apply(read, event("panel", { panel: "dates", data: { ...DATES, events: [] } }));
+
+    expect(read.dates?.events.map((e) => e.id)).toEqual(["e1"]);
+    expect(read.datesReads).toBe(1);
+    expect(removed.dates?.events).toEqual([]);
+    expect(removed.datesReads).toBe(2);
+  });
+
+  it("follows the news panel events", () => {
+    const state = apply(initialState("open"), event("panel", { panel: "news", data: NEWS }));
+
+    expect(state.news?.topics.map((t) => t.name)).toEqual(["Tennis"]);
+    expect(state.newsReads).toBe(1);
+  });
+
+  it("keeps the other panels when one panel changes", () => {
+    const state = apply(
+      initialState("open"),
+      event("panel", { panel: "news", data: NEWS }),
+      event("panel", { panel: "dates", data: DATES }),
+    );
+
+    expect(state.news?.topics).toHaveLength(1);
+    expect(state.todos).toBeNull();
+  });
+
+  it("reads the dates and the news from the loaded data", () => {
+    const loaded = dashboardReducer(initialState("open"), { type: "dates-loaded", data: parseDatesData(DATES) });
+    const news = dashboardReducer(loaded, { type: "news-loaded", data: parseNewsData(NEWS) });
+
+    expect(news).toMatchObject({ datesReads: 1, newsReads: 1 });
+    expect(news.dates?.events).toHaveLength(1);
+    expect(news.news?.topics).toHaveLength(1);
   });
 });

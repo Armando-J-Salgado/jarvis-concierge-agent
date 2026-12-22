@@ -3,6 +3,8 @@
 // command_id and position; the result comes on the WebSocket.
 
 import type { QuotaPayload } from "../events/schema";
+import { parseDatesData, type DatesData } from "../dates/model";
+import { parseNewsData, type NewsData } from "../news/model";
 import { parseTodosData, type TodoStatus, type TodosData } from "../todos/model";
 
 export const TOKEN_HEADER = "X-Jarvis-Token";
@@ -41,6 +43,12 @@ export interface ApiClient {
   getTodos(): Promise<TodosData>;
   setTodoStatus(todoId: string, status: TodoStatus): Promise<void>;
   syncTodos(): Promise<AcceptedOut>;
+  /** GET /dates: the cache of the calendars (no read of Google Calendar, D-057). */
+  getDates(): Promise<DatesData>;
+  /** POST /dates/refresh: reads the calendars; the result comes as a `panel` event (D-071). */
+  refreshDates(): Promise<AcceptedOut>;
+  getNews(): Promise<NewsData>;
+  refreshNews(): Promise<AcceptedOut>;
 }
 
 /** The code of a refusal that has one (e.g. `todos_writes_blocked`, D-028). */
@@ -137,6 +145,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       await request<unknown>("POST", `/todos/${encodeURIComponent(todoId)}/status`, { status });
     },
     syncTodos: () => request<AcceptedOut>("POST", "/todos/sync"),
+    async getDates() {
+      return parseDatesData(await request<unknown>("GET", "/dates"));
+    },
+    refreshDates: () => request<AcceptedOut>("POST", "/dates/refresh"),
+    async getNews() {
+      return parseNewsData(await request<unknown>("GET", "/news"));
+    },
+    refreshNews: () => request<AcceptedOut>("POST", "/news/refresh"),
   };
 }
 

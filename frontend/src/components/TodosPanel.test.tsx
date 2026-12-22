@@ -1,10 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useEffect, useReducer, type Dispatch, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, WRITES_BLOCKED_CODE, type AcceptedOut, type ApiClient } from "../api/client";
-import { ApiContext, DashboardContext } from "../state/contexts";
-import { dashboardReducer, initialState, type DashboardAction } from "../state/reducer";
 import { fakeApi } from "../test/fakeApi";
+import { Harness } from "../test/harness";
+import { probe } from "../test/probe";
 import type { TodoItem, TodosData } from "../todos/model";
 import { TodosPanel } from "./TodosPanel";
 
@@ -30,22 +29,6 @@ function data(overrides: Partial<TodosData> = {}): TodosData {
     sources_configured: true,
     ...overrides,
   };
-}
-
-/** The panel with the real reducer, so the optimistic changes and the events show as in the app. */
-/** Lets a test send the events and reads a real screen gets (a result, a status change). */
-const probe: { dispatch: Dispatch<DashboardAction> | null } = { dispatch: null };
-
-function Harness({ api, children }: { api: ApiClient; children: ReactNode }) {
-  const [state, dispatch] = useReducer(dashboardReducer, initialState("open"));
-  useEffect(() => {
-    probe.dispatch = dispatch;
-  }, [dispatch]);
-  return (
-    <ApiContext.Provider value={api}>
-      <DashboardContext.Provider value={{ state, dispatch }}>{children}</DashboardContext.Provider>
-    </ApiContext.Provider>
-  );
 }
 
 function renderPanel(api: ApiClient) {
@@ -424,7 +407,9 @@ describe("TodosPanel: Sync waits for its result", () => {
       }),
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: "Sync" }));
+    // The button exists before the read arrives, disabled: wait for the change to click it.
+    await screen.findByText("1 change to sync");
+    fireEvent.click(screen.getByRole("button", { name: "Sync" }));
 
     expect(await screen.findByText("the command queue is full")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(false);
