@@ -479,15 +479,27 @@ def calendar_organizer_email(response: Any) -> str | None:
 
 
 def calendar_written_to(call_input: Mapping[str, Any], response: Any) -> str:
-    """The calendar a write landed in: the organizer's id when it is the user's own calendar, else
-    the ``calendarId`` of the call, else ``primary`` (the id cannot be resolved)."""
-    organizer = calendar_organizer_email(response)
-    if organizer is not None:
-        return organizer
+    """The calendar a call landed in. An explicit ``calendarId`` (other than "primary") is that id.
+    A call aimed at "primary" (absent or "primary") is the organizer's id when the answer names the
+    user's own calendar, else "primary" (the id cannot be resolved). Photos and Dates key by this
+    id after canonicalizing it with the principal (D-072)."""
     requested = call_input.get("calendarId")
     if _is_calendar_id(requested) and requested != CALENDAR_PRIMARY:
         return str(requested)
+    organizer = calendar_organizer_email(response)
+    if organizer is not None:
+        return organizer
     return CALENDAR_PRIMARY
+
+
+def learned_principal(call_input: Mapping[str, Any], response: Any) -> str | None:
+    """The id of the user's own calendar, as the organizer of an answer names it, when the call was
+    aimed at "primary" (absent or "primary"). None when the answer names no such calendar or the
+    call was aimed at another calendar (D-072)."""
+    requested = call_input.get("calendarId")
+    if requested is not None and requested != CALENDAR_PRIMARY:
+        return None
+    return calendar_organizer_email(response)
 
 
 def calendar_event_id(response: Any) -> str | None:

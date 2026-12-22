@@ -6,7 +6,7 @@ Fechas: los calendarios del usuario en Jarvis (fase 3, plan § 5; D-065, D-067, 
 
 - `model.py`: la ventana (`window_for`, D-067: desde medianoche de hoy hasta medianoche del día 7, `end` exclusivo), la zona (`zone_for`), `overlaps` (si un evento cae dentro de la ventana), `sort_events` (por día; los de todo el día primero dentro de su día) y la forma de caché (`Snapshot`, `snapshot_to_json`/`snapshot_from_json`).
 - `calls.py`: las llamadas exactas. `list_calendars` sin argumentos; `list_events` con `calendarId`, `startTime`/`endTime` en hora local **sin desfase ni `Z`**, `orderBy: startTime` y `pageToken` en las páginas siguientes.
-- `service.py`: `DatesService`. `refresh()` (lote exacto en dos pasos), `panel_data()` (el contrato de abajo), `principal_id()` y `zone()` (internos), `cached_event(calendar, event)` (la entrada de la caché, para la foto de una edición), `note_write(call, response)` (escrituras).
+- `service.py`: `DatesService`. `refresh()` (lote exacto en dos pasos), `panel_data()` (el contrato de abajo), `principal_id()` y `zone()` (internos), `learn_principal(call, response)` (aprende el principal de una llamada dirigida a `primary`, D-072), `cached_event(calendar, event)` (la entrada de la caché, para la foto de una edición), `note_write(call, response)` (escrituras).
 - `proposals.py`: `event_handlers(registry)`, el handler de `mcp__jarvis__event_propose` (D-052). Registra una propuesta con la `create_event` exacta que recibe y responde en seguida; no llama al conector. `proposal_name(arguments)` da el nombre en inglés (`Create Team sync with 2 guests, Wed 23 Dec 10:00`): cuenta los invitados y enmascara la parte local de cualquier correo del título.
 - `photos.py`: `EventPhotos` (D-068). Guarda la foto de un evento (sus campos editables) desde la respuesta de `get_event`, `create_event` o `update_event`, en la tabla `calendar_snapshots` (migración 6), y la lee para editar y deshacer: si no hay foto guardada, usa la entrada de la caché de Fechas.
 - Lectores de la forma real (plan § 1.3) en `tools/responses.py`: `calendar_list`, `calendar_events`, `calendar_event`, `calendar_written_to`, `calendar_organizer_email`, `canonical_calendar_id`.
@@ -21,6 +21,8 @@ Fechas: los calendarios del usuario en Jarvis (fase 3, plan § 5; D-065, D-067, 
 **Calendario principal.** Es la entrada de `list_calendars` cuyo `id` es igual a su `summary` (el principal tiene su correo como nombre). Su `timeZone` marca la zona de la ventana y de la caché. Las zonas salen de la base IANA que trae el paquete `tzdata` (D-073, `ZoneInfo`, horario de verano incluido). Sin dato, o con una zona que no existe, se usa `America/El_Salvador` (El Salvador no tiene horario de verano desde 2017).
 
 **Identificador del principal (D-072).** `primary`, la ausencia de `calendarId` y el id resuelto del principal son el mismo calendario. El id se resuelve así: el `organizer.email` de la respuesta de escritura cuando `organizer.self` es `true`, o la entrada del Refresh anterior. Si no se puede resolver, la caché guarda `primary`. Las comparaciones usan `canonical_calendar_id` (en `tools/responses.py`).
+
+**Regla de claves del principal (corrección de la fase 3).** Una llamada dirigida al principal (`calendarId` ausente o `primary`) se guarda y se busca siempre con `canonical_calendar_id(id, principal)`, también cuando el principal se acaba de aprender. El principal se aprende de `organizer.email` cuando `organizer.self` es `true` en la respuesta de una llamada de calendario dirigida a `primary` (`learned_principal`; `DatesService.learn_principal`, que `app.py` llama antes de guardar la foto y la caché). Se guarda en la caché (clave `dates.principal`) y el Refresh, si nombra el principal, prevalece. Así la foto de una creación sin `calendarId` y la búsqueda de la edición usan la misma clave aunque no haya habido Refresh. Una foto guardada como `primary` antes de conocer el principal también se encuentra (`EventPhotos.lookup`). Nunca se loguea el correo del principal.
 
 ## Escrituras (D-071)
 
@@ -64,7 +66,8 @@ Desde `backend/`:
 uv run pytest tests/test_tools_calendar.py                 # lectores de la forma real (fixtures de tests/fixtures/calendar)
 uv run pytest tests/test_dates_model.py                     # zonas reales (tzdata) y respaldo El Salvador
 uv run pytest tests/test_dates_service.py                   # Refresh, ventana, exclusiones, paginación, escrituras
-uv run pytest tests/test_dates_photos.py                    # fotos de eventos: guardado, respaldo en caché, fallo de guardado
+uv run pytest tests/test_dates_photos.py                    # fotos de eventos: guardado, respaldo en caché, fallo de guardado, principal aprendido
+uv run pytest -m integration tests/integration/test_calendar_primary_e2e.py   # production sin Refresh: crear, editar y deshacer en el principal (D-070, D-074)
 uv run pytest tests/test_actions_registry.py tests/test_store.py   # par (calendario, evento) de D-072 y migraciones 5 y 6
 uv run pytest -m integration tests/integration/test_dates_e2e.py   # servidor real con FakeBrain: Refresh, crear, deshacer
 uv run pytest -m integration tests/integration/test_calendar_flow_e2e.py   # Refresh, crear, editar, deshacer edición y creación (staging)

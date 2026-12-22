@@ -556,3 +556,27 @@ def test_edit_description_is_named_for_the_action_without_its_text(
 
     [record] = ActionsRepository(conn).list_by_status("done")
     assert record.description == "Renamed Team sync to Standup"
+
+
+def test_a_create_whose_undo_failed_is_still_an_event_of_jarvis(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _principal_registry(conn, clock)
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+    [record] = ActionsRepository(conn).list_by_status("done")
+
+    assert registry.transition(record.id, "done", "undo_failed", "guard") is True
+
+    # The event is still in the calendar, so Jarvis still owns it and the undo can be retried.
+    assert registry.is_jarvis_event("primary", "evt_1") is True
+
+
+def test_a_create_that_was_undone_is_no_longer_an_event_of_jarvis(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _principal_registry(conn, clock)
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+    [record] = ActionsRepository(conn).list_by_status("done")
+    registry.transition(record.id, "done", "undone", None)
+
+    assert registry.is_jarvis_event("primary", "evt_1") is False
