@@ -528,3 +528,18 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Datos de la pregunta:** guarda remitente, asunto y fragmento en la base local, solo para mostrarlos como texto plano. No se registran en los logs.
   - **Responder una duda:** abre una pasada, vuelve a leer el mensaje con `get_message` (lote exacto de lectura) y después escribe en otro lote exacto.
   - **Propuesta por remitente o por dominio:** es por dominio salvo en los dominios de correo genérico (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, proton.me y similares, en una lista fija), que van por dirección exacta.
+
+### D-088 · La limpieza inicial se hace por categoría de Gmail
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El rezago real es de 3 857 no leídos en la bandeja (plan de la fase 4, § 1.3), casi 6 veces lo que estimaba el diseño. Complementa D-076.
+- Decisión: Cada categoría de Gmail tiene su propio simulacro y su propia aprobación, en este orden: Promociones, Social, Actualizaciones y Principal. Cada tanda se puede reanudar y cabe en una sesión. La ejecución sigue exigiendo la aprobación del usuario sobre su simulacro y que `mail` esté liberado en production (D-028).
+
+### D-089 · En la limpieza inicial, Promociones y Social se deciden por categoría sin el modelo
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Ahorrar cuota en el rezago (~45 lotes de clasificación). Es una excepción a D-080 y D-081 válida solo para la limpieza inicial.
+- Decisión:
+  - En la limpieza inicial, lo que está en `CATEGORY_PROMOTIONS` va a la papelera y lo que está en `CATEGORY_SOCIAL` se marca como leído, sin pasar por el modelo.
+  - Las reglas del usuario ganan siempre: `always_important` y `labels` nunca van a la papelera. `informational_only` y `junk` aplican como en el triage.
+  - Actualizaciones y Principal se clasifican con el modelo como en el triage (D-080 y D-081).
+  - La segunda salvaguarda es el simulacro: el usuario ve la lista, puede excluir correos y aprueba.
+  - El triage diario no cambia.

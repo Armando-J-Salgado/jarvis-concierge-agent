@@ -9,11 +9,11 @@ Fase activa: 4 — Correo (plan `docs/Plans/PHASE_4_correo.md`, aprobado el 2026
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Sandbox de correo y capturas reales | terminada | Usuario + Orchestrator | `feature/correo-capturas` | #48 | 2026-12-22 | Capturas en el plan § 1.3 y D-085; reglas de staging y production creadas. Pendiente menor: reenviar "Una consulta rápida" (el dudoso) |
 | 2 · Triage en el backend | terminada | Coder | `feature/correo-triage` | #49 | 2026-12-22 | Pasos 2a y 2b entregados; D-086. Smoke real en staging (10 correos de `jarvis-test`): leídos 2, papelera 1 por regla, etiqueta `jarvis-test/ESEN` 1, dudosos 2 (incluida la inyección), importantes 5; 9 llamadas, todas autorizadas, cero envíos; deshacer las 4 acciones dejó el sandbox igual (la papelera volvió a INBOX) |
-| 3 · Dudosos y reglas | en revisión | Coder | `feature/correo-dudosos` | — | 2026-12-22 | D-087. Smoke real en staging: 2 preguntas; "Junk" mandó a la papelera y propuso la regla por dirección exacta (dominio genérico); aceptar insertó la regla sin tocar el resto del YAML y deshacer lo dejó idéntico byte a byte; las 5 acciones deshechas. Corregido `messageFormat` en `get_message` |
-| 4 · Limpieza inicial y e2e | pendiente | Coder | `feature/correo-limpieza` | — | 2026-12-22 | |
+| 3 · Dudosos y reglas | terminada | Coder | `feature/correo-dudosos` | #50 | 2026-12-22 | D-087. Smoke real en staging: 2 preguntas; "Junk" mandó a la papelera y propuso la regla por dirección exacta (dominio genérico); aceptar insertó la regla sin tocar el resto del YAML y deshacer lo dejó idéntico byte a byte; las 5 acciones deshechas. Corregido `messageFormat` en `get_message` |
+| 4 · Limpieza inicial y e2e | en curso | Coder | `feature/correo-limpieza` | — | 2026-12-22 | Por categoría (D-088); Promociones y Social sin modelo (D-089) |
 | 5 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-22 | |
 
-Cuota al 2026-12-22 ~17:25: 5 h ~10 % · semanal 13 %.
+Cuota al 2026-12-22 ~18:00: 5 h ~23 % · semanal 15 %.
 
 ## Bloqueos y dudas abiertas
 
