@@ -9,8 +9,8 @@ closes the brain and the store. ``brain_factory`` replaces the brain chosen by `
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager, suppress
 from typing import Any, cast
 
 from fastapi import FastAPI, Request
@@ -39,7 +39,7 @@ from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
-from jarvis.brain.base import Brain, ExactBatchBrain, ExactResult
+from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult
 from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
@@ -50,7 +50,10 @@ from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.mail.classify import BatchClassifier
+from jarvis.mail.handlers import mail_handlers
 from jarvis.mail.passes import MailPasses
+from jarvis.mail.service import MailTriageService
 from jarvis.news.handlers import news_handlers
 from jarvis.news.service import NewsService
 from jarvis.settings import Settings
@@ -247,6 +250,52 @@ def _build(
         topics=profile.news_interests.topics,
     )
 
+    # Mail is read in staging, and in production once the user releases it (D-028).
+    mail_enabled = settings.env == "staging" or profile.releases.capabilities.mail.released
+    mail_rule_labels = tuple(rule.label for rule in profile.mail_rules.labels)
+    classifier = BatchClassifier()
+
+    async def run_mail_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
+        """The reads and writes of a triage pass, one exact batch each (D-055, D-083)."""
+        return await cast(ExactBatchBrain, brain).run_exact(calls)
+
+    async def run_mail_classify(text: str) -> bool:
+        """One classification batch: a mail-context request (D-080). False if the brain failed."""
+        finished = True
+        async for event in brain.run(BrainRequest(text=text, context=Context.MAIL, model="haiku")):
+            if isinstance(event, Error):
+                finished = False
+        return finished
+
+    mail = MailTriageService(
+        conn,
+        run_exact=run_mail_exact,
+        run_classify=run_mail_classify,
+        passes=mail_passes,
+        registry=registry,
+        classifier=classifier,
+        publish=bus.publish,
+        clock=now,
+        profile=settings.env,
+        # Only staging scopes its reads to the sandbox label (D-043); production has no sandbox.
+        sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
+        rules=profile.mail_rules,
+        enabled=mail_enabled,
+    )
+
+    @contextmanager
+    def chat_order_pass() -> Iterator[None]:
+        """Each chat order opens a mail pass while it runs, so what it reads is observed and
+        what it writes can be undone (D-086). The pass closes even when the order fails."""
+        if not mail_enabled:
+            yield
+            return
+        mail_passes.open(mail_rule_labels)
+        try:
+            yield
+        finally:
+            mail_passes.close()
+
     def title_before(call: ToolCall) -> str | None:
         """The title an event had before an edit, for the action's name (D-068)."""
         calendar = call.input.get("calendarId")
@@ -280,6 +329,7 @@ def _build(
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
         **news_handlers(news, schedule_job),
+        **mail_handlers(mail, classifier, schedule_job),
         **event_handlers(registry),
     }
 
@@ -301,7 +351,14 @@ def _build(
         brain_factory,
     )
     actions = ActionsService(registry, brain, publish_change, clock=now, settled=after_settled)
-    queue = CommandQueue(bus, brain, actions, maxsize=settings.queue_max, clock=now)
+    queue = CommandQueue(
+        bus,
+        brain,
+        actions,
+        maxsize=settings.queue_max,
+        clock=now,
+        order_scope=chat_order_pass,
+    )
     services = Services(
         settings=settings,
         token=token,
@@ -314,6 +371,7 @@ def _build(
         todos=todos,
         dates=dates,
         news=news,
+        mail=mail,
     )
     return services, brain
 

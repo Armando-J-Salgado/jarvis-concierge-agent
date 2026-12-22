@@ -27,6 +27,8 @@ from jarvis.todos.service import (
 )
 
 MAX_COMMAND_LENGTH = 4000
+MAIL_BLOCKED_CODE = "mail_not_released"
+MAIL_BLOCKED_REASON = "mail is not released for this profile"
 UNDOABLE_STATUSES: frozenset[str] = frozenset({"done", "accepted", "undo_failed"})
 ALL_STATUSES: tuple[ActionStatus, ...] = get_args(ActionStatus)
 
@@ -46,6 +48,14 @@ class TodoStatusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["pending", "in_progress", "finished"]
+
+
+class MailTriageIn(BaseModel):
+    """``days`` is used only when no triage pass has run yet (D-083)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int | None = Field(default=None, ge=1, le=60)
 
 
 class AcceptedOut(BaseModel):
@@ -174,7 +184,15 @@ async def get_todos(services: ServicesDep) -> dict[str, Any]:
 
 @protected.post("/todos/refresh", status_code=202, response_model=AcceptedOut)
 async def post_todos_refresh(services: ServicesDep) -> AcceptedOut:
-    return _accepted(lambda: services.queue.enqueue_job(services.todos.refresh))
+    """The TO-DOs Refresh also schedules the mail triage when mail is allowed (plan phase 4)."""
+
+    def enqueue() -> Accepted:
+        accepted = services.queue.enqueue_job(services.todos.refresh)
+        if services.mail.enabled:
+            services.queue.enqueue_job(services.mail.refresh)
+        return accepted
+
+    return _accepted(enqueue)
 
 
 @protected.post("/todos/sync", status_code=202, response_model=AcceptedOut)
@@ -219,6 +237,25 @@ async def post_dates_refresh(services: ServicesDep) -> AcceptedOut:
 @protected.get("/news")
 async def get_news(services: ServicesDep) -> dict[str, Any]:
     return services.news.panel_data()
+
+
+@protected.get("/mail")
+async def get_mail(services: ServicesDep) -> dict[str, Any]:
+    """The last mail triage pass (plan phase 4, D-083): counts, whether more mail waits, and the own
+    labels that Gmail does not have. Counts and codes only."""
+    return services.mail.panel_data()
+
+
+@protected.post("/mail/triage", status_code=202, response_model=AcceptedOut)
+async def post_mail_triage(services: ServicesDep, body: MailTriageIn | None = None) -> AcceptedOut:
+    """Schedules one triage pass. Production refuses it until ``mail`` is released (D-028)."""
+    if not services.mail.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": MAIL_BLOCKED_CODE, "reason": MAIL_BLOCKED_REASON},
+        )
+    days = None if body is None else body.days
+    return _accepted(lambda: services.queue.enqueue_job(lambda: services.mail.refresh(days)))
 
 
 @protected.post("/news/refresh", status_code=202, response_model=AcceptedOut)

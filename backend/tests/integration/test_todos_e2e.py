@@ -144,7 +144,12 @@ def _auth(app: FastAPI) -> dict[str, str]:
 async def _panel(subscription: Subscription, *, until: Any) -> dict[str, Any]:
     while True:
         event: Event | None = await asyncio.wait_for(subscription.queue.get(), timeout=3)
-        if isinstance(event, PanelEvent) and until(dict(event.payload.data)):
+        # The TO-DOs Refresh also schedules the mail triage (plan phase 4): its panel is skipped.
+        if (
+            isinstance(event, PanelEvent)
+            and event.payload.panel == "todos"
+            and until(dict(event.payload.data))
+        ):
             return dict(event.payload.data)
 
 

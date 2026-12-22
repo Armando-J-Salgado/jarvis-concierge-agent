@@ -11,6 +11,7 @@ from jarvis.api.command_queue import CommandQueue
 from jarvis.api.tickets import TicketStore
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
+from jarvis.mail.service import MailTriageService
 from jarvis.news.service import NewsService
 from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
@@ -30,6 +31,7 @@ class Services:
     todos: TodosService
     dates: DatesService
     news: NewsService
+    mail: MailTriageService
 
 
 def get_services(connection: HTTPConnection) -> Services:
