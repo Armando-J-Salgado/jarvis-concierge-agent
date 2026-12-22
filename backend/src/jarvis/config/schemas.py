@@ -113,9 +113,13 @@ class MailRules(_Schema):
 
 
 class InterestTopic(_Schema):
-    name: str
+    """One news topic (D-066). ``query`` is the search text; without it the search uses ``name``.
+    ``sites`` restricts the search to those domains (``allowed_domains``)."""
+
+    name: str = Field(min_length=1, pattern=r"\S")
+    query: str | None = Field(default=None, min_length=1, pattern=r"\S")
     sites: tuple[str, ...] = ()
-    max_headlines: int = Field(ge=3, le=5)
+    max_headlines: int = Field(default=3, ge=3, le=5)
 
 
 class NewsInterests(_Schema):

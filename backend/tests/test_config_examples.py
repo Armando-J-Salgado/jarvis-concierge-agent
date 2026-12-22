@@ -53,3 +53,9 @@ def test_examples_contain_no_personal_paths_or_secrets() -> None:
     for name in EXAMPLE_FILES:
         text = (EXAMPLES_DIR / name).read_text(encoding="utf-8")
         assert personal.search(text) is None, name
+
+
+def test_news_example_shows_the_optional_query() -> None:
+    data = yaml.safe_load((EXAMPLES_DIR / "intereses-noticias.yaml").read_text(encoding="utf-8"))
+
+    assert any("query" in topic for topic in data["topics"])

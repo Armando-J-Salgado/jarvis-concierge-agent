@@ -1,11 +1,13 @@
-# Example for config/<profile>/intereses-noticias.yaml. Topics for the headlines summary.
-# max_headlines must be between 3 and 5.
+# Example for config/<profile>/intereses-noticias.yaml. Topics for the headlines summary (D-066).
+# max_headlines must be between 3 and 5 (3 by default).
+# query is optional: the search text. Without it, the search uses the name.
 
 topics:
-  - name: "Artificial intelligence"  # topic name, used in the search
+  - name: "Artificial intelligence"  # topic name, shown in the panel
+    query: "artificial intelligence AI research"  # optional: the search text
     sites:                           # optional: restrict the search to these sites
       - "news.example.com"
     max_headlines: 4
 
-  - name: "Local weather"
+  - name: "Local weather"            # no query: the search uses the name
     max_headlines: 3                 # no sites: search without restricting sources
