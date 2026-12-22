@@ -69,6 +69,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests de Fechas y del calendario (backend) | desde `backend/`: `uv run pytest tests/test_tools_calendar.py tests/test_dates_service.py tests/test_dates_model.py tests/test_dates_photos.py tests/test_tools_photos.py` |
 | Flujo de calendario de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration tests/integration/test_dates_e2e.py tests/integration/test_calendar_flow_e2e.py` |
 | Tests de Noticias (backend) | desde `backend/`: `uv run pytest tests/test_news_service.py tests/test_news_handlers.py tests/test_tools_web_search.py tests/test_tools_news_batch.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_news_e2e.py`) |
+| Tests del correo (backend: lectores, reglas, pasada, triage, deshacer) | desde `backend/`: `uv run pytest tests/test_mail_*.py tests/test_api_mail.py tests/test_tools_mail_context.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_mail_triage_e2e.py`) |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |
