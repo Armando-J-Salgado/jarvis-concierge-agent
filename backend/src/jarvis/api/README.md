@@ -23,7 +23,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore` y `todos: TodosService`).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService` y `dates: DatesService`).
 
 ## Flujo de una orden
 
@@ -54,6 +54,8 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
 | `GET /todos` | sí | Panel de TO-DOs desde la caché: `{today, tomorrow, updated_at, pending_sync, stale}`; nunca llama a Notion |
 | `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}` |
+| `GET /dates` | sí | Panel de Fechas desde la caché: `{updated_at, timezone, window, calendars, events}`; nunca llama a Google Calendar (contrato en `jarvis/dates/README.md`) |
+| `POST /dates/refresh` | sí | Encola una lectura de los calendarios (Refresh) → `202 {command_id, position}` |
 | `POST /todos/sync` | sí | Encola la sincronización de la cola → `202`; `403` si las escrituras no están liberadas |
 | `POST /todos/{id}/status` `{status}` | sí | Cambia el estado en la cola local y devuelve el TO-DO (`200`); no llama a Notion. `404` si no está en la caché, `422` si el estado no es válido, `403` si las escrituras no están liberadas |
 

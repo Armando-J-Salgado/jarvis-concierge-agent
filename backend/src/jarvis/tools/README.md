@@ -22,10 +22,11 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 
 - `model.py`: tipos (`Capability`, `Kind`, `Context`, `ToolCall`, `Target`, `Decision`, `FilterContext`), `ExactBudget` (cupos del lote exacto, D-055; `choose` elige la llamada autorizada que corre en lugar de la del modelo, D-059) y `call_key` (JSON canónico de nombre e input).
 - `names.py`: nombres completos de las herramientas que otros módulos referencian (D-033).
+- `responses.py`: lectores tolerantes de las respuestas. Calendario (plan phase 3, § 1.3): `calendar_list`, `calendar_events` (eventos normalizados, descarta cancelados y malformados, `nextPageToken`), `calendar_event` (create, get y update), `calendar_written_to` (calendario de una escritura), `canonical_calendar_id` ("primary", ausencia y el id del principal son el mismo, D-072). Las fechas usan hora con desfase en la zona del principal.
 - `prohibitions.py`: prohibiciones globales (D-037). `PROHIBITED_TOOL_NAMES` es la lista explícita de nombres completos para `disallowed_tools` (D-031). Los prefijos de conectores completos (Docs, Sheets, Drive, Claude Docs y `notion-calendar-`) se cubren solo por prefijo.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
 - `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`), extractores de destino (ver "Formas de entrada de Notion") y extractores locales (`local_field`, `local_fixed`, destino `TargetKind` `local`). Fallan con `TargetError`.
-- `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios).
+- `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios: `delete_event` pide la propiedad del par (calendario, evento), D-072).
 - `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa. El borrado de páginas (`notion-delete-pages`) se deshace con `notion-restore-pages` usando los ids que confirma la respuesta (`notion_delete_inverse`), y solo si todos fueron pedidos por la llamada.
 - `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
 - `provenance.py`: `Provenance.is_sandbox(target)` (staging, D-043) y `Provenance.is_production_destination(target)` (production, D-064), y `Provenance.observe(call, response, context)`. Cada perfil tiene su raíz y su almacén: staging, la raíz de `sandbox.yaml` sobre `observed_resources`; production, el `root_page_id` de su `fuentes-notion` sobre `production_observed_resources` (`ProductionObservedResourcesRepository`, que falla cerrado: tabla ausente o ilegible = vacío). Un ID de un perfil nunca vale en el otro. Production observa solo herramientas de Notion; sin raíz válida, ningún ID de Notion pasa. Reglas de Notion en la sección siguiente.
@@ -84,7 +85,7 @@ Nunca agregar lógica `if nombre == ...` en `filter.py`: las reglas van en la ta
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py tests/test_tools_production_scope.py
+uv run pytest tests/test_tools_calendar.py tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py tests/test_tools_production_scope.py
 uv run --with pytest-cov pytest --cov=jarvis.tools   # cobertura (evidencia, no gate)
 ```
 

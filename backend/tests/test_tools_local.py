@@ -39,7 +39,7 @@ def _filter(releases: Releases | None = None) -> ToolFilter:
         catalog=CATALOG,
         releases=releases or Releases(),
         provenance=Provenance(SANDBOX, _Observed()),
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )
 
 

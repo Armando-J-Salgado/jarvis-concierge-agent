@@ -219,5 +219,5 @@ def test_calendario_yaml_rejects_unknown_keys(tmp_path: Path) -> None:
     profile.mkdir()
     (profile / "calendario.yaml").write_text("exclude: []\nextra: 1\n", encoding="utf-8")
 
-    with pytest.raises(ConfigError, match="calendario.yaml"):
+    with pytest.raises(ConfigError, match=r"calendario\.yaml"):
         load_profile_config(profile, "staging")

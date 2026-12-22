@@ -82,7 +82,10 @@ def test_migrate_is_idempotent(tmp_path: Path) -> None:
 
         migrate(connection)
 
-        assert connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0] == 1
+        assert (
+            connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0]
+            == 1
+        )
         rows = connection.execute("SELECT COUNT(*) FROM meta WHERE key = 'schema_version'")
         assert rows.fetchone()[0] == 1
     finally:
@@ -430,7 +433,10 @@ def test_migration_two_is_idempotent(tmp_path: Path) -> None:
         migrate(connection, MIGRATIONS[:2])
 
         assert MetaRepository(connection).get("schema_version") == "2"
-        assert connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0] == 1
+        assert (
+            connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0]
+            == 1
+        )
     finally:
         connection.close()
 

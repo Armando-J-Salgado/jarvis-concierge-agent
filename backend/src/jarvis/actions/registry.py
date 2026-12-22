@@ -25,6 +25,7 @@ from jarvis.tools.names import (
     TODO_SET_STATUS,
     TODOS_REFRESH,
 )
+from jarvis.tools.responses import CALENDAR_PRIMARY, canonical_calendar_id
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
@@ -32,7 +33,7 @@ Publisher = Callable[[ActionChange], object]
 Describer = Callable[[ToolCall], str | None]
 
 PROPOSAL_TTL = timedelta(hours=24)
-PRIMARY_CALENDAR = "primary"
+
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
 # Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
@@ -304,10 +305,10 @@ class ActionsRegistry:
         """
         try:
             principal = self._principal() if self._principal is not None else None
-            wanted = _canonical_calendar(calendar_id, principal)
+            wanted = canonical_calendar_id(calendar_id, principal)
             return any(
                 record.event_id == event_id
-                and _canonical_calendar(record.calendar_id, principal) == wanted
+                and canonical_calendar_id(record.calendar_id, principal) == wanted
                 for status in _OWNING_STATUSES
                 for record in self._repo.list_by_status(status)
             )
@@ -394,7 +395,7 @@ def _event_pair(inverse: ToolCall | None) -> tuple[str | None, str | None]:
     inverse. A missing ``calendarId`` in the inverse means "primary" (D-072)."""
     if inverse is None or inverse.name != CALENDAR_DELETE_EVENT:
         return None, None
-    calendar = inverse.input.get("calendarId", PRIMARY_CALENDAR)
+    calendar = inverse.input.get("calendarId", CALENDAR_PRIMARY)
     event_id = inverse.input.get("eventId")
     if not isinstance(calendar, str) or not isinstance(event_id, str):
         return None, None
@@ -407,11 +408,3 @@ def _event_pair_of_json(inverse_json: str) -> tuple[str | None, str | None]:
     except ValueError:
         return None, None
     return _event_pair(inverse)
-
-
-def _canonical_calendar(calendar_id: str | None, principal: str | None) -> str:
-    """"primary" and no calendar id mean the user's own calendar; the principal's id is that same
-    calendar. Without a known principal they stay "primary"."""
-    if calendar_id is None or calendar_id == PRIMARY_CALENDAR:
-        return principal or PRIMARY_CALENDAR
-    return calendar_id

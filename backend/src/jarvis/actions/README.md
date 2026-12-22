@@ -15,7 +15,7 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event` (consulta del filtro), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`).
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event(calendar_id, event_id)` (consulta del filtro, D-072; el par se guarda en `actions.calendar_id` y `actions.event_id`), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`).
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
@@ -83,7 +83,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 ## Limitaciones conocidas
 
 - El cerebro ejecuta antes de que el estado cambie. Si el almacén falla justo después de una ejecución correcta, la acción queda en su estado anterior (una propuesta podría volver a ejecutarse si se acepta de nuevo). Riesgo aceptado en la fase 1.
-- `is_jarvis_event` comprueba el `eventId` y no el `calendarId`.
+- `is_jarvis_event(calendar_id, event_id)` compara el par (D-072). "primary", la ausencia de `calendarId` y el id del principal son el mismo calendario, pero solo si el registro conoce ese id (`ActionsRegistry(principal=...)`, que `app.py` toma de `DatesService.principal_id()`). Sin él, un evento creado con el id resuelto no se borra con "primary" (falla cerrado).
 - Errores de conector y `SdkBrain`: `SdkBrain` engancha solo `PostToolUse`. El SDK tiene además `PostToolUseFailure`, que no se engancha; por eso una llamada que falla no llega al registro, y el filtro de `record_executed` descarta igualmente cualquier respuesta con `isError: true` o `error`. La forma real de `tool_response` en errores de MCP no está capturada todavía: queda por confirmar en la fase 2 (como el resto de las formas de respuesta).
 
 ## Archivos clave

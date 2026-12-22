@@ -45,6 +45,7 @@ from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
 from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
 from jarvis.settings import Settings
@@ -170,6 +171,8 @@ def _build(
         clock=now,
         publish=publish_change,
         describe_write=lambda call: describe_notion_write(call, profile.notion_sources),
+        # The id of the user's calendar, once Dates has read it (D-072). Read at call time.
+        principal=lambda: dates.principal_id(),
     )
     # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
     # in the other. Production's root is the root_page_id of its fuentes-notion.
@@ -202,6 +205,14 @@ def _build(
     async def run_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
         return await cast(ExactBatchBrain, brain).run_exact(calls)
 
+    dates = DatesService(
+        conn,
+        run_exact=run_exact,
+        publish=bus.publish,
+        clock=now,
+        exclude=profile.calendar.exclude,
+    )
+
     todos = TodosService(
         conn,
         sources=profile.notion_sources,
@@ -228,6 +239,7 @@ def _build(
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
         registry.record_executed(call, response, ctx)
+        dates.note_write(call, response)  # also for undo, which runs in an exact batch (D-071)
         if ctx.context is not Context.EXACT:
             todos.note_order_write(call)
 
@@ -252,6 +264,7 @@ def _build(
         registry=registry,
         actions_repo=repo,
         todos=todos,
+        dates=dates,
     )
     return services, brain
 

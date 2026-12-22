@@ -409,3 +409,30 @@ def _twice_step(call: ToolCall, number: int) -> str:
         f'  - tool: {{name: "{call.name}", input: {{calendarId: "a"}}, '
         f"response: {{n: {number}}}}}\n"
     )
+
+
+async def test_exact_fallback_answers_by_calendar_and_page(tmp_path: Path) -> None:
+    """The fallback can give each calendar (and each page of it) its own answer (Dates Refresh)."""
+    list_events = CALENDAR_PREFIX + "list_events"
+    body = (
+        "profile: staging\n"
+        "responses:\n"
+        f'  "{list_events}|cal-a|tok": {{events: [{{id: second}}]}}\n'
+        f'  "{list_events}|cal-a": {{events: [{{id: first}}], nextPageToken: tok}}\n'
+        f'  "{list_events}": {{events: []}}\n'
+    )
+    cassettes = _cassettes(tmp_path / "c", {"exact.yaml": body})
+    kit = build_filter_kit()
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance)
+    calls = [
+        ToolCall(list_events, {"calendarId": "cal-a"}),
+        ToolCall(list_events, {"calendarId": "cal-a", "pageToken": "tok"}),
+        ToolCall(list_events, {"calendarId": "cal-b"}),
+    ]
+
+    results = await brain.run_exact(calls)
+
+    assert [result.status for result in results] == ["executed", "executed", "executed"]
+    assert results[0].response == {"events": [{"id": "first"}], "nextPageToken": "tok"}
+    assert results[1].response == {"events": [{"id": "second"}]}
+    assert results[2].response == {"events": []}

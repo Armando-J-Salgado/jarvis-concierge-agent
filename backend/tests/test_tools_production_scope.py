@@ -94,7 +94,7 @@ def _build(
         catalog=CATALOG,
         releases=releases if releases is not None else _releases(),
         provenance=provenance,
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )
     return tool_filter, provenance
 

@@ -397,7 +397,9 @@ PRINCIPAL = "principal@example.com"
 ORGANIZER = {"email": PRINCIPAL, "self": True}
 
 
-def _record_create(registry: ActionsRegistry, tool_input: dict[str, object], response: object) -> None:
+def _record_create(
+    registry: ActionsRegistry, tool_input: dict[str, object], response: object
+) -> None:
     """Records a create as a done action (the path of a sync or a project write, which takes the
     inverse the caller builds). Staging chat writes never create without a calendar."""
     call = ToolCall(CREATE, tool_input)
@@ -405,9 +407,7 @@ def _record_create(registry: ActionsRegistry, tool_input: dict[str, object], res
 
 
 def _principal_registry(conn: sqlite3.Connection, clock: FakeClock) -> ActionsRegistry:
-    return ActionsRegistry(
-        ActionsRepository(conn), clock=clock, principal=lambda: PRINCIPAL
-    )
+    return ActionsRegistry(ActionsRepository(conn), clock=clock, principal=lambda: PRINCIPAL)
 
 
 def test_event_of_another_calendar_with_the_same_id_is_not_owned(

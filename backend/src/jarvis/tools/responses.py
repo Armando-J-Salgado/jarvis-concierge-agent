@@ -350,6 +350,14 @@ CALENDAR_CANCELLED = "cancelled"
 CALENDAR_PRIMARY = "primary"
 
 
+def canonical_calendar_id(calendar_id: str | None, principal: str | None) -> str:
+    """The id that names a calendar for comparisons (D-072): no id and "primary" are the user's
+    own calendar, which is ``principal`` when that id is known; any other id is itself."""
+    if calendar_id is None or calendar_id == CALENDAR_PRIMARY:
+        return principal or CALENDAR_PRIMARY
+    return calendar_id
+
+
 @dataclass(frozen=True)
 class CalendarEntry:
     """A calendar from ``list_calendars``: its id, its name (``summary``) and its zone."""

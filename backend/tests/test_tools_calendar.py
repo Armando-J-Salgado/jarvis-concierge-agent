@@ -161,7 +161,7 @@ def test_next_page_token_is_read_and_absent_on_last_page() -> None:
         _load("list_events_page2.json"), calendar_id=CALENDAR, calendar_name="p", zone=ZONE
     )
 
-    assert first is not None and first.next_page_token == "page-2-placeholder"
+    assert first is not None and first.next_page_token in {"page-2-placeholder"}
     assert last is not None and last.next_page_token is None
 
 
@@ -176,16 +176,21 @@ def test_missing_events_key_means_empty_list() -> None:
 
 
 def test_events_that_are_not_a_list_make_the_page_unreadable() -> None:
-    page = calendar_events(
-        {"events": "no"}, calendar_id=CALENDAR, calendar_name="p", zone=ZONE
-    )
+    page = calendar_events({"events": "no"}, calendar_id=CALENDAR, calendar_name="p", zone=ZONE)
 
     assert page is None
 
 
 def test_missing_optional_fields_take_defaults() -> None:
-    raw = {"events": [{"id": "evt_min", "start": {"dateTime": "2026-12-23T10:00:00-06:00"},
-                       "end": {"dateTime": "2026-12-23T11:00:00-06:00"}}]}
+    raw = {
+        "events": [
+            {
+                "id": "evt_min",
+                "start": {"dateTime": "2026-12-23T10:00:00-06:00"},
+                "end": {"dateTime": "2026-12-23T11:00:00-06:00"},
+            }
+        ]
+    }
 
     page = calendar_events(raw, calendar_id=CALENDAR, calendar_name="p", zone=ZONE)
 
@@ -198,8 +203,15 @@ def test_missing_optional_fields_take_defaults() -> None:
 
 
 def test_naive_datetime_is_malformed() -> None:
-    raw = {"events": [{"id": "evt_naive", "start": {"dateTime": "2026-12-23T10:00:00"},
-                       "end": {"dateTime": "2026-12-23T11:00:00"}}]}
+    raw = {
+        "events": [
+            {
+                "id": "evt_naive",
+                "start": {"dateTime": "2026-12-23T10:00:00"},
+                "end": {"dateTime": "2026-12-23T11:00:00"},
+            }
+        ]
+    }
 
     page = calendar_events(raw, calendar_id=CALENDAR, calendar_name="p", zone=ZONE)
 
@@ -239,12 +251,17 @@ def test_meet_falls_back_to_video_entry_point_and_empty_conference_is_none() -> 
 
 
 def test_cancelled_or_broken_single_event_is_none() -> None:
-    cancelled = {"id": "evt_c", "status": "cancelled",
-                 "start": {"dateTime": "2026-12-23T10:00:00Z"},
-                 "end": {"dateTime": "2026-12-23T11:00:00Z"}}
+    cancelled = {
+        "id": "evt_c",
+        "status": "cancelled",
+        "start": {"dateTime": "2026-12-23T10:00:00Z"},
+        "end": {"dateTime": "2026-12-23T11:00:00Z"},
+    }
 
     assert calendar_event(cancelled, calendar_id=CALENDAR, calendar_name="p", zone=ZONE) is None
-    assert calendar_event({"id": "evt_b"}, calendar_id=CALENDAR, calendar_name="p", zone=ZONE) is None
+    assert (
+        calendar_event({"id": "evt_b"}, calendar_id=CALENDAR, calendar_name="p", zone=ZONE) is None
+    )
 
 
 # ---- ids and the written calendar --------------------------------------------
@@ -267,9 +284,9 @@ def test_organizer_email_only_when_organizer_is_self() -> None:
 def test_written_calendar_comes_from_the_call_then_the_organizer() -> None:
     created = _load("create_event.json")
 
-    assert calendar_written_to({"calendarId": "jarvis-test@group.calendar.google.com"}, created) == (
-        "jarvis-test@group.calendar.google.com"
-    )
+    assert calendar_written_to(
+        {"calendarId": "jarvis-test@group.calendar.google.com"}, created
+    ) == ("jarvis-test@group.calendar.google.com")
     assert calendar_written_to({}, created) == "jarvis-test@group.calendar.google.com"
     assert calendar_written_to({"calendarId": "primary"}, created) == (
         "jarvis-test@group.calendar.google.com"

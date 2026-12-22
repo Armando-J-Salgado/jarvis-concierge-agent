@@ -72,7 +72,8 @@ _TRANSITION_ACTION = (
     "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
 )
 _SET_ACTION_INVERSE = (
-    "UPDATE actions SET inverse_json = ?, calendar_id = ?, event_id = ?, updated_at = ? WHERE id = ?"
+    "UPDATE actions SET inverse_json = ?, calendar_id = ?, event_id = ?, updated_at = ? "
+    "WHERE id = ?"
 )
 
 
