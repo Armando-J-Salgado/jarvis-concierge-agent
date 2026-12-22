@@ -264,6 +264,38 @@ class ProductionObservedResourcesRepository:
         return row is not None
 
 
+# ---- calendar photos (D-068) -------------------------------------------------
+
+
+class CalendarSnapshotsRepository:
+    """The editable fields of a calendar event, by (canonical calendar id, event id) (D-068).
+
+    ``get`` fails closed: a missing or unreadable table reads as "no photo", so an edit is refused.
+    ``put`` may raise ``sqlite3.Error``; the caller logs it and the write itself is not affected.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def put(self, calendar_id: str, event_id: str, fields_json: str) -> None:
+        self._conn.execute(
+            "INSERT INTO calendar_snapshots (calendar_id, event_id, fields_json, saved_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (calendar_id, event_id) DO UPDATE SET "
+            "fields_json = excluded.fields_json, saved_at = excluded.saved_at",
+            (calendar_id, event_id, fields_json, _iso(_now())),
+        )
+
+    def get(self, calendar_id: str, event_id: str) -> str | None:
+        try:
+            row = self._conn.execute(
+                "SELECT fields_json FROM calendar_snapshots WHERE calendar_id = ? AND event_id = ?",
+                (calendar_id, event_id),
+            ).fetchone()
+        except sqlite3.Error:
+            return None
+        return None if row is None else str(row["fields_json"])
+
+
 # ---- cache -------------------------------------------------------------------
 
 

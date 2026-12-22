@@ -142,6 +142,23 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        6,
+        # Photos of calendar events (D-068): the editable fields of an event as it was last read or
+        # written, by (canonical calendar, event id). An edit needs one; its undo restores it. Only
+        # the editable fields are stored, never the whole connector answer (NFR: security).
+        (
+            """
+            CREATE TABLE calendar_snapshots (
+                calendar_id TEXT NOT NULL,
+                event_id    TEXT NOT NULL,
+                fields_json TEXT NOT NULL,
+                saved_at    TEXT NOT NULL,
+                PRIMARY KEY (calendar_id, event_id)
+            )
+            """,
+        ),
+    ),
 )
 
 

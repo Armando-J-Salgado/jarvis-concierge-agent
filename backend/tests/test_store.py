@@ -10,6 +10,7 @@ from jarvis.store.migrations import MIGRATIONS, Migration, migrate
 from jarvis.store.repositories import (
     ActionsRepository,
     CacheRepository,
+    CalendarSnapshotsRepository,
     MetaRepository,
     ObservedResourcesRepository,
     ProgressRepository,
@@ -496,7 +497,7 @@ def test_migration_three_allows_syncing_and_keeps_the_queue_rows(tmp_path: Path)
         assert len(rows) == 1
         assert rows[0].payload_json == '{"todo_id": "a"}'
         assert repo.set_status(rows[0].id, "syncing") is True
-        assert MetaRepository(connection).get("schema_version") == "5"
+        assert MetaRepository(connection).get("schema_version") == "6"
     finally:
         connection.close()
 
@@ -531,3 +532,39 @@ def test_migration_five_backfills_the_calendar_pair_of_old_creates(tmp_path: Pat
         ]
     finally:
         connection.close()
+
+
+def test_migration_six_creates_calendar_snapshots_and_keeps_the_rows(tmp_path: Path) -> None:
+    connection = connect(tmp_path / "jarvis.db")
+    try:
+        migrate(connection, MIGRATIONS[:5])
+        connection.execute(
+            "INSERT INTO cache (key, value_json, updated_at) VALUES ('dates', '{}', '2026-01-01')"
+        )
+
+        migrate(connection)
+
+        assert "calendar_snapshots" in _tables(connection)
+        assert connection.execute("SELECT COUNT(*) FROM cache").fetchone()[0] == 1
+    finally:
+        connection.close()
+
+
+def test_calendar_snapshots_put_replaces_and_get_reads_by_pair(conn: sqlite3.Connection) -> None:
+    repo = CalendarSnapshotsRepository(conn)
+
+    repo.put("primary", "evt_1", '{"summary":"A"}')
+    repo.put("primary", "evt_1", '{"summary":"B"}')
+    repo.put("cal-2", "evt_1", '{"summary":"C"}')
+
+    assert repo.get("primary", "evt_1") == '{"summary":"B"}'
+    assert repo.get("cal-2", "evt_1") == '{"summary":"C"}'
+    assert repo.get("primary", "evt_9") is None
+
+
+def test_calendar_snapshots_get_reads_none_when_the_table_is_missing(
+    conn: sqlite3.Connection,
+) -> None:
+    conn.execute("DROP TABLE calendar_snapshots")
+
+    assert CalendarSnapshotsRepository(conn).get("primary", "evt_1") is None
