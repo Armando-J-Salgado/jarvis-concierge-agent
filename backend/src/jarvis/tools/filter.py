@@ -5,14 +5,18 @@ The first layer that rejects wins; its ``rule`` names it:
 1. ``global_prohibition``: the tool is prohibited (D-037). Always rejected.
 2. ``catalog``: the tool is not catalogued (D-041). Rejected.
 3. ``context``: ``exact`` allows only the authorized call (D-049); that call still runs layers
-   4 and 5. ``news`` allows only the web and system tools; web tools exist only in ``news``.
+   4 and 5. The news batch (``news`` with a list of calls, D-042) is the same list rule plus
+   ``news``: only the web and system tools pass, so a listed connector tool is rejected. ``news``
+   without a list allows only the web and system tools; web tools exist only in ``news``.
 4. ``guard``: the tool's conditional rule (see ``guards.py``); the always-reject rules also
-   apply in exact, and the "exact only" rules pass there.
+   apply in exact, and the "exact only" rules pass there. An edit of an event (``update_event``)
+   also needs a photo of the event taken before it, with the fields it changes (D-068).
 5. ``profile``: reads pass. A write needs readable destinations (both profiles), then
    sandbox membership in staging (D-027, D-043) or a released capability in production
    (D-028). In production, a released Notion write also needs every destination inside the
-   tree of the production root (D-064); other capabilities keep the release alone. Applies in
-   exact too.
+   tree of the production root (D-064); a released calendar write needs the primary calendar
+   (``calendarId`` absent or ``primary``, D-070); other capabilities keep the release alone.
+   Applies in exact too.
 
 Any unexpected error rejects the call with ``rule="internal_error"`` (fail closed).
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
@@ -22,7 +26,7 @@ from collections.abc import Callable, Mapping
 
 from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
-from jarvis.tools.guards import EventOwnership
+from jarvis.tools.guards import UPDATE_EDITABLE_FIELDS, EventOwnership
 from jarvis.tools.model import (
     Capability,
     Context,
@@ -33,10 +37,16 @@ from jarvis.tools.model import (
     allow,
     deny,
 )
-from jarvis.tools.names import TOOL_SEARCH
+from jarvis.tools.names import CALENDAR_UPDATE_EVENT, TOOL_SEARCH
+from jarvis.tools.photos import TIME_FIELDS, EventPhotoLookup
 from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
+from jarvis.tools.responses import CALENDAR_PRIMARY
 from jarvis.tools.targets import TargetError
+
+_NO_PHOTO_REASON = "read the event with get_event before editing it"
+_FIELD_NO_PHOTO_REASON = "read the event with get_event before editing this field"
+_SERIES_REASON = "a recurring series cannot be edited; edit one of its instances"
 
 # News handles untrusted web content: only web and system tools run in that context.
 _NEWS_CAPABILITIES = frozenset({Capability.NEWS, Capability.SYSTEM})
@@ -55,11 +65,14 @@ class ToolFilter:
         releases: Releases,
         provenance: Provenance,
         jarvis_created_events: EventOwnership,
+        *,
+        event_photo: EventPhotoLookup | None = None,
     ) -> None:
         self._catalog = catalog
         self._releases = releases
         self._provenance = provenance
         self._owned = jarvis_created_events
+        self._photo = event_photo
 
     def decide(self, call: ToolCall, context: FilterContext) -> Decision:
         """Return the verdict for ``call`` in ``context``. Never raises."""
@@ -76,10 +89,14 @@ class ToolFilter:
         if spec is None:
             return deny("tool is not in the catalog", "catalog")
 
-        if context.context is Context.EXACT:
+        if context.context is Context.EXACT or context.exact_budget is not None:
             if call.name == TOOL_SEARCH:
                 return _exact_tool_search(call, context)
             rejection = _check_exact(call, context)
+            if rejection is None and context.context is Context.NEWS:
+                # The news batch (D-042) runs web and system tools only: a listed connector
+                # tool is rejected here, whatever the list says.
+                rejection = _check_context(spec, context)
         else:
             rejection = _check_context(spec, context)
         if rejection is not None:
@@ -89,12 +106,33 @@ class ToolFilter:
             verdict = spec.guard(call.input, context, self._owned)
             if verdict is not None:
                 return verdict
+        if call.name == CALENDAR_UPDATE_EVENT:
+            verdict = self._check_edit_photo(call)
+            if verdict is not None:
+                return verdict
 
         if spec.kind is Kind.READ:
             decision = allow("read tool")
         else:
             decision = self._check_profile(spec, call, context)
         return _spend_quota_if_allowed(decision, call, context)
+
+    def _check_edit_photo(self, call: ToolCall) -> Decision | None:
+        """D-068: an edit needs the photo of the event, a single instance, and the previous value of
+        every field it changes (the inverse restores them)."""
+        photo = None
+        if self._photo is not None:
+            photo = self._photo(call.input.get("calendarId"), str(call.input["eventId"]))
+        if photo is None:
+            return deny(_NO_PHOTO_REASON, "guard")
+        if photo.series:
+            return deny(_SERIES_REASON, "guard")
+        needed = {field for field in call.input if field in UPDATE_EDITABLE_FIELDS}
+        if needed & TIME_FIELDS:
+            needed |= TIME_FIELDS
+        if not photo.has_all(needed):
+            return deny(_FIELD_NO_PHOTO_REASON, "guard")
+        return None
 
     def _check_profile(self, spec: ToolSpec, call: ToolCall, context: FilterContext) -> Decision:
         if spec.targets is None:
@@ -113,6 +151,11 @@ class ToolFilter:
 
         if not _is_released(self._releases, spec.capability):
             return deny("capability is not released for production", "profile")
+        if spec.capability is Capability.CALENDAR and any(
+            target.id != CALENDAR_PRIMARY for target in destinations
+        ):
+            # D-070: Jarvis writes the user's own calendar in production, never a shared one.
+            return deny("calendar writes in production go to the primary calendar only", "profile")
         if spec.capability is Capability.TODOS_NOTION and not all(
             self._provenance.is_production_destination(target) for target in destinations
         ):
@@ -161,7 +204,7 @@ def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
 
 def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:
     """Spend the exact quota of an allowed call (D-055). A rejection keeps the quota intact."""
-    if not decision.allow or context.context is not Context.EXACT:
+    if not decision.allow or context.exact_budget is None:
         return decision
     budget = context.exact_budget
     if budget is None or not budget.consume(call):

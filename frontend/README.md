@@ -4,6 +4,12 @@ El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion.
 
 **Qué muestra (fase 2):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
 
+**Panel de Fechas** (`src/components/DatesPanel.tsx`, modelo en `src/dates/`; plan § 7, D-067): los 7 días desde hoy agrupados por día en la zona del calendario principal (no la del navegador): "Today", "Tomorrow" y luego el día de la semana con la fecha; los de todo el día primero en su día; los de hoy que ya terminaron, atenuados; el nombre del calendario solo si no es el principal; botón **Meet** si hay enlace; un aviso por calendario que no se pudo leer. Vacío: "No events in the next 7 days". Al abrir carga `GET /dates` (solo caché); **Refresh** (`POST /dates/refresh`) lee Google Calendar, con su estado "Reading…", "updated X min ago" o el error de su panel. Las escrituras y los deshacer llegan por el evento `panel` y se ven al instante.
+
+**Panel de Noticias** (`src/components/NewsPanel.tsx`, modelo en `src/news/`; plan § 6 y § 7, D-066, D-069): los titulares agrupados por tema, en el orden del archivo de intereses; cada titular es un enlace con su dominio al lado; un tema con error muestra su aviso sin afectar a los demás. Sin leer: "News not read yet. Press Refresh.". Al abrir carga `GET /news`; **Refresh** (`POST /news/refresh`) es la única forma de buscar.
+
+Los enlaces externos (Meet, el evento de Fechas, los titulares) solo se abren si son `http:` o `https:` (`src/links/safeUrl.ts`); si no, se muestran como texto sin enlace. Llevan `target="_blank"` y `rel="noopener noreferrer"`. Los títulos son texto plano: nunca `dangerouslySetInnerHTML`, y la CSP no cambia. Los dos Refresh comparten su hook en `src/refresh/` (estado de lectura, error por panel y "updated X min ago").
+
 **Panel de TO-DOs** (`src/components/TodosPanel.tsx`, datos en `src/todos/`; si el perfil no tiene fuentes de Notion lo dice; "The last Refresh failed; showing the last good read." solo si había una lectura buena, y "The last Refresh failed." si nunca la hubo): Today y Tomorrow (secciones apiladas), cada TO-DO con su nombre (como texto, nunca HTML), proyecto, marca **Overdue** y estado. El check pasa el TO-DO a `finished`; **Start** lo pasa a `in_progress`; desmarcar antes de sincronizar devuelve el estado original y cancela el cambio, también después de recargar. El contador "N changes to sync" (`aria-live="polite"`) va con el botón **Sync**, y "Updated HH:MM" muestra la hora local de la última lectura. Al abrir carga `GET /todos` (solo caché); **Refresh** (`POST /todos/refresh`) es la única forma de leer Notion (D-057). Cada cambio se muestra al instante y el backend lo corrige con el evento `panel` o con la respuesta de la API. Si una escritura responde 403 con `todos_writes_blocked` (production sin liberar, D-028), el motivo se muestra y los checks y Sync se deshabilitan. Un TO-DO terminado sin sincronizar sigue en su día (D-062).
 
 Tras recargar, un TO-DO con cambio pendiente trae `original_status` (solo mientras hay un cambio), así que se puede desmarcar y el cambio se cancela. Sync queda deshabilitado mientras la cola no está `idle` y hasta que llega el resultado (una lectura del panel).
@@ -23,11 +29,16 @@ src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ign
 src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
 src/state/reducer.ts             estado global (un reducer, sin librerías)
 src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
-src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, Panel
+src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel
 src/todos/model.ts               forma del panel de TO-DOs (GET /todos y evento panel), lectura tolerante, hora "HH:MM"
+src/dates/model.ts               forma del panel de Fechas, agrupado por día en la zona del contrato (D-067)
+src/news/model.ts                forma del panel de Noticias (temas y titulares), lectura tolerante
+src/links/safeUrl.ts             safeHref: solo http(s) para los enlaces externos (D-069)
+src/refresh/                     hook del Refresh por panel (usePanelRefresh), "updated X min ago" y el reloj inyectable
 src/state/reducer.ts             también el panel de TO-DOs: cambio optimista y originales de los cambios pendientes
 playwright.config.ts             e2e: solo Chromium, baseURL del backend que arranca el script, sin trazas ni informe HTML
 e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sincronizar, cancelar, orden por la barra)
+e2e/dates-news.spec.ts           escenarios de plan § 7 (Refresh de Fechas y de Noticias, orden con Meet al instante, deshacer)
 ```
 
 ## De dónde sale el token
@@ -62,7 +73,7 @@ Desde `frontend/`:
 ```powershell
 npx eslint .
 npx tsc --noEmit
-npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, barra de órdenes, proveedor
+npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, Fechas, Noticias, barra de órdenes, proveedor
 ```
 
 Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. Vitest solo recoge `src/**` y `vite/**`; no recoge `e2e/`.
@@ -75,6 +86,7 @@ Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API s
 npm ci                                # una vez: instala @playwright/test desde el lockfile
 npx playwright install chromium       # una vez: descarga el navegador
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2          # -Headed para ver el navegador
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3          # Fechas, Noticias y, con los mismos datos, TO-DOs
 ```
 
 El script reconstruye `dist/` si falta o es más viejo que `src/`, elige un puerto libre entre 8801 y 8810 (no toca el 8765 de un Jarvis real), prepara la carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes del FakeBrain y las bases observadas), arranca el backend con `JARVIS_BRAIN=fake` y lo detiene siempre. Códigos: 0 verde, 1 fallas, 2 entorno no listo. Para correr Playwright a mano con un backend ya arrancado: `JARVIS_E2E_BASE_URL=http://127.0.0.1:<puerto> npx playwright test`.

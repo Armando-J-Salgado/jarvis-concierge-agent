@@ -7,11 +7,12 @@ the generic description of the tool (``registry.DESCRIPTIONS``).
 """
 
 from collections.abc import Mapping
+from datetime import datetime
 
 from jarvis.config.schemas import NotionSources
 from jarvis.todos.parse import NAME_PROPERTY
 from jarvis.tools.model import ToolCall
-from jarvis.tools.names import NOTION_CREATE_PAGES
+from jarvis.tools.names import CALENDAR_UPDATE_EVENT, NOTION_CREATE_PAGES
 
 MAX_NAME_LENGTH = 80
 ELLIPSIS = "…"
@@ -71,3 +72,26 @@ def describe_notion_write(call: ToolCall, sources: NotionSources) -> str | None:
     if sources.projects is not None and data_source == sources.projects.data_source_id:
         return named("Created project {name}", raw_name)
     return None
+
+
+def describe_calendar_update(call: ToolCall, previous_title: str | None) -> str | None:
+    """ "Renamed X to Y" or "Moved X to 11:00" for an edit (D-068), from the title the event had
+    before (its photo) and the new values of the call. The description text is never named. An
+    edit of other fields, an all-day move, or an unknown title gives None (generic description)."""
+    if call.name != CALENDAR_UPDATE_EVENT or previous_title is None:
+        return None
+    title = clip_name(previous_title)
+    if title is None:
+        return None
+    new_title = call.input.get("summary")
+    if isinstance(new_title, str):
+        renamed = clip_name(new_title)
+        return None if renamed is None else f"Renamed {title} to {renamed}"
+    start = call.input.get("startTime")
+    if not isinstance(start, str) or "T" not in start:
+        return None
+    try:
+        moment = datetime.fromisoformat(start)
+    except ValueError:
+        return None
+    return f"Moved {title} to {moment.strftime('%H:%M')}"

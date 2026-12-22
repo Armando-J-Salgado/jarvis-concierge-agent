@@ -411,3 +411,43 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Contexto: Al liberar `todos_notion` en production tras la fase 2, el Orchestrator encontró que el filtro, con la capacidad liberada, permitía escribir en cualquier destino de esa capacidad (en staging sí se limita al sandbox, D-027 y D-043). El usuario había aprobado la liberación con la condición de que Jarvis solo escribiera dentro de "Jarvis". La liberación se revirtió el mismo día, antes de cualquier escritura.
 - Decisión: En production, una escritura de una capacidad liberada se permite solo si **todos** sus destinos están dentro del árbol de `root_page_id` de `fuentes-notion` de production. Se aplica la misma procedencia que en staging (D-043): IDs observados cuyo `ancestor-path` contiene la raíz, filas leídas de una base ya observada y lo que Jarvis creó ahí. Un destino no observado o fuera del árbol se rechaza (`rule="profile"`). Sin `fuentes-notion` de production, toda escritura de Notion se rechaza. Con el límite implementado y probado, se libera `todos_notion` en production (decisión del usuario del 2026-12-19) tras un smoke real: marcar, sincronizar y deshacer un TO-DO.
 - Liberación: `todos_notion` liberado en production el 2026-12-19 (`config/production/liberaciones.yaml`, `decision: "D-064"`) tras el smoke real: Refresh, marcar "in progress", sincronizar, comprobar en Notion y deshacer (estado y `Start (actual)` restaurados); una orden para renombrar una página fuera de "Jarvis" se rechazó con `rule=profile`.
+
+### D-065 · Fechas lee los calendarios visibles, con exclusiones
+2026-12-19 · Decidió: usuario · Estado: vigente
+- Contexto: Plan de la fase 3. El diseño pide "todos los calendarios visibles", pero no había decisión sobre cuáles.
+- Decisión: El panel de Fechas lee todos los calendarios que devuelve `list_calendars` (principal, compartidos y suscritos), menos los listados en `config/<perfil>/calendario.yaml` → `exclude` (por `id` o por nombre exacto). Las lecturas no tienen límite de destino; las escrituras siguen D-028, D-043 y D-070.
+
+### D-066 · Temas y forma de las noticias
+2026-12-19 · Decidió: usuario · Estado: vigente
+- Contexto: Plan de la fase 3 (§ 1.1 de `docs/Plans/PHASE_3_calendario-noticias.md`).
+- Decisión: Los temas son: Tecnología e IA; Finanzas y mercados; Liga Española (FC Barcelona, Real Madrid); Champions League (Barcelona, Real Madrid, Inter de Milán); Tenis (Grand Slams, Carlos Alcaraz, Jannik Sinner, Alexander Zverev); El Salvador; Cine y series (Marvel, DC, Star Wars); Videojuegos (Five Nights at Freddy's). Van en `config/<perfil>/intereses-noticias.yaml`, con 3 titulares por tema (`max_headlines`, ajustable entre 3 y 5), en el idioma de la fuente y sin traducir.
+
+### D-067 · Ventana de Fechas
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Decisión: Fechas muestra desde el inicio de hoy hasta el final del sexto día siguiente (7 días contando hoy), en la zona horaria del calendario principal. Los eventos de hoy ya pasados se muestran atenuados y los de todo el día van arriba de su día. Cada evento muestra hora, título, calendario (si no es el principal) y el enlace de Meet si lo tiene.
+
+### D-068 · Editar un evento exige conocer su estado previo, y deshacer lo restaura
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Decisión: `update_event` solo se permite si el backend tiene una foto previa del evento (caché de Fechas o respuesta de `get_event`, `create_event` o `update_event`). La inversa es un `update_event` exacto (D-049) que restaura solo los campos tocados. Campos editables: `summary`, `startTime`, `endTime`, `allDay`, `location`, `description`. Meet solo se agrega al crear (la inversa de crear es borrar el evento). Sin foto, el filtro rechaza con motivo claro y el skill lee antes con `get_event`.
+
+### D-069 · Noticias usa solo WebSearch, en un lote exacto por tema, con datos estructurados
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Decisión: El Refresh de Noticias es un lote exacto (D-055) en contexto `noticias` (D-042), con un `WebSearch` por tema (`allowed_domains` desde `sites`). Titular, enlace y medio salen de los resultados estructurados de la búsqueda, nunca del texto del modelo. Sin `WebFetch`. Enlaces solo `http(s)`, en otra pestaña con `rel="noopener noreferrer"`; los títulos se muestran como texto. Si la captura real muestra que `WebSearch` no devuelve resultados estructurados, se vuelve a decidir antes de implementar el lector.
+
+### D-070 · En production, las escrituras de calendario se limitan al calendario principal
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Decisión: Cuando se libere `calendar` en production, crear, editar y deshacer solo se permiten con `calendarId` ausente o `primary`. Los calendarios compartidos y suscritos se leen pero no se tocan. Mismo patrón que D-064. En staging rige D-043 (solo "Jarvis Test").
+
+### D-071 · Cada panel tiene su Refresh y las escrituras de calendario lo actualizan al instante
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Decisión: Fechas y Noticias tienen su propio botón Refresh y no se leen al abrir el dashboard (D-057). Una escritura de calendario actualiza Fechas desde la respuesta de la escritura, sin volver a leer: crear agrega, editar reemplaza y el deshacer de crear quita.
+
+### D-072 · El registro de eventos de Jarvis compara calendario y evento
+2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
+- Contexto: Riesgo anotado en la fase 1: `is_jarvis_event` comparaba solo el `eventId`.
+- Decisión: El registro de eventos creados por Jarvis guarda el par (`calendarId` resuelto, `eventId`) y `delete_event` solo se permite si coincide el par. `primary` y la ausencia de `calendarId` cuentan como el mismo calendario.
+
+### D-073 · Zonas horarias reales con `tzdata`
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: En Windows, Python no trae la base de zonas IANA y `ZoneInfo("America/El_Salvador")` falla. El encargo 2a de la fase 3 cayó a un desfase fijo UTC-6, que vale para El Salvador (sin horario de verano) pero no para eventos o calendarios en otras zonas.
+- Decisión: El backend agrega la dependencia `tzdata` (paquete de datos de la PSF, sin código nativo) y usa `ZoneInfo` con la zona que informa el calendario principal. El respaldo, si una zona no existe, es `America/El_Salvador` y no un desfase fijo.

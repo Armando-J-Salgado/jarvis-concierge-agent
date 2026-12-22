@@ -50,25 +50,31 @@ class ActionRecord:
     updated_at: datetime
     expires_at: datetime | None
     reason: str | None
+    # The (calendar, event) pair of a created calendar event (D-072). Set only for a create whose
+    # inverse is a single delete; NULL on every other action.
+    calendar_id: str | None = None
+    event_id: str | None = None
 
 
 _INSERT_ACTION = (
     "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "created_at, updated_at, expires_at, calendar_id, event_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
-_SELECT_ACTION = (
+_ACTION_COLUMNS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, reason FROM actions WHERE id = ?"
+    "created_at, updated_at, expires_at, reason, calendar_id, event_id FROM actions"
 )
-_SELECT_ACTIONS_BY_STATUS = (
-    "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, reason FROM actions WHERE status = ? ORDER BY id"
-)
+_SELECT_ACTION = f"{_ACTION_COLUMNS} WHERE id = ?"
+_SELECT_ACTIONS_BY_STATUS = f"{_ACTION_COLUMNS} WHERE status = ? ORDER BY id"
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
 _TRANSITION_ACTION = (
     "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
 )
-_SET_ACTION_INVERSE = "UPDATE actions SET inverse_json = ?, updated_at = ? WHERE id = ?"
+_SET_ACTION_INVERSE = (
+    "UPDATE actions SET inverse_json = ?, calendar_id = ?, event_id = ?, updated_at = ? "
+    "WHERE id = ?"
+)
 
 
 class ActionsRepository:
@@ -85,6 +91,8 @@ class ActionsRepository:
         inverse_json: str | None,
         status: ActionStatus,
         expires_at: datetime | None = None,
+        calendar_id: str | None = None,
+        event_id: str | None = None,
     ) -> ActionRecord:
         now = _now()
         cursor = self._conn.execute(
@@ -99,6 +107,8 @@ class ActionsRepository:
                 _iso(now),
                 _iso(now),
                 _iso(expires_at) if expires_at is not None else None,
+                calendar_id,
+                event_id,
             ),
         )
         action_id = cursor.lastrowid
@@ -139,8 +149,17 @@ class ActionsRepository:
         )
         return cursor.rowcount == 1
 
-    def set_inverse(self, action_id: int, inverse_json: str) -> bool:
-        cursor = self._conn.execute(_SET_ACTION_INVERSE, (inverse_json, _iso(_now()), action_id))
+    def set_inverse(
+        self,
+        action_id: int,
+        inverse_json: str,
+        calendar_id: str | None = None,
+        event_id: str | None = None,
+    ) -> bool:
+        cursor = self._conn.execute(
+            _SET_ACTION_INVERSE,
+            (inverse_json, calendar_id, event_id, _iso(_now()), action_id),
+        )
         return cursor.rowcount == 1
 
 
@@ -158,6 +177,8 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         updated_at=_parse(str(row["updated_at"])),
         expires_at=_parse(expires_at) if expires_at is not None else None,
         reason=str(row["reason"]) if row["reason"] is not None else None,
+        calendar_id=row["calendar_id"],
+        event_id=row["event_id"],
     )
 
 
@@ -241,6 +262,38 @@ class ProductionObservedResourcesRepository:
         except sqlite3.Error:
             return False
         return row is not None
+
+
+# ---- calendar photos (D-068) -------------------------------------------------
+
+
+class CalendarSnapshotsRepository:
+    """The editable fields of a calendar event, by (canonical calendar id, event id) (D-068).
+
+    ``get`` fails closed: a missing or unreadable table reads as "no photo", so an edit is refused.
+    ``put`` may raise ``sqlite3.Error``; the caller logs it and the write itself is not affected.
+    """
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def put(self, calendar_id: str, event_id: str, fields_json: str) -> None:
+        self._conn.execute(
+            "INSERT INTO calendar_snapshots (calendar_id, event_id, fields_json, saved_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT (calendar_id, event_id) DO UPDATE SET "
+            "fields_json = excluded.fields_json, saved_at = excluded.saved_at",
+            (calendar_id, event_id, fields_json, _iso(_now())),
+        )
+
+    def get(self, calendar_id: str, event_id: str) -> str | None:
+        try:
+            row = self._conn.execute(
+                "SELECT fields_json FROM calendar_snapshots WHERE calendar_id = ? AND event_id = ?",
+                (calendar_id, event_id),
+            ).fetchone()
+        except sqlite3.Error:
+            return None
+        return None if row is None else str(row["fields_json"])
 
 
 # ---- cache -------------------------------------------------------------------

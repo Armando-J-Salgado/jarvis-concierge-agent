@@ -78,7 +78,8 @@ class DonePayload(_Strict):
 
 class PanelPayload(_Strict):
     """A panel's data. The TO-DOs panel (plan § 6) sends ``today``, ``tomorrow``, ``updated_at``,
-    ``pending_sync`` and ``stale``."""
+    ``pending_sync`` and ``stale``. The Dates panel (plan phase 3, § 5) sends ``updated_at``,
+    ``timezone``, ``window``, ``calendars`` and ``events``."""
 
     panel: str
     data: dict[str, Any]

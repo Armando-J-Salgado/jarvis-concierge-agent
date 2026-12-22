@@ -29,6 +29,7 @@ from jarvis.tools.names import (
     GMAIL_PREFIX,
     NOTION_DELETE_PAGES,
 )
+from jarvis.tools.photos import EventPhoto
 
 CREATE = CALENDAR_CREATE_EVENT
 DELETE = CALENDAR_DELETE_EVENT
@@ -208,7 +209,7 @@ def test_is_jarvis_event_is_true_only_for_events_jarvis_created(
     tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
 ) -> None:
     registry = make_registry(conn, clock)
-    assert registry.is_jarvis_event("evt_1") is False
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is False
     cassettes = tmp_path / "cassettes"
     chat_cassette(
         cassettes,
@@ -221,8 +222,8 @@ def test_is_jarvis_event_is_true_only_for_events_jarvis_created(
 
     run_chat(cassettes, registry, conn, "create")
 
-    assert registry.is_jarvis_event("evt_1") is True
-    assert registry.is_jarvis_event("evt_other") is False
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is True
+    assert registry.is_jarvis_event("sandbox-cal", "evt_other") is False
 
 
 def test_delete_passes_the_guard_only_for_an_event_jarvis_created(
@@ -387,3 +388,171 @@ def test_record_done_uses_the_description_it_is_given(conn: sqlite3.Connection) 
 
     descriptions = [row.description for row in all_actions(conn)]
     assert descriptions == ["Finished project Review Smoke", "Created a calendar event"]
+
+
+# ---- D-072: the pair (calendar, event) of a created event --------------------
+
+PRINCIPAL = "principal@example.com"
+
+
+ORGANIZER = {"email": PRINCIPAL, "self": True}
+
+
+def _record_create(
+    registry: ActionsRegistry, tool_input: dict[str, object], response: object
+) -> None:
+    """Records a create as a done action (the path of a sync or a project write, which takes the
+    inverse the caller builds). Staging chat writes never create without a calendar."""
+    call = ToolCall(CREATE, tool_input)
+    registry.record_done(call, registry.inverse_for(call, response))
+
+
+def _principal_registry(conn: sqlite3.Connection, clock: FakeClock) -> ActionsRegistry:
+    return ActionsRegistry(ActionsRepository(conn), clock=clock, principal=lambda: PRINCIPAL)
+
+
+def test_event_of_another_calendar_with_the_same_id_is_not_owned(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes,
+        "create.yaml",
+        "create",
+        CREATE,
+        {"calendarId": "sandbox-cal", "summary": "Prueba"},
+        {"id": "evt_1"},
+    )
+
+    run_chat(cassettes, registry, conn, "create")
+
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is True
+    assert registry.is_jarvis_event("other-cal", "evt_1") is False
+
+
+def test_created_pair_is_stored_on_the_record(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes, "create.yaml", "create", CREATE, {"calendarId": "sandbox-cal"}, {"id": "evt_1"}
+    )
+
+    run_chat(cassettes, registry, conn, "create")
+
+    [record] = all_actions(conn)
+    assert record.calendar_id == "sandbox-cal"
+    assert record.event_id == "evt_1"
+
+
+def test_primary_absent_and_resolved_id_are_the_same_calendar(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _principal_registry(conn, clock)
+
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+
+    assert registry.is_jarvis_event(PRINCIPAL, "evt_1") is True
+    assert registry.is_jarvis_event("primary", "evt_1") is True
+    assert registry.is_jarvis_event(None, "evt_1") is True
+
+
+def test_primary_create_matches_primary_but_not_the_email_without_a_known_principal(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+
+    # The create was made on "primary" (D-070). Without a known principal the email is not that
+    # calendar, so it does not match (fail closed); "primary" and no calendar do.
+    assert registry.is_jarvis_event(PRINCIPAL, "evt_1") is False
+    assert registry.is_jarvis_event(None, "evt_1") is True
+
+
+# ---- edits: the inverse comes from the photo taken before the edit (D-068) ----
+
+UPDATE = "mcp__claude_ai_Google_Calendar__update_event"
+BEFORE_PHOTO = EventPhoto(
+    fields={
+        "summary": "Team sync",
+        "startTime": "2026-12-23T10:00:00-06:00",
+        "endTime": "2026-12-23T10:30:00-06:00",
+        "allDay": False,
+        "location": None,
+        "description": "Agenda placeholder",
+    }
+)
+
+
+def _registry_with_photo(
+    conn: sqlite3.Connection, clock: FakeClock, photo: EventPhoto | None
+) -> ActionsRegistry:
+    return ActionsRegistry(
+        ActionsRepository(conn),
+        clock=clock,
+        previous_photo=lambda _calendar, _event_id: photo,
+        describe_write=lambda call: None,
+    )
+
+
+def _chat_context() -> FilterContext:
+    return FilterContext(Context.CHAT, "staging", None)
+
+
+def test_recorded_edit_gets_the_inverse_from_the_photo_before_it(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _registry_with_photo(conn, clock, BEFORE_PHOTO)
+    call = ToolCall(UPDATE, {"calendarId": "sandbox-cal", "eventId": "evt_9", "summary": "Renamed"})
+
+    registry.record_executed(call, {"id": "evt_9", "summary": "Renamed"}, _chat_context())
+
+    [record] = ActionsRepository(conn).list_by_status("done")
+    assert record.inverse_json is not None
+    assert json.loads(record.inverse_json) == {
+        "name": UPDATE,
+        "input": {"calendarId": "sandbox-cal", "eventId": "evt_9", "summary": "Team sync"},
+    }
+
+
+def test_recorded_edit_without_a_photo_is_done_and_not_undoable(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _registry_with_photo(conn, clock, None)
+    call = ToolCall(UPDATE, {"eventId": "evt_9", "summary": "Renamed"})
+
+    registry.record_executed(call, {"id": "evt_9"}, _chat_context())
+
+    [record] = ActionsRepository(conn).list_by_status("done")
+    assert record.inverse_json is None
+
+
+def test_edit_in_exact_context_gets_no_inverse_from_a_photo_read_after_the_write(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    # The inverse of an edit is built before the write; a photo read after it would restore the
+    # new values. The service asks for inverses after an exact run, so it gets none (fail closed).
+    registry = _registry_with_photo(conn, clock, BEFORE_PHOTO)
+    call = ToolCall(UPDATE, {"eventId": "evt_9", "summary": "Renamed"})
+
+    assert registry.inverse_for(call, {"id": "evt_9"}) is None
+
+
+def test_edit_description_is_named_for_the_action_without_its_text(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = ActionsRegistry(
+        ActionsRepository(conn),
+        clock=clock,
+        previous_photo=lambda _c, _e: BEFORE_PHOTO,
+        describe_write=lambda call: "Renamed Team sync to Standup",
+    )
+    call = ToolCall(UPDATE, {"eventId": "evt_9", "summary": "Standup"})
+
+    registry.record_executed(call, {"id": "evt_9"}, _chat_context())
+
+    [record] = ActionsRepository(conn).list_by_status("done")
+    assert record.description == "Renamed Team sync to Standup"

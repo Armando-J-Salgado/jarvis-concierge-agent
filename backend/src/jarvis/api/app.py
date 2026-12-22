@@ -21,7 +21,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from jarvis import __version__
 from jarvis.actions.changes import ActionChange
-from jarvis.actions.describe import describe_notion_write
+from jarvis.actions.describe import describe_calendar_update, describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
@@ -45,8 +45,13 @@ from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
 from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.dates.photos import EventPhotos
+from jarvis.dates.proposals import event_handlers
+from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.news.handlers import news_handlers
+from jarvis.news.service import NewsService
 from jarvis.settings import Settings
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
@@ -169,7 +174,14 @@ def _build(
         repo,
         clock=now,
         publish=publish_change,
-        describe_write=lambda call: describe_notion_write(call, profile.notion_sources),
+        describe_write=lambda call: (
+            describe_notion_write(call, profile.notion_sources)
+            or describe_calendar_update(call, title_before(call))
+        ),
+        # The id of the user's calendar, once Dates has read it (D-072). Read at call time.
+        principal=lambda: dates.principal_id(),
+        # The photo an edit had before it (D-068), read at call time: the photos service is below.
+        previous_photo=lambda calendar, event_id: photos.lookup(calendar, event_id),
     )
     # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
     # in the other. Production's root is the root_page_id of its fuentes-notion.
@@ -181,7 +193,13 @@ def _build(
         production_root=profile.notion_sources.root_page_id,
         production_observed=production_observed,
     )
-    tool_filter = ToolFilter(CATALOG, profile.releases, provenance, registry.is_jarvis_event)
+    tool_filter = ToolFilter(
+        CATALOG,
+        profile.releases,
+        provenance,
+        registry.is_jarvis_event,
+        event_photo=lambda calendar, event_id: photos.lookup(calendar, event_id),
+    )
     writes_allowed = (
         settings.env == "staging" or profile.releases.capabilities.todos_notion.released
     )
@@ -201,6 +219,37 @@ def _build(
 
     async def run_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
         return await cast(ExactBatchBrain, brain).run_exact(calls)
+
+    dates = DatesService(
+        conn,
+        run_exact=run_exact,
+        publish=bus.publish,
+        clock=now,
+        exclude=profile.calendar.exclude,
+    )
+    photos = EventPhotos(conn, dates)
+
+    async def run_news_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
+        """The news Refresh runs as a batch in the news context (D-042): web tools only."""
+        return await cast(ExactBatchBrain, brain).run_exact(calls, context=Context.NEWS)
+
+    news = NewsService(
+        conn,
+        run_exact=run_news_exact,
+        publish=bus.publish,
+        clock=now,
+        topics=profile.news_interests.topics,
+    )
+
+    def title_before(call: ToolCall) -> str | None:
+        """The title an event had before an edit, for the action's name (D-068)."""
+        calendar = call.input.get("calendarId")
+        event_id = call.input.get("eventId")
+        if not isinstance(event_id, str):
+            return None
+        photo = photos.lookup(calendar if isinstance(calendar, str) else None, event_id)
+        title = None if photo is None else photo.fields.get("summary")
+        return title if isinstance(title, str) else None
 
     todos = TodosService(
         conn,
@@ -224,11 +273,15 @@ def _build(
     local_handlers: LocalHandlers = {
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
+        **news_handlers(news, schedule_job),
+        **event_handlers(registry),
     }
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
-        registry.record_executed(call, response, ctx)
-        if ctx.context is not Context.EXACT:
+        registry.record_executed(call, response, ctx)  # reads the photo before the edit first
+        photos.note(call, response)  # after the registry: the inverse needs the old photo (D-068)
+        dates.note_write(call, response)  # also for undo, which runs in an exact batch (D-071)
+        if ctx.exact_budget is None:  # a chat order, not a batch (D-057)
             todos.note_order_write(call)
 
     brain = _make_brain(
@@ -252,6 +305,8 @@ def _build(
         registry=registry,
         actions_repo=repo,
         todos=todos,
+        dates=dates,
+        news=news,
     )
     return services, brain
 
@@ -281,4 +336,5 @@ def _make_brain(
         tool_filter,
         provenance,
         on_executed=on_executed,
+        local_handlers=local_handlers,
     )

@@ -4,7 +4,7 @@ El cerebro: el componente intercambiable que procesa una orden. Dos implementaci
 
 ## Contrato (`base.py`)
 
-- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet")`. Con `context=EXACT` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en `EXACT`.
+- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet")`. Con `context=EXACT` o `context=NEWS` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en esos dos contextos (`BATCH_CONTEXTS`). `NEWS` es el lote de noticias (D-042, D-069): su texto es `news batch`.
 - Eventos (`BrainEvent`, dataclasses inmutables):
   - `Status(state)`: `thinking` al empezar, `acting` antes de cada decisión de herramienta.
   - `Text(delta)`: texto del asistente.
@@ -13,7 +13,7 @@ El cerebro: el componente intercambiable que procesa una orden. Dos implementaci
   - `Done(session_id)`: fin del turno.
   - `Error(kind, message)`: el turno termina con él. Los `kind` son fijos: `no_cassette`, `bad_cassette`, `internal_error` (fake); `brain_unavailable`, `brain_restarted`, `exact_failed`, `sdk_error`, `post_tool_failed`, y los `simulated` o los que defina un cassette (fake).
 - `Brain` (Protocol): `run(request) -> AsyncIterator[BrainEvent]`, `reset_session()`, `aclose()`.
-- `ExactBatchBrain` (Protocol, hereda de `Brain`): además `run_exact(calls, *, timeout=DEFAULT_EXACT_TIMEOUT) -> list[ExactResult]`. Lo implementan `SdkBrain` y `FakeBrain`; quien llama tipa contra `ExactBatchBrain`.
+- `ExactBatchBrain` (Protocol, hereda de `Brain`): además `run_exact(calls, *, timeout=DEFAULT_EXACT_TIMEOUT, context=Context.EXACT) -> list[ExactResult]`. Con `context=Context.NEWS` corre el lote de noticias (solo web y sistema; la lista de `exact_batch_request(calls, context)`). Lo implementan `SdkBrain` y `FakeBrain`; quien llama tipa contra `ExactBatchBrain`.
 
 Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver `tools/README.md`).
 
@@ -43,9 +43,10 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 | `todos_refresh` | lectura (agenda un Refresh) | — |
 | `project_create` (`name`) | escritura local | `local:projects` |
 | `project_finish` (`project_id`) | escritura local | `local:<project_id>` |
+| `event_propose` (los campos de `create_event`, `attendees` obligatorio) | escritura de calendario (propuesta) | `calendar` (`calendarId` o principal) |
 
 - Todas van en `CATALOG` con capacidad `todos_notion`, así que pasan por las mismas capas que cualquier herramienta (D-041). En staging son del sandbox; en production siguen la liberación de `todos_notion` (D-028).
-- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`) y los de proyectos (`jarvis.todos.handlers.project_handlers`: `project_create`, `project_finish`, que solo agendan el trabajo; plan § 7).
+- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`) y los de proyectos (`jarvis.todos.handlers.project_handlers`: `project_create`, `project_finish`, que solo agendan el trabajo; plan § 7) y los de eventos (`jarvis.dates.proposals.event_handlers`: `event_propose`, que registra una propuesta y no crea nada; D-052).
 - Un handler que lanza se convierte en un resultado de error para el modelo; el log lleva solo el nombre de la excepción.
 - El servidor se crea una vez por cliente (`build_jarvis_server`), nunca se comparte entre clientes.
 - `todo_set_status` acepta `status` solo como `pending`, `in_progress` o `finished` (enum en el esquema).
@@ -55,6 +56,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - `run_exact(calls)` sin cassette propio emite cada llamada como paso `tool`. La respuesta sale de `exact.yaml`: `responses:` (mapa nombre de herramienta → respuesta) y, para el resto, `response:`.
 - Con un cassette que coincide con el texto (`exact batch` para `run_exact`), se usan sus pasos; una llamada del lote que el cassette no lista queda `not_executed` (y se reintenta una vez), y un paso con el nombre de una autorizada pero otros argumentos ejecuta la autorizada en su lugar (D-059). Un nombre fuera de la lista se rechaza con `rule="context"`.
 - Las herramientas locales también van en cassettes como cualquier `tool` (`name: "mcp__jarvis__todos_list"`).
+- Un paso `tool` de herramienta local **sin** `response` ejecuta el handler inyectado (`FakeBrain(..., local_handlers=...)`) con la entrada permitida, como lo haría el SDK; así una propuesta se registra de verdad. Con `response`, el paso no ejecuta nada. Sin handler inyectado, no se ejecuta nada.
 
 ## Archivos clave
 
@@ -62,6 +64,8 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - `hooks.py`: `ToolGate` con `pre_tool_use(call, ctx) -> Decision` (filtro + `log_tool_event`) y `post_tool_use(call, response, ctx)` (procedencia y el callback `on_executed`, que recibe cada llamada permitida con su respuesta; el registro de acciones lo usa).
   La respuesta se normaliza una vez (`normalize_tool_response`, ver `tools/README.md`) antes de llegar a cada consumidor.
 - `fake.py`: `FakeBrain(cassette_dir, tool_filter, provenance, *, on_executed=None)`. Emite sus eventos de forma perezosa, como el cerebro real: un `ToolUse` llega al consumidor antes de que corra el `on_executed` de esa herramienta (`action done`). Una excepción deja los eventos ya emitidos y termina en `internal_error`.
+- `fake.py`: el lote de noticias (`news batch`) se responde con un cassette cuyo `match` es `news batch`: sus pasos `tool` de `WebSearch` contestan en orden, una por tema (el filtro asigna cada paso a la búsqueda autorizada de su mismo nombre). Sin cassette, cuenta el `exact.yaml`.
+- `fake.py`: en el lote exacto, `responses` del `exact.yaml` admite claves `tool|calendario|página` y `tool|calendario` además de `tool` (Refresh de Fechas, por calendario y por página).
 - `sdk.py`: `SdkBrain(settings, tool_filter, provenance, profile_config, *, client_factory, clock, on_executed=None)`. Opciones del SDK, hooks, `can_use_tool` (red de seguridad), traducción de mensajes y ejecución de órdenes EXACT. `on_executed` va al `ToolGate` igual que en `FakeBrain`: una escritura permitida llega al callback con su respuesta (la feature 5 lo conecta con `ActionsRegistry.record_executed`).
 - `session.py`: `SdkSession`, el cliente vivo y su reinicio por inactividad (D-039). Recibe el reloj por inyección.
 - `local_tools.py`: servidor MCP en proceso `jarvis` (D-056): esquemas fijos, handlers inyectables y stubs (ver "Herramientas locales").

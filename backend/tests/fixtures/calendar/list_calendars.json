@@ -1,0 +1,7 @@
+{
+  "calendars": [
+    {"id": "principal@example.com", "summary": "principal@example.com", "timeZone": "America/El_Salvador"},
+    {"id": "es.sv#holiday@group.v.calendar.google.com", "summary": "Festivos en El Salvador", "timeZone": "America/El_Salvador", "description": "Feriados"},
+    {"id": "jarvis-test@group.calendar.google.com", "summary": "Jarvis Test", "timeZone": "America/El_Salvador"}
+  ]
+}

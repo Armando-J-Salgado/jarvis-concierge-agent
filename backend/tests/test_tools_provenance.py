@@ -554,7 +554,7 @@ def test_flow_fetch_database_then_query_rows_then_update_a_row() -> None:
         catalog=CATALOG,
         releases=Releases(),
         provenance=provenance,
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )
     chat = FilterContext(Context.CHAT, "staging", None)
     update = ToolCall(NOTION_UPDATE_PAGE, {"page_id": FIXTURE_ROW, "command": "update_properties"})
@@ -641,7 +641,7 @@ def test_flow_with_real_shapes_and_a_row_url_allows_the_update_in_staging() -> N
         catalog=CATALOG,
         releases=Releases(),
         provenance=provenance,
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )
     row_url = f"https://app.notion.com/p/{FIXTURE_ROW}?pvs=204"
     update = ToolCall(
@@ -737,5 +737,5 @@ def _filter_for(provenance: Provenance) -> ToolFilter:
         catalog=CATALOG,
         releases=Releases(),
         provenance=provenance,
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )

@@ -200,6 +200,32 @@ async def post_todo_status(
     return todo_to_json(todo)
 
 
+# ---- Fechas (phase 3, § 5) ----------------------------------------------------
+
+
+@protected.get("/dates")
+async def get_dates(services: ServicesDep) -> dict[str, Any]:
+    return services.dates.panel_data()
+
+
+@protected.post("/dates/refresh", status_code=202, response_model=AcceptedOut)
+async def post_dates_refresh(services: ServicesDep) -> AcceptedOut:
+    return _accepted(lambda: services.queue.enqueue_job(services.dates.refresh))
+
+
+# ---- Noticias (phase 3, § 6) --------------------------------------------------
+
+
+@protected.get("/news")
+async def get_news(services: ServicesDep) -> dict[str, Any]:
+    return services.news.panel_data()
+
+
+@protected.post("/news/refresh", status_code=202, response_model=AcceptedOut)
+async def post_news_refresh(services: ServicesDep) -> AcceptedOut:
+    return _accepted(lambda: services.queue.enqueue_job(services.news.refresh))
+
+
 # ---- public ------------------------------------------------------------------
 
 

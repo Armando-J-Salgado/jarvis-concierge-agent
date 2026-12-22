@@ -9,7 +9,9 @@ from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue
 from jarvis.api.tickets import TicketStore
+from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
+from jarvis.news.service import NewsService
 from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
 from jarvis.todos.service import TodosService
@@ -26,6 +28,8 @@ class Services:
     registry: ActionsRegistry
     actions_repo: ActionsRepository
     todos: TodosService
+    dates: DatesService
+    news: NewsService
 
 
 def get_services(connection: HTTPConnection) -> Services:

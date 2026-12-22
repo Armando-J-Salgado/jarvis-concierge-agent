@@ -9,11 +9,13 @@ Reasons are fixed English sentences: they never echo input values (D-050, D-051)
 
 import re
 from collections.abc import Callable, Mapping
+from datetime import date, datetime
 from typing import Any
 
 from jarvis.tools.model import Context, Decision, FilterContext, deny
 
-EventOwnership = Callable[[str], bool]
+# (calendar id or None, event id) -> whether Jarvis created that pair (D-037, D-072).
+EventOwnership = Callable[[str | None, str], bool]
 Guard = Callable[[Mapping[str, Any], FilterContext, EventOwnership], Decision | None]
 
 _SYSTEM_LABELS = frozenset({"SPAM", "TRASH", "DRAFT", "SENT"})
@@ -159,6 +161,163 @@ def delete_event_guard(
     event_id = input.get("eventId")
     if not isinstance(event_id, str):
         return _reject("event id is missing")
-    if not owned(event_id):
+    calendar = input.get("calendarId")
+    if calendar is not None and not isinstance(calendar, str):
+        return _reject("calendar id is malformed")
+    if not owned(calendar, event_id):
         return _reject("only events created by Jarvis can be deleted")
     return None
+
+
+# Fields an edit may change (D-068). Anything else is refused, including the invitations, Meet and
+# attachments of v1: the allow-list is the rule, not a deny-list. The ids are always needed.
+UPDATE_EDITABLE_FIELDS = frozenset(
+    {"summary", "startTime", "endTime", "allDay", "location", "description"}
+)
+# Inocuous fields the connector also takes; they change no attendee and no invitation.
+UPDATE_HARMLESS_FIELDS = frozenset({"timeZone", "notificationLevel"})
+UPDATE_ALLOWED_FIELDS = UPDATE_EDITABLE_FIELDS | UPDATE_HARMLESS_FIELDS | {"calendarId", "eventId"}
+_TEXT_OR_NULL_FIELDS = frozenset({"location", "description"})
+_TEXT_FIELDS = frozenset({"summary", "startTime", "endTime", "timeZone", "notificationLevel"})
+
+
+def calendar_update_guard(
+    input: Mapping[str, Any], context: FilterContext, owned: EventOwnership
+) -> Decision | None:
+    """Only the allow-listed fields of an event may change, with a valid target and a change."""
+    if not set(input) <= UPDATE_ALLOWED_FIELDS:
+        return _reject("event field cannot be changed by Jarvis")
+    if not isinstance(input.get("eventId"), str):
+        return _reject("event id is missing")
+    calendar = input.get("calendarId")
+    if calendar is not None and not isinstance(calendar, str):
+        return _reject("calendar id is malformed")
+    if not (set(input) & UPDATE_EDITABLE_FIELDS):
+        return _reject("update has no field to change")
+    for field, value in input.items():
+        if field in _TEXT_FIELDS and not isinstance(value, str):
+            return _reject("event value is malformed")
+        if field in _TEXT_OR_NULL_FIELDS and value is not None and not isinstance(value, str):
+            return _reject("event value is malformed")
+        if field == "allDay" and not isinstance(value, bool):
+            return _reject("event value is malformed")
+    return None
+
+
+# Fields a direct create_event may carry: the ones the calendario skill uses (plan § 1.3). Anything
+# else is refused. Guests are not here by accident: they pass only as a proposal (D-052).
+CREATE_EVENT_FIELDS = frozenset(
+    {
+        "summary",
+        "startTime",
+        "endTime",
+        "allDay",
+        "timeZone",
+        "location",
+        "description",
+        "attendees",
+        "addGoogleMeetUrl",
+        "calendarId",
+        "notificationLevel",
+    }
+)
+# A proposal (event_propose) carries the same fields but no notificationLevel: the invitation goes
+# with the connector's default, so the guests receive it (plan § 1.3).
+PROPOSAL_FIELDS = CREATE_EVENT_FIELDS - {"notificationLevel"}
+_CREATE_TEXT_OR_NULL_FIELDS = frozenset({"location", "description"})
+
+
+def calendar_create_guard(
+    input: Mapping[str, Any], context: FilterContext, owned: EventOwnership
+) -> Decision | None:
+    """A direct creation: only the allow-listed fields, and no guests outside an exact call."""
+    if not set(input) <= CREATE_EVENT_FIELDS:
+        return _reject("event field cannot be created by Jarvis")
+    return combined(_create_values_guard, attendee_guard("attendees", "attendeeEmails"))(
+        input, context, owned
+    )
+
+
+def _create_values_guard(
+    input: Mapping[str, Any], context: FilterContext, owned: EventOwnership
+) -> Decision | None:
+    calendar = input.get("calendarId")
+    if calendar is not None and not isinstance(calendar, str):
+        return _reject("calendar id is malformed")
+    for field in ("summary", "startTime", "endTime", "timeZone", "notificationLevel"):
+        if field in input and not isinstance(input[field], str):
+            return _reject("event value is malformed")
+    for field in _CREATE_TEXT_OR_NULL_FIELDS:
+        value = input.get(field)
+        if value is not None and not isinstance(value, str):
+            return _reject("event value is malformed")
+    for field in ("allDay", "addGoogleMeetUrl"):
+        if field in input and not isinstance(input[field], bool):
+            return _reject("event value is malformed")
+    return None
+
+
+def calendar_proposal_guard(
+    input: Mapping[str, Any], context: FilterContext, owned: EventOwnership
+) -> Decision | None:
+    """A proposal of an event with guests (D-052). It is checked when it is proposed and again when
+    it is accepted, as a create_event in the exact context. It needs a title, a time span that
+    ends after it starts, and at least one well-formed guest."""
+    if not set(input) <= PROPOSAL_FIELDS:
+        return _reject("event field cannot be proposed by Jarvis")
+    summary = input.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        return _reject("a proposal needs a title")
+    all_day = input.get("allDay", False)
+    if not isinstance(all_day, bool):
+        return _reject("event value is malformed")
+    if parse_event_span(input.get("startTime"), input.get("endTime"), all_day) is None:
+        return _reject("event times are malformed")
+    guests = guest_addresses(input.get("attendees"))
+    if guests is None:
+        return _reject("guests are malformed")
+    if not guests:
+        return _reject("a proposal needs at least one guest; create the event without guests")
+    return combined(_create_values_guard)(input, context, owned)
+
+
+def guest_addresses(value: object) -> list[str] | None:
+    """The addresses of an ``attendees`` list (text items or ``{"email": ...}`` items). None if the
+    value is malformed; an empty list if there are none."""
+    if value is None:
+        return []
+    if not isinstance(value, list | tuple):
+        return None
+    addresses: list[str] = []
+    for item in value:
+        address = item.get("email") if isinstance(item, Mapping) else item
+        if not isinstance(address, str) or "@" not in address:
+            return None
+        addresses.append(address)
+    return addresses
+
+
+def parse_event_span(
+    start: object, end: object, all_day: object
+) -> tuple[date | datetime, date | datetime] | None:
+    """The start and end of an event as dates (all day, ``AAAA-MM-DD``) or aware-or-naive
+    datetimes with a time (``AAAA-MM-DDTHH:MM:SS``). None if they do not parse or the end is not
+    after the start. The end of an all-day event is exclusive (plan § 1.3)."""
+    if not isinstance(start, str) or not isinstance(end, str):
+        return None
+    try:
+        if all_day is True:
+            first: date | datetime = date.fromisoformat(start)
+            last: date | datetime = date.fromisoformat(end)
+        else:
+            if "T" not in start or "T" not in end:
+                return None
+            first = datetime.fromisoformat(start)
+            last = datetime.fromisoformat(end)
+        if isinstance(first, datetime) != isinstance(last, datetime):
+            return None
+        if last <= first:
+            return None
+    except (ValueError, TypeError):
+        return None
+    return first, last

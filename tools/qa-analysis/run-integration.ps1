@@ -1,8 +1,9 @@
 # Integration test runner for Jarvis (backend, FakeBrain).
 #
-# Phase 1 runs the integration tests of the backend (pytest marker "integration"). Other phases
-# have none yet and exit 0. The interface (parameters and exit codes) is fixed; later phases
-# only add tests with the marker.
+# From phase 1 on, the script runs the integration tests of the backend (pytest marker
+# "integration", FakeBrain): every phase runs the whole marker, so the phases that came before keep
+# their tests green. Phase 0 has none and exits 0. The interface (parameters and exit codes) is
+# fixed; later phases only add tests with the marker.
 #
 # Usage:
 #   powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase 1
@@ -34,7 +35,7 @@ $BackendDir = Join-Path $RepoRoot 'backend'
 
 Write-Host "integration runner: phase $Phase"
 
-if ($Phase -ne 1) {
+if ($Phase -lt 1) {
     Write-Host "no integration tests for phase $Phase"
     exit $ExitOk
 }

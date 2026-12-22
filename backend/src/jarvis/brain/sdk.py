@@ -153,9 +153,14 @@ class SdkBrain:
             yield event
 
     async def run_exact(
-        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+        self,
+        calls: Sequence[ToolCall],
+        *,
+        timeout: float = DEFAULT_EXACT_TIMEOUT,
+        context: Context = Context.EXACT,
     ) -> list[ExactResult]:
-        """Run ``calls`` as one exact batch on Haiku and return their results in order (D-055).
+        """Run ``calls`` as one batch on Haiku and return their results in order (D-055). The
+        ``context`` is EXACT, or NEWS for the news Refresh (D-042).
 
         Never raises. A call whose response does not arrive in ``timeout`` seconds is
         ``not_executed``.
@@ -163,7 +168,8 @@ class SdkBrain:
 
         async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
             collector = ExactCollector(batch)
-            await drain_exact(self._turn(exact_batch_request(batch), collector), timeout)
+            request = exact_batch_request(batch, context)
+            await drain_exact(self._turn(request, collector), timeout)
             return collector.results()
 
         return await run_missing_once_more(calls, once)
@@ -180,7 +186,7 @@ class SdkBrain:
         self, request: BrainRequest, collector: ExactCollector | None
     ) -> AsyncIterator[BrainEvent]:
         async with self._lock:
-            if request.context is Context.EXACT:
+            if request.exact_calls:
                 async for event in self._run_exact(request, collector):
                     yield event
             else:
@@ -207,7 +213,7 @@ class SdkBrain:
     ) -> AsyncIterator[BrainEvent]:
         budget = ExactBudget(request.exact_calls)
         context = FilterContext(
-            context=Context.EXACT, profile=self._settings.env, exact_budget=budget
+            context=request.context, profile=self._settings.env, exact_budget=budget
         )
         channel = _Channel(collector)
         try:
@@ -320,7 +326,7 @@ class SdkBrain:
             }
             if decision.allow and chosen is not None and tool_use_id is not None:
                 channel.chosen[tool_use_id] = chosen
-                if channel.context is not None and channel.context.context is Context.EXACT:
+                if channel.context is not None and channel.context.exact_budget is not None:
                     # D-059: in an exact batch the call runs with the authorized input, whatever
                     # the model wrote. Outside it the model's input is never rewritten.
                     output["updatedInput"] = dict(chosen.input)

@@ -8,12 +8,15 @@ plan or decision first, and updating the table in ``tests/test_tools_catalog.py`
 Names are the ones the SDK reports (D-033). A tool not listed here is rejected.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from jarvis.tools.guards import (
     Guard,
-    attendee_guard,
+    calendar_create_guard,
+    calendar_proposal_guard,
+    calendar_update_guard,
     delete_event_guard,
     exact_only_guard,
     notion_create_pages_guard,
@@ -24,18 +27,22 @@ from jarvis.tools.guards import (
 from jarvis.tools.inverses import (
     Inverse,
     calendar_create_event_inverse,
+    calendar_update_event_inverse,
     copy_inverse,
     notion_create_inverse,
     notion_delete_inverse,
     swap_label_lists_inverse,
 )
-from jarvis.tools.model import Capability, Kind
+from jarvis.tools.model import Capability, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_PREFIX,
+    EVENT_PROPOSE,
     GMAIL_LABEL_MESSAGE,
     GMAIL_PREFIX,
     GMAIL_UNLABEL_MESSAGE,
     GMAIL_UPDATE_MESSAGE_LABELS,
+    NEWS_READ,
+    NEWS_REFRESH,
     NOTION_DELETE_DATABASES,
     NOTION_DELETE_PAGES,
     NOTION_PREFIX,
@@ -46,6 +53,7 @@ from jarvis.tools.names import (
     TODOS_LIST,
     TODOS_REFRESH,
 )
+from jarvis.tools.photos import EventPhoto
 from jarvis.tools.targets import (
     Extractor,
     calendar_or_primary,
@@ -62,6 +70,9 @@ from jarvis.tools.targets import (
     notion_view_destination,
 )
 
+# The inverse of a call that needs the photo of the event taken before it (D-068).
+PhotoInverse = Callable[[Mapping[str, Any], EventPhoto | None], ToolCall | None]
+
 
 @dataclass(frozen=True)
 class ToolSpec:
@@ -71,6 +82,7 @@ class ToolSpec:
     targets: Extractor | None = None
     inverse: Inverse | None = None
     guard: Guard | None = None
+    photo_inverse: PhotoInverse | None = None
 
 
 def index_specs(specs: Iterable[ToolSpec]) -> Mapping[str, ToolSpec]:
@@ -184,14 +196,15 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=calendar_or_primary,
             inverse=calendar_create_event_inverse,
-            guard=attendee_guard("attendees", "attendeeEmails"),
+            guard=calendar_create_guard,
         ),
         ToolSpec(
             CALENDAR_PREFIX + "update_event",
             Capability.CALENDAR,
             Kind.WRITE,
             targets=calendar_or_primary,
-            guard=attendee_guard("addedAttendees", "addedAttendeeEmails"),
+            photo_inverse=calendar_update_event_inverse,
+            guard=calendar_update_guard,
         ),
         ToolSpec(
             CALENDAR_PREFIX + "delete_event",
@@ -199,6 +212,15 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.DELETE,
             targets=calendar_or_primary,
             guard=delete_event_guard,
+        ),
+        # Registers a proposal of a create_event with guests (D-052). It calls no connector; its
+        # destination and capability are the creation's, so the same profile rules apply.
+        ToolSpec(
+            EVENT_PROPOSE,
+            Capability.CALENDAR,
+            Kind.WRITE,
+            targets=calendar_or_primary,
+            guard=calendar_proposal_guard,
         ),
         # ---- Notion ----------------------------------------------------------
         *_reads(
@@ -299,6 +321,10 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=local_field("project_id"),
         ),
+        # News: the cache read and the Refresh schedule are local (no connector, no web), so they
+        # are system tools and run in chat. The Refresh itself is a news batch (D-042, D-055).
+        ToolSpec(NEWS_READ, Capability.SYSTEM, Kind.READ),
+        ToolSpec(NEWS_REFRESH, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),

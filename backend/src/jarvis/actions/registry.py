@@ -19,13 +19,15 @@ from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionSta
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
-    CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
+    EVENT_PROPOSE,
     PROJECT_CREATE,
     PROJECT_FINISH,
     TODO_SET_STATUS,
     TODOS_REFRESH,
 )
+from jarvis.tools.photos import EventPhoto, EventPhotoLookup
+from jarvis.tools.responses import CALENDAR_PRIMARY, canonical_calendar_id
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
@@ -33,12 +35,14 @@ Publisher = Callable[[ActionChange], object]
 Describer = Callable[[ToolCall], str | None]
 
 PROPOSAL_TTL = timedelta(hours=24)
+
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
-# Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
-# writes it to Notion (``record_done``), so the chat hook does not record them.
+# Local tools that write nothing at once, so the chat hook does not record them. The TO-DO and
+# project tools queue work (plan § 6): their change is recorded once, when the sync writes it
+# (``record_done``). ``event_propose`` only registers a proposal (D-052), which the handler records.
 QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset(
-    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH}
+    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH, EVENT_PROPOSE}
 )
 
 # Every legal change of status. Anything else is refused without touching the store.
@@ -172,12 +176,19 @@ class ActionsRegistry:
         catalog: Mapping[str, ToolSpec] = CATALOG,
         publish: Publisher | None = None,
         describe_write: Describer | None = None,
+        principal: Callable[[], str | None] | None = None,
+        previous_photo: EventPhotoLookup | None = None,
     ) -> None:
+        """``principal`` gives the id of the user's own calendar when it is known (D-072), so that
+        "primary" and that id count as the same calendar. Without it, "primary" is only itself.
+        ``previous_photo`` reads the photo of an event before an edit, for its inverse (D-068)."""
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
         self._describe_write = describe_write
+        self._principal = principal
+        self._previous_photo = previous_photo
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -206,7 +217,8 @@ class ActionsRegistry:
             return
         if is_connector_error(response):
             return
-        inverse = _inverse_of(spec, call, response)
+        inverse = self._inverse_at_record(spec, call, response)
+        calendar_id, event_id = _event_pair(inverse)
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
@@ -214,8 +226,29 @@ class ActionsRegistry:
             call_json=canonical_call_json(call),
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
+            calendar_id=calendar_id,
+            event_id=event_id,
         )
         self._announce(record)
+
+    def _inverse_at_record(self, spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:
+        """The inverse of a chat write, built right after the write. An edit reads the photo the
+        event had before it: the photo is saved after this hook runs (D-068)."""
+        if spec.photo_inverse is None:
+            return _inverse_of(spec, call, response)
+        return spec.photo_inverse(call.input, self._photo_before(call.input))
+
+    def _photo_before(self, tool_input: Mapping[str, Any]) -> EventPhoto | None:
+        calendar = tool_input.get("calendarId")
+        event_id = tool_input.get("eventId")
+        if self._previous_photo is None or not isinstance(event_id, str):
+            return None
+        if calendar is not None and not isinstance(calendar, str):
+            return None
+        try:
+            return self._previous_photo(calendar, event_id)
+        except Exception:
+            return None
 
     def _description_of(self, call: ToolCall, spec: ToolSpec) -> str:
         if self._describe_write is not None:
@@ -238,6 +271,7 @@ class ActionsRegistry:
             spec = self._catalog.get(call.name)
             if spec is None or spec.kind is Kind.READ:
                 raise ValueError("only catalogued writes can be recorded as done")
+            calendar_id, event_id = _event_pair(inverse)
             record = self._repo.add(
                 action_type="executed",
                 capability=str(spec.capability),
@@ -246,6 +280,8 @@ class ActionsRegistry:
                 call_json=canonical_call_json(call),
                 inverse_json=canonical_call_json(inverse) if inverse is not None else None,
                 status="done",
+                calendar_id=calendar_id,
+                event_id=event_id,
             )
         except Exception as exc:
             self._logger.error(
@@ -279,21 +315,27 @@ class ActionsRegistry:
         return result
 
     def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
+        """The inverse of a call the service ran (accept, partial batch). An edit has none here:
+        the service asks after the write, when the photo before it is gone (D-068)."""
         spec = self._catalog.get(call.name)
-        if spec is None:
+        if spec is None or spec.photo_inverse is not None:
             return None
         return _inverse_of(spec, call, response)
 
     # ---- filter: ownership of events (D-037) -------------------------------
 
-    def is_jarvis_event(self, event_id: str) -> bool:
-        """True if a done or accepted create_event has this id as its delete inverse.
+    def is_jarvis_event(self, calendar_id: str | None, event_id: str) -> bool:
+        """True if a done or accepted create_event made this (calendar, event) pair (D-072).
 
-        Fails closed: any error reading the store answers False.
+        "primary", no calendar, and the principal's own id are the same calendar. Fails closed:
+        any error reading the store answers False.
         """
         try:
+            principal = self._principal() if self._principal is not None else None
+            wanted = canonical_calendar_id(calendar_id, principal)
             return any(
-                _created_event(record, event_id)
+                record.event_id == event_id
+                and canonical_calendar_id(record.calendar_id, principal) == wanted
                 for status in _OWNING_STATUSES
                 for record in self._repo.list_by_status(status)
             )
@@ -354,7 +396,8 @@ class ActionsRegistry:
         return self._repo.transition(action_id, expected, new, reason)
 
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
-        return self._repo.set_inverse(action_id, inverse_json)
+        calendar_id, event_id = _event_pair_of_json(inverse_json)
+        return self._repo.set_inverse(action_id, inverse_json, calendar_id, event_id)
 
 
 def _change_of(record: ActionRecord) -> ActionChange:
@@ -374,12 +417,21 @@ def _inverse_of(spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | Non
     return spec.inverse(call.input, response)
 
 
-def _created_event(record: ActionRecord, event_id: str) -> bool:
+def _event_pair(inverse: ToolCall | None) -> tuple[str | None, str | None]:
+    """The (calendar, event) pair a create's inverse deletes, or (None, None) for any other
+    inverse. A missing ``calendarId`` in the inverse means "primary" (D-072)."""
+    if inverse is None or inverse.name != CALENDAR_DELETE_EVENT:
+        return None, None
+    calendar = inverse.input.get("calendarId", CALENDAR_PRIMARY)
+    event_id = inverse.input.get("eventId")
+    if not isinstance(calendar, str) or not isinstance(event_id, str):
+        return None, None
+    return calendar, event_id
+
+
+def _event_pair_of_json(inverse_json: str) -> tuple[str | None, str | None]:
     try:
-        created = parse_call_json(record.call_json)
-        if created.name != CALENDAR_CREATE_EVENT or record.inverse_json is None:
-            return False
-        inverse = parse_call_json(record.inverse_json)
+        inverse = parse_call_json(inverse_json)
     except ValueError:
-        return False
-    return inverse.name == CALENDAR_DELETE_EVENT and inverse.input.get("eventId") == event_id
+        return None, None
+    return _event_pair(inverse)

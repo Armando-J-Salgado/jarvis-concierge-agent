@@ -40,5 +40,5 @@ def build_filter_kit(sandbox: Sandbox | None = STAGING_SANDBOX) -> FilterKit:
     """Build the filter with the real catalog; no event is ever owned by Jarvis here."""
     observed = InMemoryObserved()
     provenance = Provenance(sandbox, observed)
-    tool_filter = ToolFilter(CATALOG, Releases(), provenance, lambda _event_id: False)
+    tool_filter = ToolFilter(CATALOG, Releases(), provenance, lambda _calendar, _event_id: False)
     return FilterKit(tool_filter=tool_filter, provenance=provenance, observed=observed)

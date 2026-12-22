@@ -460,3 +460,36 @@ async def test_successful_action_emits_no_error(bus: EventBus) -> None:
     worker.cancel()
 
     assert not [e for e in _drain(subscription) if isinstance(e, ErrorEvent)]
+
+
+async def test_a_task_created_before_the_order_sees_the_order_in_progress(bus: EventBus) -> None:
+    """The SDK's hook task is created when its client connects and outlives the orders of the
+    session. Its hooks publish the ``action`` events, so it must see the order that is running,
+    not the one that was current when it was created (F-04)."""
+    seen: list[str | None] = []
+    go = asyncio.Event()
+    recorded = asyncio.Event()
+
+    async def hook_task() -> None:
+        await go.wait()
+        seen.append(current_command_id())
+        recorded.set()
+
+    class Probe(ScriptedBrain):
+        async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
+            go.set()
+            await asyncio.wait_for(recorded.wait(), timeout=2)
+            yield Done(session_id=None)
+
+    hook = asyncio.create_task(hook_task())
+    queue = CommandQueue(bus, Probe(), StubActions(), maxsize=20, clock=_clock)
+    worker = asyncio.create_task(queue.run())
+
+    accepted = queue.enqueue_command("x")
+    await asyncio.wait_for(recorded.wait(), timeout=2)
+    await asyncio.wait_for(hook, timeout=2)
+    await _settle()
+    worker.cancel()
+
+    assert seen == [accepted.command_id]
+    assert current_command_id() is None

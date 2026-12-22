@@ -15,8 +15,12 @@ GMAIL_LABEL_THREAD = f"{GMAIL_PREFIX}label_thread"
 GMAIL_UNLABEL_THREAD = f"{GMAIL_PREFIX}unlabel_thread"
 GMAIL_UPDATE_MESSAGE_LABELS = f"{GMAIL_PREFIX}update_message_labels"
 
+CALENDAR_LIST_CALENDARS = f"{CALENDAR_PREFIX}list_calendars"
+CALENDAR_LIST_EVENTS = f"{CALENDAR_PREFIX}list_events"
 CALENDAR_CREATE_EVENT = f"{CALENDAR_PREFIX}create_event"
 CALENDAR_DELETE_EVENT = f"{CALENDAR_PREFIX}delete_event"
+CALENDAR_UPDATE_EVENT = f"{CALENDAR_PREFIX}update_event"
+CALENDAR_GET_EVENT = f"{CALENDAR_PREFIX}get_event"
 
 NOTION_FETCH = f"{NOTION_PREFIX}notion-fetch"
 NOTION_QUERY_DATA_SOURCES = f"{NOTION_PREFIX}notion-query-data-sources"
@@ -37,8 +41,16 @@ TODOS_REFRESH = f"{LOCAL_PREFIX}todos_refresh"
 
 # Integrated tool that loads deferred tools (D-061). In exact: only ``select:`` of listed calls.
 TOOL_SEARCH = "ToolSearch"
+# The integrated web search (D-042, D-069). It runs only in the news batch.
+WEB_SEARCH = "WebSearch"
 PROJECT_CREATE = f"{LOCAL_PREFIX}project_create"
 PROJECT_FINISH = f"{LOCAL_PREFIX}project_finish"
+# Proposes an event with guests (D-052): it registers a proposal and creates nothing (plan § 5).
+EVENT_PROPOSE = f"{LOCAL_PREFIX}event_propose"
+
+# News (plan phase 3, § 6 step 5): read the cache, and schedule the Refresh of the topics.
+NEWS_READ = f"{LOCAL_PREFIX}news_read"
+NEWS_REFRESH = f"{LOCAL_PREFIX}news_refresh"
 
 LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_LIST,
@@ -46,4 +58,7 @@ LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_REFRESH,
     PROJECT_CREATE,
     PROJECT_FINISH,
+    EVENT_PROPOSE,
+    NEWS_READ,
+    NEWS_REFRESH,
 )

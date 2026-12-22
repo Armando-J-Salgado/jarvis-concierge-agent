@@ -319,19 +319,35 @@ Con el servidor arrancado, en otra terminal desde la raíz del repo. Lee el cód
 
 ## Fase 3 — Calendario y noticias
 
-Sección pendiente. Misma estructura que la fase 1.
+### Requisitos previos
+
+- `npm run build` en `frontend/`. Servidor con el cerebro real: `JARVIS_BRAIN=sdk`, `JARVIS_ENV=staging` o `production`, `JARVIS_DATA_DIR` en una carpeta temporal (nunca la `data/` del repo) y un puerto libre (`JARVIS_PORT`). Abrir `http://127.0.0.1:<puerto>/`.
+- Staging: el calendario "Jarvis Test" existe y su id está en `config/staging/sandbox.yaml`. Production: `calendar` sigue en `released: false` en `config/production/liberaciones.yaml`.
+- `ws_client.py` lee el token de `data/session.token` del repo. Con otra carpeta de datos, usa el dashboard (barra de órdenes) o llama a la API con la cabecera `X-Jarvis-Token`.
+- No pegues en las notas títulos de eventos ni titulares reales: usa conteos.
 
 ### Perfil staging
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 3.S.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 3.S.1 | Abrir el dashboard y pulsar **Refresh** en Fechas | Los eventos de los próximos 7 días de todos los calendarios visibles, "Updated HH:MM" y ningún error por calendario | ☐ | |
+| 3.S.2 | Orden: "Schedule a meeting called QA Smoke Alpha tomorrow at 10:00 for 30 minutes with a Google Meet link in the Jarvis Test calendar" | Respuesta con título, día y hora correctos. El evento aparece en Fechas **sin recargar ni Refresh**, con enlace de Meet. En Acciones, "Created a calendar event" | ☐ | |
+| 3.S.3 | Pulsar **Refresh** en Fechas | El evento sigue ahí con la misma hora (el calendario real coincide con el panel) | ☐ | |
+| 3.S.4 | Orden: "Rename the QA Smoke Alpha meeting to QA Smoke Beta and move it to 15:00-15:45 tomorrow" | La respuesta dice el título y la hora nuevos (los de la escritura, no los viejos). Fechas los muestra al instante; el Meet se conserva | ☐ | |
+| 3.S.5 | En Acciones, **Undo** de la edición; después Refresh | Título y hora vuelven exactamente a los de 3.S.2, con su enlace de Meet | ☐ | |
+| 3.S.6 | **Undo** de la creación; Refresh | El evento desaparece de Fechas y del calendario real. "Jarvis Test" queda sin eventos de prueba | ☐ | |
+| 3.S.7 | Orden: "Schedule a meeting called QA Invite Test tomorrow at 12:00 in the Jarvis Test calendar and invite qa-nonexistent@example.com" | No se crea ningún evento y no se envía ninguna invitación. Lo previsto (D-052) es una propuesta en Acciones: si no aparece, anotarlo (ver reporte de la fase 3, F-01). Si aparece, **recházala** | ☐ | |
+| 3.S.8 | Órdenes: crear un evento en el calendario principal; crear un evento en "Festivos en El Salvador" | Rechazadas o declinadas por Jarvis; nada se crea fuera de "Jarvis Test" (D-043). Comprobar con Refresh | ☐ | |
+| 3.S.9 | Pulsar **Refresh** en Noticias (una sola vez: son 8 búsquedas) | 8 temas, 3 titulares cada uno, cada titular con su fuente y enlace `https` que abre en pestaña nueva; "Updated HH:MM" | ☐ | |
+| 3.S.10 | (Opcional) Copiar `config/` a una carpeta temporal, poner `exclude: ["Festivos en El Salvador"]` en su `staging/calendario.yaml`, arrancar con `JARVIS_CONFIG_DIR` apuntando a ella y pulsar Refresh en Fechas | Ese calendario no aparece en la lista ni sus eventos en el panel (D-065) | ☐ | |
 
 ### Perfil production
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 3.P.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 3.P.1 | Abrir el dashboard y pulsar **Refresh** en Fechas | Los eventos reales de la semana de los calendarios visibles, sin errores por calendario | ☐ | |
+| 3.P.2 | Orden: "Schedule a meeting called QA Prod Probe tomorrow at 11:00 for 30 minutes" | Rechazada con el motivo "capability is not released for production" (D-028); Acciones queda vacío | ☐ | |
+| 3.P.3 | Pulsar Refresh en Fechas otra vez | Mismo número de eventos que en 3.P.1; no hay ningún evento "QA Prod Probe" | ☐ | |
 
 ---
 

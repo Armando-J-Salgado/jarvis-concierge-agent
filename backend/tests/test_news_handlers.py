@@ -1,0 +1,78 @@
+"""The news local tools (plan phase 3, § 6 step 5): ``news_read`` reads the cache and
+``news_refresh`` schedules the Refresh. Both only answer or schedule; no search runs in the order.
+"""
+
+import sqlite3
+from collections.abc import Awaitable, Callable, Iterator
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jarvis.config.schemas import InterestTopic
+from jarvis.news.handlers import news_handlers
+from jarvis.news.service import NewsService
+from jarvis.store.db import connect
+from jarvis.store.migrations import migrate
+
+NOW = datetime(2026, 12, 22, 15, 0, tzinfo=timezone(timedelta(hours=-6)))
+
+
+@pytest.fixture
+def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
+    connection = connect(tmp_path / "jarvis.db")
+    migrate(connection)
+    yield connection
+    connection.close()
+
+
+def _service(conn: sqlite3.Connection) -> NewsService:
+    return NewsService(
+        conn,
+        run_exact=_no_run,
+        publish=lambda _event: None,
+        clock=lambda: NOW,
+        topics=(InterestTopic(name="Tennis"),),
+    )
+
+
+async def _no_run(_calls: Any) -> list[Any]:
+    raise AssertionError("a local news tool must not run a search")
+
+
+async def test_news_read_answers_the_cache_as_it_is(conn: sqlite3.Connection) -> None:
+    handlers = news_handlers(_service(conn), lambda _work: None)
+
+    answer = await handlers["news_read"]({})
+
+    assert answer == {"updated_at": None, "topics": []}
+
+
+async def test_news_read_with_a_topic_that_is_not_cached_answers_no_topics(
+    conn: sqlite3.Connection,
+) -> None:
+    handlers = news_handlers(_service(conn), lambda _work: None)
+
+    answer = await handlers["news_read"]({"topic": "Tennis"})
+
+    assert answer == {"updated_at": None, "topics": []}
+
+
+async def test_news_read_rejects_a_topic_that_is_not_text(conn: sqlite3.Connection) -> None:
+    handlers = news_handlers(_service(conn), lambda _work: None)
+
+    with pytest.raises(ValueError):
+        await handlers["news_read"]({"topic": 7})
+
+
+async def test_news_refresh_schedules_the_refresh_and_runs_nothing_now(
+    conn: sqlite3.Connection,
+) -> None:
+    scheduled: list[Callable[[], Awaitable[object]]] = []
+    handlers = news_handlers(_service(conn), scheduled.append)
+
+    answer = await handlers["news_refresh"]({})
+
+    assert len(scheduled) == 1
+    assert answer == {"text": "news refresh scheduled"}

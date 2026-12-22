@@ -6,6 +6,7 @@ from support_todos import PROJECT_DS, TODO_DS, sources
 from jarvis.actions.describe import (
     MAX_NAME_LENGTH,
     clip_name,
+    describe_calendar_update,
     describe_notion_write,
     describe_todo_status,
     named,
@@ -103,3 +104,65 @@ def test_a_long_name_in_a_description_is_cut() -> None:
 
     assert description is not None
     assert len(description) <= len("Added TO-DO ") + MAX_NAME_LENGTH
+
+
+# ---- calendar edits (D-068): "Moved X to 11:00", "Renamed X to Y" -------------
+
+
+def test_a_rename_names_the_old_and_the_new_title() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event", {"eventId": "e", "summary": "Standup"}
+    )
+
+    assert describe_calendar_update(call, "Team sync") == "Renamed Team sync to Standup"
+
+
+def test_a_time_change_names_the_title_and_the_new_hour() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event",
+        {
+            "eventId": "e",
+            "startTime": "2026-12-23T11:00:00-06:00",
+            "endTime": "2026-12-23T11:30:00-06:00",
+        },
+    )
+
+    assert describe_calendar_update(call, "Team sync") == "Moved Team sync to 11:00"
+
+
+def test_a_time_change_on_an_all_day_event_keeps_the_generic_description() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event",
+        {"eventId": "e", "startTime": "2026-12-24", "allDay": True},
+    )
+
+    assert describe_calendar_update(call, "Holiday") is None
+
+
+def test_an_edit_without_a_known_title_keeps_the_generic_description() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event", {"eventId": "e", "summary": "x"}
+    )
+
+    assert describe_calendar_update(call, None) is None
+
+
+def test_an_edit_of_other_fields_keeps_the_generic_description() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event",
+        {"eventId": "e", "location": "Room 5"},
+    )
+
+    assert describe_calendar_update(call, "Team sync") is None
+
+
+def test_a_long_title_is_cut_in_the_description() -> None:
+    call = ToolCall(
+        "mcp__claude_ai_Google_Calendar__update_event", {"eventId": "e", "summary": "New"}
+    )
+
+    text = describe_calendar_update(call, "T" * 200)
+
+    assert text is not None
+    assert len(text) < 120
+    assert "New" in text

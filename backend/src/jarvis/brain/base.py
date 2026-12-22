@@ -34,14 +34,18 @@ class BrainRequest:
     model: Literal["sonnet", "haiku"] = "sonnet"
 
     def __post_init__(self) -> None:
-        if self.context is Context.EXACT and not self.exact_calls:
+        if self.context in BATCH_CONTEXTS and not self.exact_calls:
             raise ValueError("an exact request needs at least one authorized call (exact_calls)")
-        if self.context is not Context.EXACT and self.exact_calls:
+        if self.context not in BATCH_CONTEXTS and self.exact_calls:
             raise ValueError("only an exact request can carry exact_calls")
 
 
 # Text of the exact batch requests that ``run_exact`` builds (the brains never use it as a prompt).
 EXACT_BATCH_TEXT = "exact batch"
+NEWS_BATCH_TEXT = "news batch"
+# The contexts whose requests carry authorized calls: the exact batch (D-055) and the news batch,
+# the Refresh of the news topics, which runs web tools only (D-042, D-069).
+BATCH_CONTEXTS = frozenset({Context.EXACT, Context.NEWS})
 
 # Longest wait for one exact batch, in seconds. A response that does not arrive does not block
 # the batch: the calls not executed by then come back as ``not_executed`` (D-055).
@@ -59,11 +63,14 @@ class ExactResult:
     response: Any = None
 
 
-def exact_batch_request(calls: Sequence[ToolCall]) -> BrainRequest:
-    """The request that runs ``calls`` as one exact batch, on Haiku (D-055)."""
+def exact_batch_request(
+    calls: Sequence[ToolCall], context: Context = Context.EXACT
+) -> BrainRequest:
+    """The request that runs ``calls`` as one batch, on Haiku (D-055). ``context`` is EXACT for
+    the usual batch and NEWS for the news Refresh (D-042)."""
     return BrainRequest(
-        text=EXACT_BATCH_TEXT,
-        context=Context.EXACT,
+        text=NEWS_BATCH_TEXT if context is Context.NEWS else EXACT_BATCH_TEXT,
+        context=context,
         exact_calls=tuple(calls),
         model="haiku",
     )
@@ -120,7 +127,11 @@ class ExactBatchBrain(Brain, Protocol):
     """A brain that can also run an exact batch and return its results (D-055)."""
 
     async def run_exact(
-        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+        self,
+        calls: Sequence[ToolCall],
+        *,
+        timeout: float = DEFAULT_EXACT_TIMEOUT,
+        context: Context = Context.EXACT,
     ) -> list[ExactResult]: ...
 
 

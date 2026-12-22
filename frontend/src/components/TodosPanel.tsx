@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ApiError, describeError, WRITES_BLOCKED_CODE } from "../api/client";
 import { useApi, useDashboard } from "../state/contexts";
+import { REFRESH_FAILED } from "../refresh/usePanelRefresh";
 import { changesText, formatUpdatedAt, type TodoItem, type TodoStatus } from "../todos/model";
 import { Panel } from "./Panel";
 
@@ -20,6 +21,9 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   const [syncFrom, setSyncFrom] = useState<number | null>(null);
   const syncing = syncFrom !== null && state.todosReads === syncFrom;
   const [error, setError] = useState<string | null>(null);
+  // The command of the last Refresh: when its job fails, the panel says so (no `panel` comes).
+  const [refreshId, setRefreshId] = useState<string | null>(null);
+  const refreshFailed = refreshId !== null && refreshId in state.commandErrors;
   const todos = state.todos;
   const blocked = state.todosBlocked;
   const busy = sending || state.status.state !== "idle";
@@ -46,8 +50,12 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   function refresh(): void {
     setSending(true);
     setError(null);
+    setRefreshId(null);
     api
       .refreshTodos()
+      .then((accepted) => {
+        setRefreshId(accepted.command_id);
+      })
       .catch((failure: unknown) => {
         setError(describeError(failure));
       })
@@ -87,7 +95,7 @@ export function TodosPanel({ className = "" }: { className?: string }) {
 
   const pending = todos?.pending_sync ?? 0;
   const showEmpty = todos === null || todos.updated_at === null;
-  const message = blocked ?? error;
+  const message = blocked ?? error ?? (refreshFailed ? REFRESH_FAILED : null);
   const knownOriginal = (todo: TodoItem): TodoStatus | undefined =>
     todo.original_status ?? state.todoOriginals[todo.id];
   const updated = formatUpdatedAt(todos?.updated_at ?? null);

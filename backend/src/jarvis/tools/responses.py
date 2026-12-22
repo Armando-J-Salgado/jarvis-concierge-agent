@@ -2,15 +2,18 @@
 
 Every reader returns None (or an empty value where that is the honest answer) when the
 response cannot be interpreted, and the caller then records or inverts nothing (fail
-closed). The Notion shapes are the ones captured in staging (plan phase 2, § 1.4); the
-Calendar and Gmail shapes are still assumed. Readers never log what they read (D-050).
+closed). The Notion shapes are the ones captured in staging (plan phase 2, § 1.4) and the
+Calendar ones in plan phase 3, § 1.3; the Gmail shapes are still assumed. Readers never log what
+they read (D-050).
 """
 
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date, datetime, tzinfo
 from typing import Any
+from urllib.parse import urlsplit
 
 from jarvis.tools.targets import (
     CALENDAR_ID_PATTERN,
@@ -342,17 +345,227 @@ def notion_deleted_ids(response: Any) -> list[str] | None:
     return ids
 
 
-def calendar_event_id(response: Any) -> str | None:
-    """Id of the event a create_event call made.
+# ---- Calendar (plan phase 3, § 1.3) -------------------------------------------
 
-    # assumed shape, confirm in phase 2: {"id": "..."}
+CALENDAR_CANCELLED = "cancelled"
+CALENDAR_PRIMARY = "primary"
+
+
+def canonical_calendar_id(calendar_id: str | None, principal: str | None) -> str:
+    """The id that names a calendar for comparisons (D-072): no id and "primary" are the user's
+    own calendar, which is ``principal`` when that id is known; any other id is itself."""
+    if calendar_id is None or calendar_id == CALENDAR_PRIMARY:
+        return principal or CALENDAR_PRIMARY
+    return calendar_id
+
+
+@dataclass(frozen=True)
+class CalendarEntry:
+    """A calendar from ``list_calendars``: its id, its name (``summary``) and its zone."""
+
+    id: str
+    name: str
+    time_zone: str | None
+
+
+@dataclass(frozen=True)
+class CalendarEvent:
+    """A normalized event (plan phase 3, § 5 step 1). ``start`` and ``end`` are ISO text with the
+    offset of the principal calendar's zone; for an all-day event they are dates, and ``end`` is
+    exclusive, as the connector sends it."""
+
+    id: str
+    calendar_id: str
+    calendar_name: str
+    title: str
+    start: str
+    end: str
+    all_day: bool
+    meet_url: str | None
+    html_link: str | None
+    location: str | None
+    status: str | None
+    recurring_event_id: str | None
+
+
+@dataclass(frozen=True)
+class CalendarPage:
+    """One page of ``list_events``: the readable events, the token of the next page (None on the
+    last one) and how many events were malformed and dropped (counted, never logged)."""
+
+    events: tuple[CalendarEvent, ...]
+    next_page_token: str | None
+    discarded: int
+
+
+def calendar_list(response: Any) -> tuple[CalendarEntry, ...] | None:
+    """The calendars of ``list_calendars``: a bare list or a mapping with ``calendars``.
+
+    An entry without a usable ``id`` makes the whole answer unreadable (None). A missing
+    ``summary`` takes the id as name, and a missing ``timeZone`` gives None.
     """
+    raw = response.get("calendars") if isinstance(response, Mapping) else response
+    if not isinstance(raw, list):
+        return None
+    entries: list[CalendarEntry] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            return None
+        calendar_id = item.get("id")
+        if not _is_calendar_id(calendar_id):
+            return None
+        name = item.get("summary")
+        zone = item.get("timeZone")
+        entries.append(
+            CalendarEntry(
+                id=str(calendar_id),
+                name=name if isinstance(name, str) and name else str(calendar_id),
+                time_zone=zone if isinstance(zone, str) and zone else None,
+            )
+        )
+    return tuple(entries)
+
+
+def calendar_events(
+    response: Any, *, calendar_id: str, calendar_name: str, zone: tzinfo
+) -> CalendarPage | None:
+    """One page of ``list_events``. A missing ``events`` key is an empty page; a malformed event
+    is dropped and counted; a response without a readable ``events`` list is None."""
+    if not isinstance(response, Mapping):
+        return None
+    raw_events = response.get("events", [])
+    if not isinstance(raw_events, list):
+        return None
+    events: list[CalendarEvent] = []
+    discarded = 0
+    for raw in raw_events:
+        if _is_cancelled(raw):
+            continue
+        event = _event(raw, calendar_id, calendar_name, zone)
+        if event is None:
+            discarded += 1
+        else:
+            events.append(event)
+    token = response.get("nextPageToken")
+    return CalendarPage(
+        events=tuple(events),
+        next_page_token=token if isinstance(token, str) and token else None,
+        discarded=discarded,
+    )
+
+
+def calendar_event(
+    response: Any, *, calendar_id: str, calendar_name: str, zone: tzinfo
+) -> CalendarEvent | None:
+    """The event of a ``create_event``, ``get_event`` or ``update_event`` answer, normalized.
+
+    None when the answer is malformed or the event is cancelled.
+    """
+    if not isinstance(response, Mapping) or _is_cancelled(response):
+        return None
+    return _event(response, calendar_id, calendar_name, zone)
+
+
+def calendar_organizer_email(response: Any) -> str | None:
+    """The calendar an event was written to, named by its organizer when that is the user's own
+    calendar (``organizer.self`` true). None otherwise."""
+    if not isinstance(response, Mapping):
+        return None
+    organizer = response.get("organizer")
+    if not isinstance(organizer, Mapping) or organizer.get("self") is not True:
+        return None
+    email = organizer.get("email")
+    return email if _is_calendar_id(email) else None
+
+
+def calendar_written_to(call_input: Mapping[str, Any], response: Any) -> str:
+    """The calendar a write landed in: the organizer's id when it is the user's own calendar, else
+    the ``calendarId`` of the call, else ``primary`` (the id cannot be resolved)."""
+    organizer = calendar_organizer_email(response)
+    if organizer is not None:
+        return organizer
+    requested = call_input.get("calendarId")
+    if _is_calendar_id(requested) and requested != CALENDAR_PRIMARY:
+        return str(requested)
+    return CALENDAR_PRIMARY
+
+
+def calendar_event_id(response: Any) -> str | None:
+    """Id of the event a create_event call made: ``{"id": ...}`` at the root (plan § 1.3)."""
     if not isinstance(response, Mapping):
         return None
     value = response.get("id")
     if not isinstance(value, str) or CALENDAR_ID_PATTERN.fullmatch(value) is None:
         return None
     return value
+
+
+def _is_calendar_id(value: object) -> bool:
+    return isinstance(value, str) and CALENDAR_ID_PATTERN.fullmatch(value) is not None
+
+
+def _is_cancelled(raw: object) -> bool:
+    return isinstance(raw, Mapping) and raw.get("status") == CALENDAR_CANCELLED
+
+
+def _event(raw: object, calendar_id: str, calendar_name: str, zone: tzinfo) -> CalendarEvent | None:
+    """One event, normalized, or None when it is malformed (no id, no readable start or end)."""
+    if not isinstance(raw, Mapping) or not _is_calendar_id(raw.get("id")):
+        return None
+    start = _moment(raw.get("start"), zone)
+    end = _moment(raw.get("end"), zone)
+    if start is None or end is None or start[1] != end[1]:
+        return None
+    return CalendarEvent(
+        id=str(raw["id"]),
+        calendar_id=calendar_id,
+        calendar_name=calendar_name,
+        title=_text(raw.get("summary")) or "",
+        start=start[0],
+        end=end[0],
+        all_day=start[1],
+        meet_url=_meet_url(raw),
+        html_link=_text(raw.get("htmlLink")),
+        location=_text(raw.get("location")),
+        status=_text(raw.get("status")),
+        recurring_event_id=_text(raw.get("recurringEventId")),
+    )
+
+
+def _moment(value: object, zone: tzinfo) -> tuple[str, bool] | None:
+    """ISO text in ``zone`` and whether it is all-day, from ``{"dateTime"}`` (with ``Z`` or an
+    offset) or ``{"date"}``. A naive or unreadable value gives None."""
+    if not isinstance(value, Mapping):
+        return None
+    if isinstance(value.get("dateTime"), str):
+        try:
+            moment = datetime.fromisoformat(value["dateTime"])
+        except ValueError:
+            return None
+        if moment.tzinfo is None:
+            return None
+        return moment.astimezone(zone).isoformat(), False
+    if isinstance(value.get("date"), str):
+        try:
+            return date.fromisoformat(value["date"]).isoformat(), True
+        except ValueError:
+            return None
+    return None
+
+
+def _meet_url(raw: Mapping[str, Any]) -> str | None:
+    direct = _text(raw.get("conferenceUrl"))
+    if direct is not None:
+        return direct
+    conference = raw.get("conferenceData")
+    if not isinstance(conference, Mapping):
+        return None
+    entry = conference.get("videoEntryPoint")
+    return _text(entry.get("uri")) if isinstance(entry, Mapping) else None
+
+
+def _text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
 
 
 def gmail_search_ids(response: Any) -> tuple[list[str], list[str]] | None:
@@ -446,3 +659,80 @@ def _joined_text(blocks: list[Any]) -> str | None:
             return None
         parts.append(value)
     return "".join(parts)
+
+
+# ---- WebSearch (plan phase 3, § 1.3 bis; D-069) ----------------------------------
+
+MAX_TITLE_LENGTH = 200
+_WEB_SCHEMES = frozenset({"http", "https"})
+_WWW_PREFIX = "www."
+
+
+@dataclass(frozen=True)
+class WebResult:
+    """One headline of a web search: the title as plain text, its link, and the source's hostname
+    (without ``www.``). The search gives no date."""
+
+    title: str
+    url: str
+    source: str
+
+
+def web_search_results(response: Any, *, limit: int) -> tuple[WebResult, ...] | None:
+    """The headlines of a ``WebSearch`` response, in order, at most ``limit``. Never raises.
+
+    Only the ``dict`` elements of ``results`` count, and of each one its ``content`` pairs. The
+    ``str`` elements are the generated summary and are always ignored (D-069). Links that are not
+    http or https, or have no host, are dropped; so are empty titles and repeated URLs. Titles are
+    kept as plain text (line breaks collapsed, cut to 200 characters). Returns None when the
+    response has no ``results`` list, so the caller can mark the topic as unreadable.
+    """
+    try:
+        return _web_results(response, limit)
+    except Exception:
+        return None
+
+
+def _web_results(response: Any, limit: int) -> tuple[WebResult, ...] | None:
+    if not isinstance(response, Mapping):
+        return None
+    results = response.get("results")
+    if not isinstance(results, list):
+        return None
+    found: list[WebResult] = []
+    seen: set[str] = set()
+    for element in results:
+        if not isinstance(element, Mapping) or not isinstance(element.get("content"), list):
+            continue
+        for item in element["content"]:
+            if len(found) >= limit:
+                return tuple(found)
+            result = _web_result(item)
+            if result is None or result.url in seen:
+                continue
+            seen.add(result.url)
+            found.append(result)
+    return tuple(found)
+
+
+def _web_result(item: object) -> WebResult | None:
+    if not isinstance(item, Mapping):
+        return None
+    title, url = item.get("title"), item.get("url")
+    if not isinstance(title, str) or not isinstance(url, str):
+        return None
+    url = url.strip()
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in _WEB_SCHEMES or not host:
+        return None
+    text = " ".join(title.split())[:MAX_TITLE_LENGTH]
+    if not text:
+        return None
+    source = host.lower()
+    if source.startswith(_WWW_PREFIX):
+        source = source[len(_WWW_PREFIX) :]
+    return WebResult(title=text, url=url, source=source)
