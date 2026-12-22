@@ -1,6 +1,6 @@
 # Fase 3 — Calendario y noticias · Plan de implementación
 
-Fecha: 2026-12-19 · Estado: aprobado por el usuario (2026-12-19) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 3 · Decisiones: D-001 a D-064 y D-065 a D-072 (este plan)
+Fecha: 2026-12-19 · Estado: cerrada el 2026-12-22 (PR #43 a `master`; reporte `tools/qa-analysis/reports/phase3-2026-12-22.md`) · Aprobado por el usuario el 2026-12-19 · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 3 · Decisiones: D-001 a D-064 y D-065 a D-072 (este plan)
 
 **Objetivo de la fase:** los paneles de Fechas y Noticias del dashboard se llenan con datos reales. Fechas muestra los próximos 7 días de los calendarios visibles y Jarvis crea y edita eventos por orden, con deshacer y con el panel actualizado al instante. Noticias muestra 3 titulares con enlace por tema, sacados de la búsqueda web, sin análisis.
 
