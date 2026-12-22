@@ -480,3 +480,28 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - `always_important` empieza vacío. El usuario agrega remitentes o dominios (por ejemplo, el de una institución) editando `reglas-correo.yaml` o con una orden a Jarvis, que la convierte en una propuesta de regla que el usuario acepta. Un correo que coincide se clasifica siempre como importante.
   - Hay reglas de **etiquetas propias** (`labels`): cada una asocia una etiqueta de Gmail del usuario a remitentes, dominios o asuntos. Jarvis aplica la etiqueta al correo que coincide, con deshacer. Se configuran igual (archivo u orden con propuesta).
   - Clasificar no agrega etiquetas por clase (no hay "Jarvis/Informativo" ni similares): informativo → leído, basura → papelera, importante y dudoso no se tocan. Las únicas etiquetas son las propias del usuario.
+
+### D-079 · En production, el correo solo se escribe sobre mensajes que Jarvis observó
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Contexto: Con `mail` liberado, el filtro no comprobaba el destino de las escrituras de Gmail en production (`tools/filter.py`).
+- Decisión: Una escritura de Gmail en production se permite solo si su `messageId` o `threadId` apareció en una lectura de triage o de limpieza de la misma pasada. Solo se admiten papelera y restaurar, marcar leído o no leído (`UNREAD`) y agregar o quitar una etiqueta propia que figure en las reglas `labels` del perfil. Las etiquetas de sistema siguen rechazadas. `create_label` queda fuera en la v1. Mismo patrón que D-064 y D-070.
+
+### D-080 · Las reglas de correo se aplican en código y el modelo solo clasifica metadatos
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: `reglas-correo.yaml` se evalúa en Python primero. Lo que no resuelve lo clasifica Haiku en el contexto `mail` (sin herramientas de conector) viendo solo remitente, asunto, fragmento, fecha y categoría de Gmail, nunca el cuerpo completo. El modelo devuelve la clase con la herramienta local `mail_classes` (esquema cerrado). Las escrituras las arma el backend en un lote exacto (D-055); el modelo nunca decide una llamada de Gmail.
+
+### D-081 · A la papelera solo con dos señales de basura
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Un correo va a la papelera automáticamente solo si una regla `junk` lo marca, o si el modelo dice basura y Gmail lo tiene en Promociones o Spam. Sin la segunda señal, o si coincide con `always_important` o `labels`, no va a la papelera (queda dudoso o en su clase de regla). Todo envío a la papelera tiene deshacer y se reporta.
+
+### D-082 · Los dudosos son preguntas en Acciones y resolverlas propone una regla
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Tipo de acción nuevo `question` con tres respuestas (importante, informativo, basura). Responder ejecuta la acción con deshacer y crea una propuesta de regla que muestra el cambio exacto; aceptarla escribe `reglas-correo.yaml` de forma atómica con deshacer. El contenido de un correo nunca crea ni cambia una regla sin esa aceptación.
+
+### D-083 · El triage normal procesa solo el correo nuevo desde la última pasada
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Se guarda la marca de la última pasada. La búsqueda es `in:inbox is:unread` desde esa marca, con un máximo de 50 mensajes por pasada; si quedan más, se dice y sigue en el próximo Refresh. Sin pasada previa, el triage espera a la limpieza inicial o procesa los últimos 7 días si el usuario lo pide.
+
+### D-084 · Las etiquetas propias se aplican en código y protegen de la papelera
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Las reglas `labels` se evalúan en Python y son independientes de la clase. Un correo que coincide nunca va a la papelera automáticamente. Una etiqueta se agrega solo si el correo no la tenía, para que la inversa sea exacta. Las reglas `labels` y `always_important` se agregan por archivo o por una orden que crea una propuesta (herramienta local `mail_rule_propose`, no disponible en el contexto `mail`).
