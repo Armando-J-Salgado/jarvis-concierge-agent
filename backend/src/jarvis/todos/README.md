@@ -10,6 +10,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 ## Lecturas de Notion (Refresh)
 
+- Observación de bases (`_observation_fetches`): el store guarda los ids en 32 dígitos; la configuración puede escribirlos con guiones (8-4-4-4-12). Ambos se normalizan antes de comparar, así el Refresh no vuelve a leer las bases observadas (arrastre de la fase 2).
 - `calls.py`: las llamadas exactas (`todos_query`, `projects_query`, `fetch_call`, `update_call`). Las formas son las capturadas en el sandbox (plan § 1.4). La paginación usa `data.start_cursor`.
 - `service.py` → `TodosService.refresh()`: un lote exacto con una consulta de TO-DOs y otra de Projects (no terminados, `limit 100`). Mientras `has_more`, un lote más por página con el `next_cursor`. Tope de 50 páginas.
 - Si una base o su data source no están observados en el almacén **de su perfil**, el primer lote empieza con un `notion-fetch` de esa base (plan § 6). Staging usa `observed_resources`; production, `production_observed_resources` (D-064), así que un ID observado en el sandbox no sirve en production.

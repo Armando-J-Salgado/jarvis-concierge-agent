@@ -460,3 +460,32 @@ async def test_failed_first_read_is_stale_without_a_good_read(conn: sqlite3.Conn
     assert panel["stale"] is True
     assert panel["updated_at"] is None
     assert panel["sources_configured"] is True
+
+
+# ---- data source ids with dashes (phase 2 carry-over, plan § 5 step 8) -------------
+
+
+def _dashed(hex_id: str) -> str:
+    """The 8-4-4-4-12 form of a 32-digit id, as a config file may write it."""
+    return f"{hex_id[:8]}-{hex_id[8:12]}-{hex_id[12:16]}-{hex_id[16:20]}-{hex_id[20:]}"
+
+
+async def test_observed_bases_are_not_fetched_again_when_the_config_has_dashes(
+    conn: sqlite3.Connection,
+) -> None:
+    _observe_all(conn)
+    base = sources()
+    assert base.todos is not None and base.projects is not None
+    dashed_todos = base.todos.model_copy(update={"data_source_id": _dashed(TODO_DS)})
+    dashed_projects = base.projects.model_copy(
+        update={"database_id": _dashed(PROJECT_DB), "data_source_id": _dashed(PROJECT_DS)}
+    )
+    harness = Harness(
+        conn,
+        FakeClock(),
+        sources=base.model_copy(update={"todos": dashed_todos, "projects": dashed_projects}),
+    )
+
+    await harness.service.refresh()
+
+    assert [call.name for call in harness.exact.batches[0]] == [NOTION_QUERY_DATA_SOURCES] * 2
