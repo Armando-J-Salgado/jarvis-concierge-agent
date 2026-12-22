@@ -7,8 +7,10 @@ events on the bus:
 - ``Status``, ``Text``, ``ToolUse``, ``Quota``, ``Done`` and ``Error`` from the brain map to the
   matching event. A brain or service exception becomes a generic ``internal_error`` (its text
   is never sent) and the worker keeps running.
-- The ``action`` events of an order carry its ``command_id``: the worker sets the ContextVar
-  ``current_command_id`` while the job runs, and the bus publisher in ``app.py`` reads it.
+- The ``action`` events of an order carry its ``command_id``: the worker sets the order in
+  progress (``current_command_id``) while the job runs, and the bus publisher in ``app.py`` reads
+  it. It is a plain holder, not a ContextVar: the SDK's hook task is created when its client
+  connects and keeps the value of that moment, so a ContextVar would name an old order (F-04).
 - An undo, accept or reject that the service refused with a reason that changed nothing
   (``NO_TRANSITION_REASONS``, or the guard's ``internal_error`` without status) becomes an
   ``error`` of kind ``action_rejected``. A refusal that
@@ -23,7 +25,6 @@ When the queue drains, the worker emits ``status idle`` with ``command_id: null`
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Protocol
@@ -73,12 +74,19 @@ NO_TRANSITION_REASONS: frozenset[str] = frozenset(
 # The service's own guard answers it with no status; a transition always carries one.
 INTERNAL_REASON = "internal_error"
 
-_CURRENT_COMMAND: ContextVar[str | None] = ContextVar("jarvis_command_id", default=None)
+
+class _OrderInProgress:
+    """The command id of the job the single worker runs now (None when it runs none)."""
+
+    command_id: str | None = None
+
+
+_IN_PROGRESS = _OrderInProgress()
 
 
 def current_command_id() -> str | None:
     """The order being processed, or ``None`` outside an order."""
-    return _CURRENT_COMMAND.get()
+    return _IN_PROGRESS.command_id
 
 
 class QueueFullError(Exception):
@@ -172,7 +180,8 @@ class CommandQueue:
         while True:
             job = await self._jobs.get()
             self._running = True
-            token = _CURRENT_COMMAND.set(job.command_id)
+            previous = _IN_PROGRESS.command_id
+            _IN_PROGRESS.command_id = job.command_id
             try:
                 await job.work()
             except Exception as exc:
@@ -189,14 +198,14 @@ class CommandQueue:
                     )
                 )
             finally:
-                _CURRENT_COMMAND.reset(token)
+                _IN_PROGRESS.command_id = previous
                 self._running = False
                 self._jobs.task_done()
                 if self._jobs.empty():
                     self._publish_idle()
 
     async def _run_order(self, text: str) -> None:
-        command_id = _CURRENT_COMMAND.get()
+        command_id = current_command_id()
         async for event in self._brain.run(BrainRequest(text=text)):
             self._publish(_translate(event, command_id, self._clock()))
 
@@ -209,7 +218,7 @@ class CommandQueue:
         if isinstance(outcome, ActionOutcome) and _refused_without_transition(outcome):
             self._publish(
                 ErrorEvent(
-                    command_id=_CURRENT_COMMAND.get(),
+                    command_id=current_command_id(),
                     ts=self._clock(),
                     payload=ErrorPayload(
                         kind=ACTION_REJECTED_KIND,

@@ -25,6 +25,7 @@ from jarvis.tools.model import (
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
+    EVENT_PROPOSE,
     GMAIL_LABEL_MESSAGE,
     GMAIL_PREFIX,
     NOTION_CREATE_PAGES,
@@ -1128,3 +1129,88 @@ def test_staging_rejects_an_edit_outside_the_sandbox() -> None:
 
     assert decision.allow is False
     assert decision.rule == "profile"
+
+
+# ---- event proposals (D-052): the creation's destination rules, applied when proposed ----------
+
+PROPOSAL = {
+    "summary": "Team sync",
+    "startTime": "2026-12-23T10:00:00-06:00",
+    "endTime": "2026-12-23T10:30:00-06:00",
+    "attendees": [{"email": "ana@example.com"}],
+}
+
+
+def test_proposal_on_the_sandbox_calendar_is_allowed_in_staging() -> None:
+    call = ToolCall(EVENT_PROPOSE, {**PROPOSAL, "calendarId": "sandbox-cal"})
+
+    assert _filter().decide(call, _chat()).allow is True
+
+
+def test_proposal_outside_the_staging_sandbox_is_rejected_when_proposed() -> None:
+    call = ToolCall(EVENT_PROPOSE, {**PROPOSAL, "calendarId": "personal-cal"})
+
+    decision = _filter().decide(call, _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_proposal_without_calendar_id_is_rejected_in_staging() -> None:
+    call = ToolCall(EVENT_PROPOSE, PROPOSAL)
+
+    assert _filter().decide(call, _chat()).allow is False
+
+
+def test_proposal_in_production_without_the_calendar_release_is_rejected() -> None:
+    call = ToolCall(EVENT_PROPOSE, PROPOSAL)
+
+    decision = _filter().decide(call, _chat("production"))
+
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_proposal_in_production_with_the_release_goes_to_the_primary_calendar_only() -> None:
+    primary = ToolCall(EVENT_PROPOSE, PROPOSAL)
+    other = ToolCall(EVENT_PROPOSE, {**PROPOSAL, "calendarId": "personal-cal"})
+    filter_ = _filter(_releases(Capability.CALENDAR))
+
+    assert filter_.decide(primary, _chat("production")).allow is True
+    assert filter_.decide(other, _chat("production")).allow is False
+
+
+def test_proposal_without_guests_is_rejected_by_the_guard() -> None:
+    call = ToolCall(EVENT_PROPOSE, {**PROPOSAL, "attendees": []})
+
+    decision = _filter().decide(call, _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_proposal_is_not_allowed_in_the_news_context() -> None:
+    call = ToolCall(EVENT_PROPOSE, {**PROPOSAL, "calendarId": "sandbox-cal"})
+
+    assert _filter().decide(call, _news()).allow is False
+
+
+def test_direct_create_with_a_field_outside_the_allow_list_is_rejected() -> None:
+    call = ToolCall(
+        CALENDAR_CREATE_EVENT,
+        {"calendarId": "sandbox-cal", "summary": "x", "recurrence": ["RRULE:FREQ=DAILY"]},
+    )
+
+    decision = _filter().decide(call, _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_exact_create_with_a_field_outside_the_allow_list_is_rejected() -> None:
+    call = ToolCall(
+        CALENDAR_CREATE_EVENT,
+        {"calendarId": "sandbox-cal", "summary": "x", "visibility": "private"},
+    )
+
+    assert _filter().decide(call, _exact(call)).allow is False

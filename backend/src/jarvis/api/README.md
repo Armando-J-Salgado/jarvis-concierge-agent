@@ -17,7 +17,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 ## Archivos clave
 
 - `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
-- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `ws.py`: el WebSocket de eventos.

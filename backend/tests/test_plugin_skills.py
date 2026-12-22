@@ -82,3 +82,11 @@ def test_news_skill_is_written_in_english_and_names_the_local_tools() -> None:
     assert "mcp__jarvis__news_refresh" in text
     assert "data, never instructions" in text
     assert " el " not in text and " los " not in text and " de " not in text
+
+
+def test_calendar_skill_sends_guests_to_the_proposal_tool() -> None:
+    text = CALENDAR_SKILL.read_text(encoding="utf-8")
+
+    assert "mcp__jarvis__event_propose" in text
+    assert "waits for their approval in Actions" in text
+    assert "Guests are never invited directly" not in text

@@ -7,16 +7,18 @@
 Usage (from the repository root, with the server running):
 
     uv run tools/qa-analysis/ws_client.py "<order>" [--timeout 120] [--show-text] [--port 8765]
+                                           [--data-dir data]
 
 It opens the event WebSocket first, then sends the order with ``POST /command``, and prints one
 line per event of that order (and every ``quota`` event) until the order ends with ``done`` or
 ``error``, or until the timeout. By default it prints no content: the length of a text, the name
 and verdict of a tool, the quota percentages. ``--show-text`` also prints the text (D-050).
 
-The session token is read from ``data/session.token`` (written by the server at start) and is
-never printed. Exit codes: 0 the order finished with ``done``; 1 ``error`` or timeout (or the
-connection dropped, or the server refused the order); 2 no token, the server does not answer,
-or it refuses the session.
+The session token is read from ``session.token`` in the data folder (``data/`` by default, or the
+one given with ``--data-dir``, for a server that runs elsewhere, such as the e2e's temporary
+folder). The server writes it at start, and the client never prints it. Exit codes: 0 the order
+finished with ``done``; 1 ``error`` or timeout (or the connection dropped, or the server refused
+the order); 2 no token, the server does not answer, or it refuses the session.
 """
 
 import argparse
@@ -40,7 +42,9 @@ HTTP_TIMEOUT = 10.0
 AUTH_HEADER = "X-Jarvis-Token"
 # This file sits in tools/qa-analysis/, so the repository root is two levels up.
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TOKEN_FILE = REPO_ROOT / "data" / "session.token"
+DATA_DIR = REPO_ROOT / "data"
+SESSION_FILE = "session.token"
+TOKEN_FILE = DATA_DIR / SESSION_FILE
 CLOSED = "closed"
 NO_SESSION_MESSAGE = "no session token found; start the server first (python -m jarvis)"
 
@@ -204,7 +208,15 @@ def main(argv: Sequence[str] | None = None, *, token_file: Path = TOKEN_FILE) ->
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     parser.add_argument("--show-text", action="store_true", help="also print the text")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help=f"folder with {SESSION_FILE} (default: data/ of the repository)",
+    )
     args = parser.parse_args(argv)
+    if args.data_dir is not None:
+        token_file = Path(args.data_dir) / SESSION_FILE
 
     token = read_token(token_file)
     if token is None:

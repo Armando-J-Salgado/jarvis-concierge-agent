@@ -4,6 +4,8 @@ import pytest
 
 from jarvis.tools.guards import (
     attendee_guard,
+    calendar_create_guard,
+    calendar_proposal_guard,
     calendar_update_guard,
     combined,
     delete_event_guard,
@@ -338,3 +340,110 @@ def test_calendar_update_guard_rejects_malformed_values() -> None:
             {"eventId": "evt", "calendarId": 9, "summary": "x"}, CHAT, _never_owned
         )
     )
+
+
+# ---- calendar creation and proposals (D-052, D-055, plan § 1.3) ---------------
+
+CREATE_INPUT: dict[str, Any] = {
+    "summary": "Team sync",
+    "startTime": "2026-12-23T10:00:00-06:00",
+    "endTime": "2026-12-23T10:30:00-06:00",
+}
+PROPOSAL_INPUT: dict[str, Any] = {**CREATE_INPUT, "attendees": [{"email": "ana@example.com"}]}
+
+
+def test_create_guard_allows_the_fields_the_skill_uses() -> None:
+    value = {
+        **CREATE_INPUT,
+        "allDay": False,
+        "timeZone": "America/El_Salvador",
+        "location": None,
+        "description": "",
+        "addGoogleMeetUrl": True,
+        "calendarId": "sandbox-cal",
+        "notificationLevel": "NONE",
+    }
+
+    assert calendar_create_guard(value, CHAT, _never_owned) is None
+
+
+@pytest.mark.parametrize("field", ["attendeeEmails", "recurrence", "reminders", "visibility"])
+def test_create_guard_rejects_fields_outside_the_allow_list(field: str) -> None:
+    assert _is_denied(calendar_create_guard({**CREATE_INPUT, field: "x"}, CHAT, _never_owned))
+
+
+def test_create_guard_rejects_guests_in_chat_but_not_in_exact() -> None:
+    assert _is_denied(calendar_create_guard(PROPOSAL_INPUT, CHAT, _never_owned))
+    assert calendar_create_guard(PROPOSAL_INPUT, EXACT, _never_owned) is None
+
+
+def test_proposal_guard_allows_a_full_proposal_in_chat() -> None:
+    value = {**PROPOSAL_INPUT, "addGoogleMeetUrl": True, "calendarId": "sandbox-cal"}
+
+    assert calendar_proposal_guard(value, CHAT, _never_owned) is None
+
+
+def test_proposal_guard_accepts_guests_given_as_text() -> None:
+    value = {**CREATE_INPUT, "attendees": ["ana@example.com", "luis@example.com"]}
+
+    assert calendar_proposal_guard(value, CHAT, _never_owned) is None
+
+
+def test_proposal_guard_rejects_notification_level_so_the_connector_default_applies() -> None:
+    value = {**PROPOSAL_INPUT, "notificationLevel": "NONE"}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+@pytest.mark.parametrize("attendees", [None, [], "ana@example.com", [7], ["ana.example.com"]])
+def test_proposal_guard_needs_at_least_one_well_formed_guest(attendees: Any) -> None:
+    value = {**CREATE_INPUT, "attendees": attendees}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+@pytest.mark.parametrize("summary", [None, "", "   ", 5])
+def test_proposal_guard_needs_a_title(summary: Any) -> None:
+    value = {**PROPOSAL_INPUT, "summary": summary}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+def test_proposal_guard_rejects_an_end_that_is_not_after_the_start() -> None:
+    value = {**PROPOSAL_INPUT, "endTime": "2026-12-23T09:00:00-06:00"}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+def test_proposal_guard_rejects_a_timed_event_with_a_date_only_start() -> None:
+    value = {**PROPOSAL_INPUT, "startTime": "2026-12-23", "endTime": "2026-12-24"}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+def test_proposal_guard_allows_an_all_day_proposal_with_dates_only() -> None:
+    value = {
+        **PROPOSAL_INPUT,
+        "allDay": True,
+        "startTime": "2026-12-24",
+        "endTime": "2026-12-25",
+    }
+
+    assert calendar_proposal_guard(value, CHAT, _never_owned) is None
+
+
+def test_proposal_guard_rejects_an_all_day_proposal_with_times() -> None:
+    value = {**PROPOSAL_INPUT, "allDay": True}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+def test_proposal_guard_rejects_a_naive_start_mixed_with_an_offset_end() -> None:
+    value = {**PROPOSAL_INPUT, "startTime": "2026-12-23T10:00:00"}
+
+    assert _is_denied(calendar_proposal_guard(value, CHAT, _never_owned))
+
+
+@pytest.mark.parametrize("field", ["attendeeEmails", "recurrence", "addedAttendees", "eventId"])
+def test_proposal_guard_rejects_fields_outside_the_proposal_list(field: str) -> None:
+    assert _is_denied(calendar_proposal_guard({**PROPOSAL_INPUT, field: "x"}, CHAT, _never_owned))

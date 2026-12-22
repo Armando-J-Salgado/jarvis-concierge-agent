@@ -5,7 +5,9 @@ of the order, or ``{regex: ...}`` (searched in the text). ``steps`` is a list of
 
 - ``text: "..."``: a ``Text`` event.
 - ``tool: {name, input, response}``: a tool call. It goes through the same ``ToolGate`` as the
-  SDK's hooks; ``post_tool_use`` runs only if it is allowed (no execution happens here).
+  SDK's hooks; ``post_tool_use`` runs only if it is allowed. A local tool (``mcp__jarvis__``)
+  without a ``response`` runs its injected handler instead, as the SDK would (D-052: a proposal
+  registers itself through its handler). Without a handler, nothing runs.
 - ``quota: {five_hour_pct, seven_day_pct, five_hour_resets_at, seven_day_resets_at}``: a ``Quota``.
 - ``error: {kind, message}``: an ``Error``; the turn ends there.
 
@@ -17,7 +19,7 @@ The fake never reads a real connector and never touches the Agent SDK.
 """
 
 import re
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -40,8 +42,10 @@ from jarvis.brain.base import (
     run_missing_once_more,
 )
 from jarvis.brain.hooks import ExactCollector, OnExecuted, ToolGate, drain_exact
+from jarvis.brain.local_tools import LocalHandlers
 from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Context, ExactBudget, FilterContext, ToolCall
+from jarvis.tools.names import LOCAL_PREFIX
 from jarvis.tools.provenance import Provenance
 
 FALLBACK_FILE = "exact.yaml"
@@ -171,9 +175,14 @@ class FakeBrain:
         provenance: Provenance,
         *,
         on_executed: OnExecuted | None = None,
+        local_handlers: LocalHandlers | None = None,
     ) -> None:
         self._dir = cassette_dir
         self._gate = ToolGate(tool_filter, provenance, on_executed=on_executed)
+        # Keyed by the full name the model sees (``mcp__jarvis__<name>``), as the filter does.
+        self._local: dict[str, Any] = {
+            LOCAL_PREFIX + name: handler for name, handler in (local_handlers or {}).items()
+        }
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
         async for event in self._turn(request, None):
@@ -208,14 +217,14 @@ class FakeBrain:
         # Lazy, like the real brain: each event is yielded before the next step runs, so a
         # tool's post_tool_use (and its on_executed) happens after the consumer got its ToolUse.
         try:
-            for event in self._events(request, collector):
+            async for event in self._events(request, collector):
                 yield event
         except Exception:
             yield Error(kind="internal_error", message="the fake brain failed")
 
-    def _events(
+    async def _events(
         self, request: BrainRequest, collector: ExactCollector | None
-    ) -> Iterator[BrainEvent]:
+    ) -> AsyncIterator[BrainEvent]:
         yield Status(state="thinking")
         try:
             loaded = _load(self._dir)
@@ -242,7 +251,8 @@ class FakeBrain:
             if step.text is not None:
                 yield Text(delta=step.text)
             elif step.tool is not None:
-                yield from self._tool(step.tool, ctx, collector)
+                async for event in self._tool(step.tool, ctx, collector):
+                    yield event
             elif step.quota is not None:
                 yield Quota(info=_quota(step.quota))
             elif step.error is not None:
@@ -250,9 +260,9 @@ class FakeBrain:
                 return
         yield Done(session_id=None)
 
-    def _tool(
+    async def _tool(
         self, step: _ToolStep, ctx: FilterContext, collector: ExactCollector | None
-    ) -> Iterator[BrainEvent]:
+    ) -> AsyncIterator[BrainEvent]:
         call = ToolCall(name=step.name, input=step.input)
         chosen, decision = self._gate.decide(call, ctx)
         yield Status(state="acting")
@@ -261,7 +271,11 @@ class FakeBrain:
         )
         # Runs when the consumer asks for the next event: the ToolUse has already been received.
         if decision.allow:
-            self._gate.post_tool_use(chosen, step.response, ctx, collector)
+            response = step.response
+            handler = self._local.get(chosen.name)
+            if handler is not None and "response" not in step.model_fields_set:
+                response = await handler(dict(chosen.input))
+            self._gate.post_tool_use(chosen, response, ctx, collector)
 
 
 def _select(loaded: _Loaded, text: str) -> _Cassette | None:

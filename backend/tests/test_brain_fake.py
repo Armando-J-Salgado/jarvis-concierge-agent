@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Any
 
+from support_actions import write_cassette
 from support_brain import FilterKit, build_filter_kit
 
 from jarvis.brain.base import (
@@ -21,6 +22,7 @@ from jarvis.tools.model import Context, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_PREFIX,
+    EVENT_PROPOSE,
     GMAIL_PREFIX,
     TODOS_LIST,
 )
@@ -436,3 +438,93 @@ async def test_exact_fallback_answers_by_calendar_and_page(tmp_path: Path) -> No
     assert results[0].response == {"events": [{"id": "first"}], "nextPageToken": "tok"}
     assert results[1].response == {"events": [{"id": "second"}]}
     assert results[2].response == {"events": []}
+
+
+# ---- local tools with an injected handler (a proposal runs its handler, D-052) -------------
+
+PROPOSAL_INPUT: dict[str, Any] = {
+    "calendarId": "sandbox-cal",
+    "summary": "Team sync",
+    "startTime": "2026-12-23T10:00:00-06:00",
+    "endTime": "2026-12-23T10:30:00-06:00",
+    "attendees": [{"email": "ana@example.com"}],
+}
+
+
+def _proposal_cassette(directory: Path, *, response: Any = None, with_response: bool) -> None:
+    step: dict[str, Any] = {"name": EVENT_PROPOSE, "input": PROPOSAL_INPUT}
+    if with_response:
+        step["response"] = response
+    write_cassette(
+        directory,
+        "propose.yaml",
+        {"match": "propon reunion", "steps": [{"tool": step}, {"text": "listo"}]},
+    )
+
+
+async def test_a_local_step_without_a_response_runs_its_injected_handler(tmp_path: Path) -> None:
+    kit = build_filter_kit()
+    _proposal_cassette(tmp_path, with_response=False)
+    seen: list[dict[str, Any]] = []
+
+    async def handler(arguments: dict[str, Any]) -> Any:
+        seen.append(arguments)
+        return {"text": "proposal registered"}
+
+    brain = FakeBrain(
+        tmp_path,
+        kit.tool_filter,
+        kit.provenance,
+        local_handlers={"event_propose": handler},
+    )
+    events = await _collect(brain, BrainRequest(text="propon reunion"))
+
+    assert seen == [PROPOSAL_INPUT]
+    assert [use.allowed for use in _tool_uses(events)] == [True]
+
+
+async def test_a_local_step_with_a_response_does_not_run_the_handler(tmp_path: Path) -> None:
+    kit = build_filter_kit()
+    _proposal_cassette(tmp_path, response={"text": "from the cassette"}, with_response=True)
+    seen: list[dict[str, Any]] = []
+
+    async def handler(arguments: dict[str, Any]) -> Any:
+        seen.append(arguments)
+        return {}
+
+    brain = FakeBrain(
+        tmp_path,
+        kit.tool_filter,
+        kit.provenance,
+        local_handlers={"event_propose": handler},
+    )
+    await _collect(brain, BrainRequest(text="propon reunion"))
+
+    assert seen == []
+
+
+async def test_a_rejected_proposal_does_not_run_its_handler(tmp_path: Path) -> None:
+    kit = build_filter_kit()
+    _proposal_cassette(tmp_path, with_response=False)
+    seen: list[dict[str, Any]] = []
+
+    async def handler(arguments: dict[str, Any]) -> Any:
+        seen.append(arguments)
+        return {}
+
+    # Production without the calendar release: the filter rejects the proposal before the handler.
+    cassette = tmp_path / "propose.yaml"
+    cassette.write_text(
+        cassette.read_text(encoding="utf-8").replace("steps:", "profile: production\nsteps:"),
+        encoding="utf-8",
+    )
+    brain = FakeBrain(
+        tmp_path,
+        kit.tool_filter,
+        kit.provenance,
+        local_handlers={"event_propose": handler},
+    )
+    events = await _collect(brain, BrainRequest(text="propon reunion"))
+
+    assert seen == []
+    assert [use.allowed for use in _tool_uses(events)] == [False]
