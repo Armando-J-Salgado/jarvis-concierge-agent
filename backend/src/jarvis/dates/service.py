@@ -5,9 +5,9 @@ The Refresh is an exact batch in two steps (D-055): ``list_calendars`` first, th
 calendar that fails keeps its error and no events; the others are still shown. A failed
 ``list_calendars`` leaves the cache as it was.
 
-A write of the calendar (create, or its inverse, a delete) updates the cache at once from the
-answer of the write (D-071): it adds the event when it falls inside the window, and removes it
-when it is deleted. Nothing here logs titles, descriptions or emails (D-050): counts and codes only.
+A write of the calendar updates the cache at once from the answer of the write (D-071): a create
+adds its event when it falls inside the window, an edit replaces it (and may move it out), and a
+delete removes it. Nothing here logs titles, descriptions or emails (D-050): counts and codes only.
 """
 
 import logging
@@ -35,7 +35,7 @@ from jarvis.dates.model import (
 from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload
 from jarvis.store.repositories import CacheRepository
 from jarvis.tools.model import ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT
+from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT, CALENDAR_UPDATE_EVENT
 from jarvis.tools.responses import (
     CalendarEntry,
     CalendarEvent,
@@ -118,6 +118,21 @@ class DatesService:
         """The id of the user's own calendar, as the last Refresh saw it (D-072)."""
         snapshot = self._load()
         return snapshot.principal_id if snapshot is not None else None
+
+    def zone(self) -> tzinfo:
+        """The zone of the principal calendar (D-073), or the default one before any Refresh."""
+        snapshot = self._load()
+        return zone_for(snapshot.timezone if snapshot is not None else None)[1]
+
+    def cached_event(self, calendar_id: str, event_id: str) -> CalendarEvent | None:
+        """The cached event of a (calendar, event) pair, with the principal alias (D-072)."""
+        snapshot = self._load()
+        if snapshot is None:
+            return None
+        return next(
+            (e for e in snapshot.events if _is_same_event(e, event_id, calendar_id, snapshot)),
+            None,
+        )
 
     # ---- Refresh (D-055, D-067) --------------------------------------------
 
@@ -215,10 +230,13 @@ class DatesService:
     # ---- writes update the cache at once (D-071) ---------------------------
 
     def note_write(self, call: ToolCall, response: Any) -> None:
-        """After a calendar write: a create adds its event, a delete removes it. Never raises."""
+        """After a calendar write: a create adds its event, an edit replaces it, a delete removes
+        it. Never raises."""
         try:
             if call.name == CALENDAR_CREATE_EVENT:
                 self._add_created(call, response)
+            elif call.name == CALENDAR_UPDATE_EVENT:
+                self._replace_edited(call, response)
             elif call.name == CALENDAR_DELETE_EVENT:
                 self._remove_deleted(call, response)
         except Exception as exc:
@@ -251,6 +269,33 @@ class DatesService:
             e for e in snapshot.events if not _is_same_event(e, event.id, calendar.id, snapshot)
         ]
         self._store_events(snapshot, [*kept, event])
+
+    def _replace_edited(self, call: ToolCall, response: Any) -> None:
+        """An edit replaces its event: the old entry goes, and the new one stays only while it is
+        inside the window (an edit can move it out of the window)."""
+        snapshot = self._load()
+        if snapshot is None:
+            return
+        zone = zone_for(snapshot.timezone)[1]
+        calendar = _calendar_of(snapshot, calendar_written_to(call.input, response))
+        if calendar is None:
+            return
+        event = calendar_event(
+            response, calendar_id=calendar.id, calendar_name=calendar.name, zone=zone
+        )
+        if event is None:
+            return
+        window = Window(
+            datetime.fromisoformat(snapshot.window_start),
+            datetime.fromisoformat(snapshot.window_end),
+        )
+        kept = [
+            e for e in snapshot.events if not _is_same_event(e, event.id, calendar.id, snapshot)
+        ]
+        events = [*kept, event] if overlaps(event, window, zone) else kept
+        updated = sort_events(events)
+        if tuple(updated) != snapshot.events:
+            self._store_events(snapshot, updated)
 
     def _remove_deleted(self, call: ToolCall, response: Any) -> None:
         snapshot = self._load()

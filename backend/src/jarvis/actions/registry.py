@@ -25,6 +25,7 @@ from jarvis.tools.names import (
     TODO_SET_STATUS,
     TODOS_REFRESH,
 )
+from jarvis.tools.photos import EventPhoto, EventPhotoLookup
 from jarvis.tools.responses import CALENDAR_PRIMARY, canonical_calendar_id
 
 Clock = Callable[[], datetime]
@@ -174,15 +175,18 @@ class ActionsRegistry:
         publish: Publisher | None = None,
         describe_write: Describer | None = None,
         principal: Callable[[], str | None] | None = None,
+        previous_photo: EventPhotoLookup | None = None,
     ) -> None:
         """``principal`` gives the id of the user's own calendar when it is known (D-072), so that
-        "primary" and that id count as the same calendar. Without it, "primary" is only itself."""
+        "primary" and that id count as the same calendar. Without it, "primary" is only itself.
+        ``previous_photo`` reads the photo of an event before an edit, for its inverse (D-068)."""
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
         self._describe_write = describe_write
         self._principal = principal
+        self._previous_photo = previous_photo
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -211,7 +215,7 @@ class ActionsRegistry:
             return
         if is_connector_error(response):
             return
-        inverse = _inverse_of(spec, call, response)
+        inverse = self._inverse_at_record(spec, call, response)
         calendar_id, event_id = _event_pair(inverse)
         record = self._repo.add(
             action_type="executed",
@@ -224,6 +228,25 @@ class ActionsRegistry:
             event_id=event_id,
         )
         self._announce(record)
+
+    def _inverse_at_record(self, spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | None:
+        """The inverse of a chat write, built right after the write. An edit reads the photo the
+        event had before it: the photo is saved after this hook runs (D-068)."""
+        if spec.photo_inverse is None:
+            return _inverse_of(spec, call, response)
+        return spec.photo_inverse(call.input, self._photo_before(call.input))
+
+    def _photo_before(self, tool_input: Mapping[str, Any]) -> EventPhoto | None:
+        calendar = tool_input.get("calendarId")
+        event_id = tool_input.get("eventId")
+        if self._previous_photo is None or not isinstance(event_id, str):
+            return None
+        if calendar is not None and not isinstance(calendar, str):
+            return None
+        try:
+            return self._previous_photo(calendar, event_id)
+        except Exception:
+            return None
 
     def _description_of(self, call: ToolCall, spec: ToolSpec) -> str:
         if self._describe_write is not None:
@@ -290,8 +313,10 @@ class ActionsRegistry:
         return result
 
     def inverse_for(self, call: ToolCall, response: Any) -> ToolCall | None:
+        """The inverse of a call the service ran (accept, partial batch). An edit has none here:
+        the service asks after the write, when the photo before it is gone (D-068)."""
         spec = self._catalog.get(call.name)
-        if spec is None:
+        if spec is None or spec.photo_inverse is not None:
             return None
         return _inverse_of(spec, call, response)
 

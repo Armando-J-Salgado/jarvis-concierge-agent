@@ -24,6 +24,7 @@ from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
     CALENDAR_LIST_CALENDARS,
     CALENDAR_LIST_EVENTS,
+    CALENDAR_UPDATE_EVENT,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "calendar"
@@ -446,3 +447,60 @@ async def test_a_write_response_that_is_not_an_event_is_ignored(conn: sqlite3.Co
     service.note_write(ToolCall("mcp__claude_ai_Gmail__trash_message", {}), {})
 
     assert service.panel_data() == before
+
+
+# ---- edits replace the event at once (D-068, D-071) ----------------------------
+
+
+def _update_call(calendar: str | None, **changes: Any) -> ToolCall:
+    tool_input: dict[str, Any] = {"eventId": "evt_written", **changes}
+    if calendar is not None:
+        tool_input["calendarId"] = calendar
+    return ToolCall(CALENDAR_UPDATE_EVENT, tool_input)
+
+
+async def test_edit_replaces_the_event_in_the_cache_and_publishes(conn: sqlite3.Connection) -> None:
+    service, published = _service(conn, _standard_script())
+    await _refresh(service)
+    service.note_write(_create_call(JARVIS), _event_of("2026-12-27", JARVIS))
+    published.clear()
+    edited = _event_of("2026-12-28", JARVIS) | {"summary": "Renamed placeholder"}
+
+    service.note_write(_update_call(JARVIS, summary="Renamed placeholder"), edited)
+
+    [event] = [e for e in service.panel_data()["events"] if e["id"] == "evt_written"]
+    assert event["title"] == "Renamed placeholder"
+    assert event["start"].startswith("2026-12-28")
+    assert len(_panels(published)) == 1
+
+
+async def test_edit_that_moves_the_event_out_of_the_window_removes_it(
+    conn: sqlite3.Connection,
+) -> None:
+    service, _ = _service(conn, _standard_script())
+    await _refresh(service)
+    service.note_write(_create_call(JARVIS), _event_of("2026-12-27", JARVIS))
+
+    service.note_write(_update_call(JARVIS), _event_of("2027-01-10", JARVIS))
+
+    assert not any(e["id"] == "evt_written" for e in service.panel_data()["events"])
+
+
+async def test_edit_of_an_event_not_yet_cached_adds_it_when_it_is_inside_the_window(
+    conn: sqlite3.Connection,
+) -> None:
+    service, _ = _service(conn, _standard_script())
+    await _refresh(service)
+
+    service.note_write(_update_call(JARVIS), _event_of("2026-12-27", JARVIS))
+
+    assert any(e["id"] == "evt_written" for e in service.panel_data()["events"])
+
+
+def test_edit_without_a_cache_changes_nothing(conn: sqlite3.Connection) -> None:
+    service, published = _service(conn, _standard_script())
+
+    service.note_write(_update_call(JARVIS), _event_of("2026-12-27", JARVIS))
+
+    assert service.panel_data()["events"] == []
+    assert published == []
