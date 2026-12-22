@@ -178,12 +178,14 @@ class ActionsService:
         self._registry.start_exact()
         denied_rule: str | None = None
         brain_error = False
+        tool_uses = 0
         try:
             brain = self._get_brain()
             async for event in brain.run(
                 BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls))
             ):
                 if isinstance(event, ToolUse):
+                    tool_uses += 1
                     if not event.allowed:
                         denied_rule = denied_rule or event.rule
                 elif isinstance(event, Error):
@@ -198,6 +200,7 @@ class ActionsService:
         if brain_error:
             return _ExactRun(ok=False, reason=_BRAIN_ERROR)
         if not _same_calls(executed, calls):
+            self._log_unrun(len(calls), len(executed), tool_uses)
             if executed:
                 return _ExactRun(ok=False, reason=_PARTIAL, executed=executed)
             return _ExactRun(ok=False, reason=_NOT_EXECUTED)
@@ -260,6 +263,17 @@ class ActionsService:
         except Exception as exc:
             self._log_failure("operation", exc)
             return ActionOutcome(ok=False, status=None, reason="internal_error")
+
+    def _log_unrun(self, planned: int, executed: int, tool_uses: int) -> None:
+        """An exact order that did not run all its calls: the counts only, never the calls (D-050).
+        ``tool_uses`` tells whether the model asked for any tool at all."""
+        self._logger.warning(
+            "exact order did not run all its calls",
+            extra={
+                "event": "action",
+                "reason": f"planned={planned} executed={executed} tool_uses={tool_uses}",
+            },
+        )
 
     def _log_failure(self, where: str, exc: BaseException) -> None:
         # The exception name goes in ``reason``: the formatter writes no other field (D-050).

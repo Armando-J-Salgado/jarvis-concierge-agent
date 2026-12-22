@@ -37,7 +37,9 @@ Describer = Callable[[ToolCall], str | None]
 PROPOSAL_TTL = timedelta(hours=24)
 
 ACTIONS_LOGGER = "jarvis.actions"
-_OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
+# The creations that still stand in the calendar. ``undo_failed`` is one of them: a failed undo
+# leaves the event there, so Jarvis still owns it and the undo can be retried (D-037, D-049).
+_OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted", "undo_failed")
 # Local tools that write nothing at once, so the chat hook does not record them. The TO-DO and
 # project tools queue work (plan § 6): their change is recorded once, when the sync writes it
 # (``record_done``). ``event_propose`` only registers a proposal (D-052), which the handler records.

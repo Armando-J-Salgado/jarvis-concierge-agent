@@ -10,6 +10,7 @@ adds its event when it falls inside the window, an edit replaces it (and may mov
 delete removes it. Nothing here logs titles, descriptions or emails (D-050): counts and codes only.
 """
 
+import json
 import logging
 import sqlite3
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -35,7 +36,12 @@ from jarvis.dates.model import (
 from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload
 from jarvis.store.repositories import CacheRepository
 from jarvis.tools.model import ToolCall
-from jarvis.tools.names import CALENDAR_CREATE_EVENT, CALENDAR_DELETE_EVENT, CALENDAR_UPDATE_EVENT
+from jarvis.tools.names import (
+    CALENDAR_CREATE_EVENT,
+    CALENDAR_DELETE_EVENT,
+    CALENDAR_PREFIX,
+    CALENDAR_UPDATE_EVENT,
+)
 from jarvis.tools.responses import (
     CalendarEntry,
     CalendarEvent,
@@ -45,10 +51,13 @@ from jarvis.tools.responses import (
     calendar_list,
     calendar_written_to,
     canonical_calendar_id,
+    learned_principal,
 )
 
 DATES_LOGGER = "jarvis.dates"
 DATES_KEY = "dates"
+# The id of the user's own calendar, learned from an answer to a call aimed at primary (D-072).
+LEARNED_PRINCIPAL_KEY = "dates.principal"
 PANEL_NAME = "dates"
 MAX_PAGES = 3
 READ_FAILED = "read_failed"
@@ -115,9 +124,32 @@ class DatesService:
         }
 
     def principal_id(self) -> str | None:
-        """The id of the user's own calendar, as the last Refresh saw it (D-072)."""
+        """The id of the user's own calendar: as the last Refresh saw it, else as an answer to a
+        call aimed at "primary" named it (D-072). None until one of them is known."""
         snapshot = self._load()
-        return snapshot.principal_id if snapshot is not None else None
+        if snapshot is not None:
+            return snapshot.principal_id
+        return self._learned_principal()
+
+    def learn_principal(self, call: ToolCall, response: Any) -> None:
+        """Learn the id of the user's own calendar from the organizer of an answer to a calendar
+        call aimed at "primary", so that "primary" and that id are the same calendar before any
+        Refresh (D-072). Never raises; the id is never logged (D-050)."""
+        try:
+            if not call.name.startswith(CALENDAR_PREFIX):
+                return
+            email = learned_principal(call.input, response)
+            if email is None or email == self._learned_principal():
+                return
+            self._cache.put(LEARNED_PRINCIPAL_KEY, json.dumps(email))
+            self._logger.info(
+                "calendar of the user learned", extra={"event": "dates", "reason": "principal"}
+            )
+        except Exception as exc:
+            self._logger.error(
+                "could not learn the calendar of the user",
+                extra={"event": "dates", "reason": type(exc).__name__},
+            )
 
     def zone(self) -> tzinfo:
         """The zone of the principal calendar (D-073), or the default one before any Refresh."""
@@ -330,12 +362,26 @@ class DatesService:
         if entry is None:
             return None
         try:
-            return snapshot_from_json(entry.value_json)
+            snapshot = snapshot_from_json(entry.value_json)
         except (ValueError, KeyError, TypeError):
             self._logger.error(
                 "dates cache is damaged", extra={"event": "dates", "reason": "cache"}
             )
             return None
+        if snapshot.principal_id is None and (learned := self._learned_principal()) is not None:
+            # A Refresh that did not name the principal still gets the one a write taught.
+            return replace(snapshot, principal_id=learned)
+        return snapshot
+
+    def _learned_principal(self) -> str | None:
+        entry = self._cache.get(LEARNED_PRINCIPAL_KEY)
+        if entry is None:
+            return None
+        try:
+            value = json.loads(entry.value_json)
+        except ValueError:
+            return None
+        return value if isinstance(value, str) and value else None
 
     def _save(self, snapshot: Snapshot) -> None:
         self._cache.put(DATES_KEY, snapshot_to_json(snapshot))

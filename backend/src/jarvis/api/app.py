@@ -279,6 +279,7 @@ def _build(
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
         registry.record_executed(call, response, ctx)  # reads the photo before the edit first
+        dates.learn_principal(call, response)  # before the photo, which is keyed by it (D-072)
         photos.note(call, response)  # after the registry: the inverse needs the old photo (D-068)
         dates.note_write(call, response)  # also for undo, which runs in an exact batch (D-071)
         if ctx.exact_budget is None:  # a chat order, not a batch (D-057)

@@ -451,3 +451,9 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-22 · Decidió: Claude · Estado: vigente
 - Contexto: En Windows, Python no trae la base de zonas IANA y `ZoneInfo("America/El_Salvador")` falla. El encargo 2a de la fase 3 cayó a un desfase fijo UTC-6, que vale para El Salvador (sin horario de verano) pero no para eventos o calendarios en otras zonas.
 - Decisión: El backend agrega la dependencia `tzdata` (paquete de datos de la PSF, sin código nativo) y usa `ZoneInfo` con la zona que informa el calendario principal. El respaldo, si una zona no existe, es `America/El_Salvador` y no un desfase fijo.
+
+### D-074 · `calendar` liberado en production, solo en el calendario principal
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: La fase 3 se cerró en `master` (#43) con el smoke del Reviewer en verde. En production, crear y editar eventos seguía bloqueado (D-028).
+- Decisión: Se libera la capacidad `calendar` en `config/production/liberaciones.yaml`. Según D-070, las escrituras (crear, editar y deshacer) solo van al calendario principal; los compartidos y los suscritos, como los festivos, solo se leen. Los eventos con invitados siguen pasando por propuesta (D-052). La liberación queda sujeta a un smoke real en el principal: crear un evento de prueba, editarlo y deshacer las dos cosas. Si el smoke falla, se revierte.
+- Resultado (2026-12-22): el primer smoke encontró dos bugs de claves del calendario principal (la edición sin foto y el reintento del deshacer bloqueado), corregidos en `feature/fix-calendar-primary`. El segundo smoke pasó completo en el principal: crear, editar (título y hora), deshacer la edición (valores exactos) y deshacer la creación. No quedó ningún evento de prueba. La liberación queda firme.

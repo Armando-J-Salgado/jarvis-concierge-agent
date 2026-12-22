@@ -22,9 +22,18 @@ from jarvis.tools.photos import (
     photo_from_response,
     photo_to_json,
 )
-from jarvis.tools.responses import calendar_event_id, calendar_written_to, canonical_calendar_id
+from jarvis.tools.responses import (
+    CALENDAR_PRIMARY,
+    calendar_event_id,
+    calendar_written_to,
+    canonical_calendar_id,
+)
 
 PHOTO_TOOLS = frozenset({CALENDAR_GET_EVENT, CALENDAR_CREATE_EVENT, CALENDAR_UPDATE_EVENT})
+
+
+def _aimed_at_primary(calendar_id: str | None) -> bool:
+    return calendar_id is None or calendar_id == CALENDAR_PRIMARY
 
 
 class EventPhotos:
@@ -34,11 +43,17 @@ class EventPhotos:
         self._logger = logging.getLogger(DATES_LOGGER)
 
     def lookup(self, calendar_id: str | None, event_id: str) -> EventPhoto | None:
-        """The photo of an event, or None. A saved photo wins over the cache. Never raises."""
+        """The photo of an event, or None. A saved photo wins over the cache. Never raises.
+
+        A call aimed at "primary" looks under the canonical id, and also under "primary" itself: a
+        photo saved before the principal was known is stored under "primary" (D-072).
+        """
         try:
             principal = self._dates.principal_id()
             key = canonical_calendar_id(calendar_id, principal)
             saved = self._photos.get(key, event_id)
+            if saved is None and key != CALENDAR_PRIMARY and _aimed_at_primary(calendar_id):
+                saved = self._photos.get(CALENDAR_PRIMARY, event_id)
             if saved is not None:
                 try:
                     return photo_from_json(saved)
