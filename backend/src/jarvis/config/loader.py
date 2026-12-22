@@ -5,7 +5,7 @@ that is not valid YAML or does not match its schema raises ``ConfigError`` with 
 file path and the field (D-040). Files are read with ``yaml.safe_load`` only.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from jarvis.config.schemas import (
+    CalendarConfig,
     MailRules,
     NewsInterests,
     NotionSources,
@@ -23,6 +24,7 @@ from jarvis.settings import ConfigError
 
 NOTION_SOURCES_FILE = "fuentes-notion.yaml"
 MAIL_RULES_FILE = "reglas-correo.yaml"
+CALENDAR_FILE = "calendario.yaml"
 NEWS_INTERESTS_FILE = "intereses-noticias.yaml"
 RELEASES_FILE = "liberaciones.yaml"
 SANDBOX_FILE = "sandbox.yaml"
@@ -37,6 +39,7 @@ class ProfileConfig:
     news_interests: NewsInterests
     releases: Releases
     sandbox: Sandbox | None
+    calendar: CalendarConfig = field(default_factory=CalendarConfig)
 
 
 def _format_validation_error(path: Path, exc: ValidationError) -> str:
@@ -82,4 +85,5 @@ def load_profile_config(config_dir: Path, env: Literal["staging", "production"])
         news_interests=_load_model(config_dir, NEWS_INTERESTS_FILE, NewsInterests),
         releases=_load_model(config_dir, RELEASES_FILE, Releases),
         sandbox=(_load_model(config_dir, SANDBOX_FILE, Sandbox) if env == "staging" else None),
+        calendar=_load_model(config_dir, CALENDAR_FILE, CalendarConfig),
     )

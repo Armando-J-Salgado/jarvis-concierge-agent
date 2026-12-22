@@ -311,9 +311,15 @@ class TodosService:
         for config in (self._sources.todos, self._sources.projects):
             if config is None:
                 continue
-            observed = self._observed.has(
-                NOTION_OBSERVER, config.database_id
-            ) and self._observed.has(NOTION_OBSERVER, config.data_source_id)
+            # The store keeps ids in their plain 32-digit form; a config may write them with dashes.
+            database = _plain_id(config.database_id)
+            data_source = _plain_id(config.data_source_id)
+            observed = (
+                database is not None
+                and data_source is not None
+                and self._observed.has(NOTION_OBSERVER, database)
+                and self._observed.has(NOTION_OBSERVER, data_source)
+            )
             if not observed:
                 calls.append(fetch_call(config.database_id))
         return calls
@@ -644,3 +650,11 @@ def _projects_block(projects: Sequence[Project]) -> str:
     for project in projects:
         lines.append(f"- {project.name} (id {project.id}), {project.status or 'unknown status'}")
     return "\n".join(lines)
+
+
+def _plain_id(value: str) -> str | None:
+    """The 32-digit form of a Notion id; None when it is not one (then it counts as unobserved)."""
+    try:
+        return normalize_notion_id(value)
+    except TargetError:
+        return None

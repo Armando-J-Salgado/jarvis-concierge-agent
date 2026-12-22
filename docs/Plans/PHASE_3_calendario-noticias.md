@@ -49,7 +49,7 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 | Principal | `<user_email>` | el `summary` es el correo |
 | Jarvis Test | `<jarvis_test_calendar_id>@group.calendar.google.com` | sandbox de staging |
 
-`list_calendars` no trae `accessRole` ni color. Solo trae `id`, `summary`, `timeZone` y, a veces, `description`.
+`list_calendars` no trae `accessRole` ni color. Solo trae `id`, `summary`, `timeZone` y, a veces, `description`. La forma es `{"calendars": [ ... ]}` (confirmado el 2026-12-22), sin `nextPageToken` con 3 calendarios. El principal es el único cuyo `id` es igual a su `summary`.
 
 ### 1.3 Forma real de las respuestas de Calendar (capturada; IDs como placeholders)
 
@@ -93,6 +93,12 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 **`get_event`**: misma forma que `create_event`, con `start` y `end` en UTC (`Z`), aunque `list_events` los da con desfase.
 
 **`delete_event`**: `{"id": "<event_id>", "status": "cancelled"}`. Sirve también para el evento maestro de una serie.
+
+**Formatos de `update_event` que usa el deshacer** (probados el 2026-12-22 en "Jarvis Test" con un evento desechable, ya borrado):
+
+- `startTime` y `endTime` con desfase (`2026-12-23T11:00:00-06:00`) se aceptan y quedan bien en UTC (`17:00Z`).
+- `location: ""` y `description: ""` borran el campo, que desaparece de la respuesta.
+- `allDay: true` con `startTime: "2026-12-23"` y `endTime: "2026-12-24"` lo pasa a todo el día (`{"date": ...}`). `allDay: false` con horas con desfase lo devuelve a un evento con hora.
 
 - Las capturas se hicieron con `notificationLevel: NONE`. Sin invitados no cambia nada; con invitados (propuesta, D-052) se deja el valor por defecto para que les llegue la invitación.
 
@@ -249,7 +255,7 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
    - Como `list_calendars` no marca cuál es el principal, solo cuentan `primary` o la ausencia de `calendarId`. El skill escribe en production sin `calendarId`.
    - Tests de los dos perfiles.
 7. **Skill `calendario`** en `backend/runtime/plugin/skills/calendario/SKILL.md`, en inglés:
-   - cómo leer el día o la semana (desde la caché de Fechas si está fresca o con un Refresh);
+   - cómo leer el día o la semana: con `list_events`, porque todavía no hay una herramienta local que lea la caché de Fechas; el skill sugiere el Refresh del panel para ver la semana. Una herramienta `dates_read` queda como mejora futura (2026-12-22);
    - crear, con Meet solo si se pide y sin invitados salvo pedido expreso, que va a propuesta (D-052);
    - editar, leyendo antes con `get_event` si no hay foto;
    - nunca responder invitaciones;

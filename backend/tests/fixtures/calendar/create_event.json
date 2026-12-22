@@ -1,0 +1,16 @@
+{
+  "id": "evt_created_placeholder",
+  "summary": "Creado placeholder",
+  "status": "confirmed",
+  "eventType": "DEFAULT",
+  "start": {"dateTime": "2026-12-23T16:00:00Z", "timeZone": "America/El_Salvador"},
+  "end": {"dateTime": "2026-12-23T16:30:00Z", "timeZone": "America/El_Salvador"},
+  "conferenceData": {"solutionName": "Google Meet", "videoEntryPoint": {"uri": "https://meet.google.com/ddd-eeee-fff"}},
+  "conferenceUrl": "https://meet.google.com/ddd-eeee-fff",
+  "organizer": {"displayName": "Jarvis Test", "email": "jarvis-test@group.calendar.google.com", "self": true},
+  "creator": {"email": "principal@example.com"},
+  "htmlLink": "https://calendar.google.com/calendar/event?eid=placeholder2",
+  "description": "Texto que nunca debe salir en Fechas",
+  "availability": "AVAILABILITY_BUSY",
+  "visibility": "default"
+}

@@ -197,7 +197,7 @@ async def test_undo_of_an_action_without_inverse_is_refused_without_running_the_
         "update.yaml",
         "update",
         UPDATE_EVENT,
-        {"calendarId": "sandbox-cal", "eventId": "evt_9"},
+        {"calendarId": "sandbox-cal", "eventId": "evt_9", "summary": "x"},
         {},
     )
     await run_order(conn, registry, cassettes, "update")

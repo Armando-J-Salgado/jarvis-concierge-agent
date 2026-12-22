@@ -110,8 +110,19 @@ class _Fallback(_Schema):
     response: Any = None
     responses: dict[str, Any] = Field(default_factory=dict)
 
-    def response_for(self, tool_name: str) -> Any:
-        """The configured response of ``tool_name``, or the single ``response`` for the others."""
+    def response_for(
+        self, tool_name: str, calendar_id: str | None = None, page_token: str | None = None
+    ) -> Any:
+        """The configured answer for a call. Keys are tried from the most to the least specific:
+        ``tool|calendar|page``, ``tool|calendar``, ``tool``; then the single ``response``."""
+        if calendar_id is not None and page_token is not None:
+            key = f"{tool_name}|{calendar_id}|{page_token}"
+            if key in self.responses:
+                return self.responses[key]
+        if calendar_id is not None:
+            key = f"{tool_name}|{calendar_id}"
+            if key in self.responses:
+                return self.responses[key]
         return self.responses.get(tool_name, self.response)
 
 
@@ -213,7 +224,7 @@ class FakeBrain:
         elif request.context is Context.EXACT:
             profile = loaded.fallback.profile
             steps = [
-                _exact_step(call, loaded.fallback.response_for(call.name))
+                _exact_step(call, loaded.fallback.response_for(*_answer_keys(call)))
                 for call in request.exact_calls
             ]
         else:
@@ -253,6 +264,17 @@ def _select(loaded: _Loaded, text: str) -> _Cassette | None:
         if _matches(cassette.match, text):
             return cassette
     return None
+
+
+def _answer_keys(call: ToolCall) -> tuple[str, str | None, str | None]:
+    """The tool name, calendar id and page token of a call, for the fallback lookup."""
+    calendar = call.input.get("calendarId")
+    page = call.input.get("pageToken")
+    return (
+        call.name,
+        calendar if isinstance(calendar, str) else None,
+        page if isinstance(page, str) else None,
+    )
 
 
 def _exact_step(call: ToolCall, response: Any) -> _Step:

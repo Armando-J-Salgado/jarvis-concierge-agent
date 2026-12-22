@@ -446,3 +446,8 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-19 · Decidió: Claude (aprobado por el usuario el 2026-12-19) · Estado: vigente
 - Contexto: Riesgo anotado en la fase 1: `is_jarvis_event` comparaba solo el `eventId`.
 - Decisión: El registro de eventos creados por Jarvis guarda el par (`calendarId` resuelto, `eventId`) y `delete_event` solo se permite si coincide el par. `primary` y la ausencia de `calendarId` cuentan como el mismo calendario.
+
+### D-073 · Zonas horarias reales con `tzdata`
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: En Windows, Python no trae la base de zonas IANA y `ZoneInfo("America/El_Salvador")` falla. El encargo 2a de la fase 3 cayó a un desfase fijo UTC-6, que vale para El Salvador (sin horario de verano) pero no para eventos o calendarios en otras zonas.
+- Decisión: El backend agrega la dependencia `tzdata` (paquete de datos de la PSF, sin código nativo) y usa `ZoneInfo` con la zona que informa el calendario principal. El respaldo, si una zona no existe, es `America/El_Salvador` y no un desfase fijo.

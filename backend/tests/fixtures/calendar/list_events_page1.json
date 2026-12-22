@@ -1,0 +1,54 @@
+{
+  "accessRole": "owner",
+  "summary": "principal@example.com",
+  "timeZone": "America/El_Salvador",
+  "updated": "2026-12-22T15:00:00.000Z",
+  "events": [
+    {
+      "id": "evt_timed_offset",
+      "summary": "Reunion de placeholder",
+      "status": "confirmed",
+      "start": {"dateTime": "2026-12-23T10:00:00-06:00"},
+      "end": {"dateTime": "2026-12-23T10:30:00-06:00"},
+      "conferenceData": {"solutionName": "Google Meet", "videoEntryPoint": {"uri": "https://meet.google.com/aaa-bbbb-ccc"}},
+      "conferenceUrl": "https://meet.google.com/aaa-bbbb-ccc",
+      "htmlLink": "https://calendar.google.com/calendar/event?eid=placeholder1",
+      "location": "Sala placeholder",
+      "description": "Texto que nunca debe salir en Fechas",
+      "useDefaultReminders": true
+    },
+    {
+      "id": "evt_all_day",
+      "summary": "Dia completo placeholder",
+      "status": "confirmed",
+      "start": {"date": "2026-12-24"},
+      "end": {"date": "2026-12-25"},
+      "transparency": "transparent",
+      "conferenceData": {}
+    },
+    {
+      "id": "evt_cancelled",
+      "summary": "Cancelado placeholder",
+      "status": "cancelled",
+      "start": {"dateTime": "2026-12-23T12:00:00-06:00"},
+      "end": {"dateTime": "2026-12-23T13:00:00-06:00"}
+    },
+    {
+      "id": "evt_broken",
+      "summary": "Sin inicio placeholder",
+      "status": "confirmed",
+      "end": {"dateTime": "2026-12-23T13:00:00-06:00"}
+    },
+    {
+      "id": "master_20261224T160000Z",
+      "summary": "Instancia placeholder",
+      "status": "confirmed",
+      "recurringEventId": "master",
+      "originalStartTime": {"dateTime": "2026-12-24T10:00:00-06:00", "timeZone": "America/El_Salvador"},
+      "start": {"dateTime": "2026-12-24T10:00:00-06:00"},
+      "end": {"dateTime": "2026-12-24T10:30:00-06:00"},
+      "conferenceData": {}
+    }
+  ],
+  "nextPageToken": "page-2-placeholder"
+}

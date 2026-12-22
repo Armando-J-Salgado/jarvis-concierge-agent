@@ -55,7 +55,7 @@ def _filter(
             production_root=SANDBOX.notion_root,
             production_observed=_Observed(),
         ),
-        jarvis_created_events=lambda _event_id: False,
+        jarvis_created_events=lambda _calendar, _event_id: False,
     )
 
 

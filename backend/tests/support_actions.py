@@ -23,6 +23,7 @@ from jarvis.store.migrations import migrate
 from jarvis.store.repositories import ActionsRepository, ObservedResourcesRepository
 from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
+from jarvis.tools.photos import EventPhoto
 from jarvis.tools.provenance import Provenance
 
 STAGING_SANDBOX = Sandbox(calendar_id="sandbox-cal", gmail_label="jarvis-test")
@@ -94,8 +95,29 @@ def make_brain(
 ) -> FakeBrain:
     """FakeBrain with the real filter. The wiring is the one of the runtime (no circularity)."""
     provenance = Provenance(sandbox, observed)
-    tool_filter = ToolFilter(CATALOG, releases or Releases(), provenance, registry.is_jarvis_event)
+    tool_filter = ToolFilter(
+        CATALOG,
+        releases or Releases(),
+        provenance,
+        registry.is_jarvis_event,
+        event_photo=_known_photo,
+    )
     return FakeBrain(cassette_dir, tool_filter, provenance, on_executed=registry.record_executed)
+
+
+def _known_photo(calendar: str | None, event_id: str) -> EventPhoto:
+    """Any event has a photo with every editable field (D-068): the action tests need no more."""
+    return EventPhoto(fields=dict(KNOWN_PHOTO_FIELDS))
+
+
+KNOWN_PHOTO_FIELDS: dict[str, object] = {
+    "summary": "Team sync",
+    "startTime": "2026-12-23T10:00:00-06:00",
+    "endTime": "2026-12-23T10:30:00-06:00",
+    "allDay": False,
+    "location": None,
+    "description": "",
+}
 
 
 def make_service(

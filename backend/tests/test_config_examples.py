@@ -11,6 +11,7 @@ from jarvis.settings import REPO_ROOT
 
 EXAMPLES_DIR = REPO_ROOT / "config" / "examples"
 EXAMPLE_FILES = (
+    "calendario.yaml",
     "fuentes-notion.yaml",
     "reglas-correo.yaml",
     "intereses-noticias.yaml",
