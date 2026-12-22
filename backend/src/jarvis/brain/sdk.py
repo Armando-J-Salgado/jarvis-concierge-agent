@@ -211,7 +211,7 @@ class SdkBrain:
     async def _run_exact(
         self, request: BrainRequest, collector: ExactCollector | None
     ) -> AsyncIterator[BrainEvent]:
-        budget = ExactBudget(request.exact_calls)
+        budget = ExactBudget(request.exact_calls, undo=request.undo)
         context = FilterContext(
             context=request.context, profile=self._settings.env, exact_budget=budget
         )

@@ -75,7 +75,7 @@ _CREATIONS: Mapping[str, tuple[Extractor, Callable[[Any], list[str] | None], str
 _UNSAFE_QUERY = re.compile(r"\b(?:OR|NOT)\b|[(){}]", re.IGNORECASE)
 
 # Production observes Notion tools (D-064) and, while a mail pass is open, the Gmail reads of that
-# pass (D-079). Calendar and the Gmail search of staging stay staging-only.
+# pass (D-079, D-086, in both profiles). Calendar and the sandbox Gmail search stay staging-only.
 _NOTION_TOOLS = frozenset(
     {NOTION_CREATE_PAGES, NOTION_CREATE_DATABASE, NOTION_FETCH, NOTION_QUERY_DATA_SOURCES}
 )
@@ -164,7 +164,9 @@ class Provenance:
             self._observe_notion_query(call, response, profile)
         elif call.name == GMAIL_SEARCH_THREADS and profile == "staging":
             self._observe_gmail_search(call, response)
-        elif call.name in _MAIL_PASS_READS and profile == "production":
+        if call.name in _MAIL_PASS_READS:
+            # The reads of an open mail pass fill it in both profiles (D-079). In staging the
+            # pass keeps the label photo of each message, so a chat trash stays undoable (D-086).
             self._observe_mail_pass_read(call, response)
 
     # ---- private ------------------------------------------------------------

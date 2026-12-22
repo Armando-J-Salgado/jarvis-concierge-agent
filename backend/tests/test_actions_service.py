@@ -242,9 +242,10 @@ async def test_second_undo_does_not_run_the_brain_nor_change_the_state(
     assert len(changes) == 1
 
 
-async def test_undo_refused_by_the_filter_is_undo_failed_and_can_be_retried(
+async def test_undo_of_a_trash_runs_outside_a_pass_as_the_listed_inverse(
     conn: sqlite3.Connection, clock: FakeClock, changes: list[ActionChange], tmp_path: Path
 ) -> None:
+    """D-086: the inverse of an action Jarvis executed runs in production with no mail pass open."""
     passes = MailPasses()
     registry = make_registry(conn, clock, passes=passes)
     action_id = await trashed_message_in_production(conn, registry, tmp_path, passes)
@@ -252,23 +253,11 @@ async def test_undo_refused_by_the_filter_is_undo_failed_and_can_be_retried(
     cassettes = tmp_path / "cassettes"
     exact_cassette(cassettes, profile="production", response={})
 
-    # No triage pass is open (D-079): the filter refuses the inverse.
-    refused, _ = service_for(conn, registry, cassettes, clock, changes, releases=MAIL_RELEASED)
-    outcome = await refused.undo(action_id)
-    assert outcome == ActionOutcome(ok=False, status="undo_failed", reason="profile")
-    assert record_of(conn, action_id).status == "undo_failed"
+    service, _ = service_for(conn, registry, cassettes, clock, changes, releases=MAIL_RELEASED)
+    outcome = await service.undo(action_id)
 
-    # Retry inside a pass that read the message: undo_failed can go to undone.
-    passes.open([]).observe([mail_message("msg_p", ("INBOX", "UNREAD"))])
-    retried, _ = service_for(
-        conn, registry, cassettes, clock, changes, releases=MAIL_RELEASED, passes=passes
-    )
-    outcome = await retried.undo(action_id)
     assert outcome == ActionOutcome(ok=True, status="undone", reason=None)
-    assert [(c.status, c.reason) for c in changes] == [
-        ("undo_failed", "profile"),
-        ("undone", None),
-    ]
+    assert [(c.status, c.reason) for c in changes] == [("undone", None)]
 
 
 async def test_undo_with_a_brain_error_is_undo_failed(

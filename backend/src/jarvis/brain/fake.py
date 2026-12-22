@@ -245,7 +245,9 @@ class FakeBrain:
             yield Error(kind="no_cassette", message="no cassette matches this order")
             return
 
-        budget = ExactBudget(request.exact_calls) if request.exact_calls else None
+        budget = (
+            ExactBudget(request.exact_calls, undo=request.undo) if request.exact_calls else None
+        )
         ctx = FilterContext(context=request.context, profile=profile, exact_budget=budget)
         for step in steps:
             if step.text is not None:

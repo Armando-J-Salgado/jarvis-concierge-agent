@@ -79,13 +79,16 @@ def test_reads_with_no_open_pass_record_nothing() -> None:
     assert passes.current() is None
 
 
-def test_a_staging_search_does_not_fill_the_production_pass() -> None:
+def test_a_staging_read_fills_the_pass_with_the_label_photo() -> None:
+    """D-086: in staging the pass keeps the labels of each message read, so a chat trash of the
+    sandbox has its photo and its undo."""
     passes = MailPasses()
     mail_pass = passes.open([])
 
     _provenance(passes).observe(SEARCH, _search_response(), STAGING)
 
-    assert mail_pass.is_observed("msg0000000000001") is False
+    assert mail_pass.is_observed("msg0000000000001") is True
+    assert mail_pass.labels_before("msg0000000000001") is not None
 
 
 def test_a_malformed_read_records_nothing_and_does_not_raise() -> None:

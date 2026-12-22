@@ -117,7 +117,7 @@ class ActionsService:
         if inverses is None:
             return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
 
-        run = await self._run_exact(inverses, f"undo action {record.id}")
+        run = await self._run_exact(inverses, f"undo action {record.id}", undo=True)
         if run.ok:
             outcome = await self._move(record, "undone", None, ok=True)
             if outcome.ok:
@@ -172,8 +172,11 @@ class ActionsService:
 
     # ---- helpers ----------------------------------------------------------------
 
-    async def _run_exact(self, calls: Sequence[ToolCall], text: str) -> _ExactRun:
-        """Run ``calls`` in the exact context and tell whether all of them executed."""
+    async def _run_exact(
+        self, calls: Sequence[ToolCall], text: str, *, undo: bool = False
+    ) -> _ExactRun:
+        """Run ``calls`` in the exact context and tell whether all of them executed. ``undo`` marks
+        the inverse of an executed action (D-086), which the mail gate admits outside a pass."""
         self._registry.start_exact()
         denied_rule: str | None = None
         brain_error = False
@@ -181,7 +184,7 @@ class ActionsService:
         try:
             brain = self._get_brain()
             async for event in brain.run(
-                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls))
+                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls), undo=undo)
             ):
                 if isinstance(event, ToolUse):
                     tool_uses += 1

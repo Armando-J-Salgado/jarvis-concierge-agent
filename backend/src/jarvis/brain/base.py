@@ -32,12 +32,16 @@ class BrainRequest:
     context: Context = Context.CHAT
     exact_calls: tuple[ToolCall, ...] = ()
     model: Literal["sonnet", "haiku"] = "sonnet"
+    # The exact batch is the undo of an action (D-086). Set only by the actions service.
+    undo: bool = False
 
     def __post_init__(self) -> None:
         if self.context in BATCH_CONTEXTS and not self.exact_calls:
             raise ValueError("an exact request needs at least one authorized call (exact_calls)")
         if self.context not in BATCH_CONTEXTS and self.exact_calls:
             raise ValueError("only an exact request can carry exact_calls")
+        if self.undo and self.context is not Context.EXACT:
+            raise ValueError("only an exact request can be an undo")
 
 
 # Text of the exact batch requests that ``run_exact`` builds (the brains never use it as a prompt).
