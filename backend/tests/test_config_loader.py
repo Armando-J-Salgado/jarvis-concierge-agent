@@ -187,3 +187,37 @@ def test_yaml_safe_load_rejects_python_tags(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError):
         load_profile_config(tmp_path / "staging", "staging")
+
+
+def test_calendar_exclusions_load_from_calendario_yaml(tmp_path: Path) -> None:
+    profile = tmp_path / "staging"
+    profile.mkdir()
+    (profile / "calendario.yaml").write_text(
+        'exclude:\n  - "Festivos en El Salvador"\n  - "abc@group.calendar.google.com"\n',
+        encoding="utf-8",
+    )
+
+    config = load_profile_config(profile, "staging")
+
+    assert config.calendar.exclude == (
+        "Festivos en El Salvador",
+        "abc@group.calendar.google.com",
+    )
+
+
+def test_missing_calendario_yaml_excludes_nothing(tmp_path: Path) -> None:
+    profile = tmp_path / "production"
+    profile.mkdir()
+
+    config = load_profile_config(profile, "production")
+
+    assert config.calendar.exclude == ()
+
+
+def test_calendario_yaml_rejects_unknown_keys(tmp_path: Path) -> None:
+    profile = tmp_path / "staging"
+    profile.mkdir()
+    (profile / "calendario.yaml").write_text("exclude: []\nextra: 1\n", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="calendario.yaml"):
+        load_profile_config(profile, "staging")

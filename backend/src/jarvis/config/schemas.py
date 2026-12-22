@@ -156,6 +156,15 @@ class Releases(_Schema):
     capabilities: Capabilities = Field(default_factory=Capabilities)
 
 
+# ---- calendario.yaml (D-065) ---------------------------------------------------
+
+
+class CalendarConfig(_Schema):
+    """Calendars the Dates panel does not read. Each entry is a calendar id or an exact name."""
+
+    exclude: tuple[str, ...] = ()
+
+
 # ---- sandbox.yaml (staging only) ---------------------------------------------
 
 
