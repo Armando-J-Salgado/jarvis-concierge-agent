@@ -7,8 +7,8 @@ Fase activa: 3 — Calendario y noticias (plan `docs/Plans/PHASE_3_calendario-no
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Capturas reales y configuración | en curso | Orchestrator + Coder | `feature/capturas-config` | — | 2026-12-22 | Hecho: todas las capturas de Calendar (§ 1.3 del plan: `get_event`, `delete_event`, recurrentes, paginación, calendario vacío sin `events`); "Jarvis Test" quedó vacío; `intereses-noticias.yaml` y `calendario.yaml` en staging y production (los `query` quedan comentados hasta la feature 3); ejemplo `config/examples/calendario.yaml`. `WebSearch` capturado con `tools/spikes/brain/websearch_probe.py` (§ 1.3 bis): resultados estructurados `{title, url}`, D-069 confirmada |
-| 2 · Calendario en el backend | pendiente | Coder | `feature/calendario-backend` | — | 2026-12-19 | |
+| 1 · Capturas reales y configuración | terminada | Orchestrator + Coder | `feature/capturas-config` | #38 | 2026-12-22 | Hecho: todas las capturas de Calendar (§ 1.3 del plan: `get_event`, `delete_event`, recurrentes, paginación, calendario vacío sin `events`); "Jarvis Test" quedó vacío; `intereses-noticias.yaml` y `calendario.yaml` en staging y production (los `query` quedan comentados hasta la feature 3); ejemplo `config/examples/calendario.yaml`. `WebSearch` capturado con `tools/spikes/brain/websearch_probe.py` (§ 1.3 bis): resultados estructurados `{title, url}`, D-069 confirmada |
+| 2 · Calendario en el backend | en curso | Coder | `feature/calendario-backend` | — | 2026-12-22 | En dos encargos: 2a (lectores, caché y rutas de Fechas, panel al instante, D-072) y 2b (editar con deshacer D-068, D-070, skill `calendario`, regla de `SYSTEM.md`, arrastre de `data_source_id`, integración). En curso: 2a |
 | 3 · Noticias en el backend | pendiente | Coder | `feature/noticias-backend` | — | 2026-12-19 | |
 | 4 · Paneles de Fechas y Noticias, y e2e | pendiente | Coder | `feature/paneles-fechas-noticias` | — | 2026-12-19 | |
 | 5 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-19 | |
