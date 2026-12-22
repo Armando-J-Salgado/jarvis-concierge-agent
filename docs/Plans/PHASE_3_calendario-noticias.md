@@ -49,7 +49,7 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 | Principal | `<user_email>` | el `summary` es el correo |
 | Jarvis Test | `<jarvis_test_calendar_id>@group.calendar.google.com` | sandbox de staging |
 
-`list_calendars` no trae `accessRole` ni color. Solo trae `id`, `summary`, `timeZone` y, a veces, `description`.
+`list_calendars` no trae `accessRole` ni color. Solo trae `id`, `summary`, `timeZone` y, a veces, `description`. La forma es `{"calendars": [ ... ]}` (confirmado el 2026-12-22), sin `nextPageToken` con 3 calendarios. El principal es el único cuyo `id` es igual a su `summary`.
 
 ### 1.3 Forma real de las respuestas de Calendar (capturada; IDs como placeholders)
 
