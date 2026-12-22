@@ -117,7 +117,12 @@ class QuestionAnswers:
     async def _run(self, action_id: int, message_id: str, answer: str) -> ActionOutcome:
         read = (
             await self._run_exact(
-                [ToolCall(GMAIL_GET_MESSAGE, {"messageId": message_id, "format": "METADATA_ONLY"})]
+                [
+                    ToolCall(
+                        GMAIL_GET_MESSAGE,
+                        {"messageId": message_id, "messageFormat": "METADATA_ONLY"},
+                    )
+                ]
             )
         )[0]
         if read.status != "executed":
