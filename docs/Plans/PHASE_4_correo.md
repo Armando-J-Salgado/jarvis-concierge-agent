@@ -87,7 +87,8 @@ Capturadas por el Orchestrator con el conector de claude.ai sobre los correos de
   - por categoría (sin leer, toda la cuenta): Social 1 413, Actualizaciones 1 149, Promociones 921 y Principal 373;
   - Spam: 12.
   - Esto cambia el costo de la limpieza inicial (§ 9).
-- **Lote de prueba:** llegaron 8 de 9. Falta "Una consulta rápida" (el dudoso), que el usuario puede reenviar.
+- **Spam:** `search_threads` con `in:spam` devuelve solo `omittedContent` (`reason: SPAM`), sin mensajes. Jarvis no ve ni toca Spam, y la segunda señal de D-081 es solo Promociones (D-086).
+- **Lote de prueba:** llegaron 8 de 9. El dudoso cayó en Spam; el usuario lo sacó y ahora hay 10, con dos "Una consulta rápida". El filtro de `jarvis-test` tiene "No enviarlo nunca a Spam".
 
 ---
 

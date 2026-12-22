@@ -7,8 +7,8 @@ Fase activa: 4 — Correo (plan `docs/Plans/PHASE_4_correo.md`, aprobado el 2026
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Sandbox de correo y capturas reales | en curso | Usuario + Orchestrator | `feature/correo-capturas` | — | 2026-12-22 | Lote de prueba recibido (8 de 9, falta "Una consulta rápida"); capturas hechas (§ 1.3, D-085). Falta la config `reglas-correo.yaml` de staging y production y el ejemplo |
-| 2 · Triage en el backend | pendiente | Coder | `feature/correo-triage` | — | 2026-12-22 | |
+| 1 · Sandbox de correo y capturas reales | terminada | Usuario + Orchestrator | `feature/correo-capturas` | #48 | 2026-12-22 | Capturas en el plan § 1.3 y D-085; reglas de staging y production creadas. Pendiente menor: reenviar "Una consulta rápida" (el dudoso) |
+| 2 · Triage en el backend | en curso | Coder | `feature/correo-triage` | — | 2026-12-22 | Paso 2a: lectores, reglas, D-079 y deshacer de la papelera (D-085); paso 2b: clasificación, servicio, API, Refresh y skill |
 | 3 · Dudosos y reglas | pendiente | Coder | `feature/correo-dudosos` | — | 2026-12-22 | |
 | 4 · Limpieza inicial y e2e | pendiente | Coder | `feature/correo-limpieza` | — | 2026-12-22 | |
 | 5 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-22 | |
