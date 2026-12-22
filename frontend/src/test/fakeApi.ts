@@ -1,5 +1,7 @@
 import { vi } from "vitest";
 import type { ApiClient } from "../api/client";
+import { parseDatesData } from "../dates/model";
+import { parseNewsData } from "../news/model";
 import { parseTodosData } from "../todos/model";
 
 /** An ApiClient whose calls resolve at once; tests override what they need. */
@@ -16,6 +18,10 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     getTodos: vi.fn(async () => parseTodosData({})),
     setTodoStatus: vi.fn(async () => undefined),
     syncTodos: vi.fn(async () => ({ command_id: "c6", position: 1 })),
+    getDates: vi.fn(async () => parseDatesData({})),
+    refreshDates: vi.fn(async () => ({ command_id: "c7", position: 1 })),
+    getNews: vi.fn(async () => parseNewsData({})),
+    refreshNews: vi.fn(async () => ({ command_id: "c8", position: 1 })),
     ...overrides,
   };
 }
