@@ -457,3 +457,23 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Contexto: La fase 3 se cerró en `master` (#43) con el smoke del Reviewer en verde. En production, crear y editar eventos seguía bloqueado (D-028).
 - Decisión: Se libera la capacidad `calendar` en `config/production/liberaciones.yaml`. Según D-070, las escrituras (crear, editar y deshacer) solo van al calendario principal; los compartidos y los suscritos, como los festivos, solo se leen. Los eventos con invitados siguen pasando por propuesta (D-052). La liberación queda sujeta a un smoke real en el principal: crear un evento de prueba, editarlo y deshacer las dos cosas. Si el smoke falla, se revierte.
 - Resultado (2026-12-22): el primer smoke encontró dos bugs de claves del calendario principal (la edición sin foto y el reintento del deshacer bloqueado), corregidos en `feature/fix-calendar-primary`. El segundo smoke pasó completo en el principal: crear, editar (título y hora), deshacer la edición (valores exactos) y deshacer la creación. No quedó ningún evento de prueba. La liberación queda firme.
+
+### D-075 · Ninguna oferta se conserva: todo lo promocional va a la papelera
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Entrevista inicial de ofertas de la fase 4 (diseño § 9.3). El usuario casi nunca abre las promociones.
+- Decisión: `offers_of_interest` empieza vacío. Todo correo promocional que no coincida con otra regla se clasifica como basura y va a la papelera con deshacer (restaurar). El usuario puede agregar empresas o categorías después en `reglas-correo.yaml`.
+
+### D-076 · La limpieza inicial del rezago cubre solo los no leídos
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El diseño estima unos 672 no leídos (§ 9.3). Procesar toda la bandeja gastaría bastante más cuota y tocaría correo que el usuario ya vio.
+- Decisión: El simulacro y la ejecución de la limpieza inicial procesan solo los correos **no leídos** de la bandeja de entrada (incluidas las pestañas Promociones y Actualizaciones). Lo leído no se toca. La ejecución sigue exigiendo la aprobación del usuario sobre el simulacro y que `mail` esté liberado en production (D-028).
+
+### D-077 · El lote de prueba del sandbox de correo llega desde otra cuenta del usuario
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El sandbox de staging de Gmail es la etiqueta `jarvis-test` (D-043) y la fase 4 necesita un lote variado: importante, informativo, basura, dudoso y uno con instrucciones maliciosas.
+- Decisión: El Orchestrator redacta los textos de los correos de prueba y el filtro de Gmail que les pone `jarvis-test`. El usuario crea la etiqueta y el filtro y envía los correos desde otra cuenta suya, para que los remitentes sean distintos y se prueben las reglas por remitente. Jarvis nunca envía correos (prohibido en v1).
+
+### D-078 · Sin remitentes fijos como importantes y sin etiquetas al clasificar
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Grilling de la fase 4.
+- Decisión: `always_important` empieza vacío; las reglas nacen al resolver dudas (con aceptación del usuario). Clasificar no agrega etiquetas en Gmail: informativo → leído, basura → papelera, importante y dudoso no se tocan.
