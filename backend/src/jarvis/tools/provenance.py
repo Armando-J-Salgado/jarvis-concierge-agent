@@ -32,7 +32,7 @@ from jarvis.tools.names import (
 from jarvis.tools.responses import (
     calendar_event_id,
     gmail_labels,
-    gmail_message,
+    gmail_message_metadata,
     gmail_messages_read,
     gmail_search_ids,
     notion_ancestor_ids,
@@ -271,7 +271,7 @@ class Provenance:
             if read is not None:
                 mail_pass.observe(read.messages)
         elif call.name == GMAIL_GET_MESSAGE:
-            message = gmail_message(response)
+            message = gmail_message_metadata(response)
             if message is not None:
                 mail_pass.observe([message])
         else:

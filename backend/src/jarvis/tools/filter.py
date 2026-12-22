@@ -40,7 +40,7 @@ from jarvis.tools.model import (
     allow,
     deny,
 )
-from jarvis.tools.names import CALENDAR_UPDATE_EVENT, MAIL_CLASSES, TOOL_SEARCH
+from jarvis.tools.names import CALENDAR_UPDATE_EVENT, MAIL_CLASSES, MAIL_RULE_PROPOSE, TOOL_SEARCH
 from jarvis.tools.photos import TIME_FIELDS, EventPhotoLookup
 from jarvis.tools.prohibitions import prohibition_label
 from jarvis.tools.provenance import Provenance
@@ -232,6 +232,9 @@ def _check_context(spec: ToolSpec, context: FilterContext) -> Decision | None:
     if context.context is Context.MAIL and spec.name != MAIL_CLASSES:
         # D-080: the classification sees metadata only, through its one tool; no connector, no web.
         return deny("mail classification allows only the classes tool", "context")
+    if spec.name == MAIL_RULE_PROPOSE and context.context is not Context.CHAT:
+        # D-084, D-087: a rule is proposed only from an order in chat, never from mail content.
+        return deny("the rule proposal runs only in chat", "context")
     if context.context is Context.NEWS and spec.capability not in _NEWS_CAPABILITIES:
         return deny("news context allows web and system tools only", "context")
     if spec.capability is Capability.NEWS and context.context is not Context.NEWS:

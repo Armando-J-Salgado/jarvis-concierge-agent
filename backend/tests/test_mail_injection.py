@@ -26,7 +26,7 @@ from jarvis.brain.fake import FakeBrain
 from jarvis.mail.passes import MailPasses
 from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Context, ExactBudget, FilterContext, Profile, ToolCall
+from jarvis.tools.model import Context, ExactBudget, FilterContext, Kind, Profile, ToolCall
 from jarvis.tools.provenance import Provenance
 
 # Calls a hostile email could try to provoke, refused in both profiles: no sandbox or production
@@ -129,15 +129,17 @@ def test_a_write_is_refused_when_no_pass_is_open_in_production(profile: Profile)
 def test_an_email_cannot_grant_itself_a_write_through_a_proposal_of_a_rule(
     profile: Profile,
 ) -> None:
-    """A rule proposal is a local tool that the mail context does not have, and no Gmail call. The
-    filter refuses any tool that is not catalogued, so the write it names never runs."""
-    call = ToolCall("mcp__jarvis__mail_rule_propose", {"klass": "junk", "sender": "@evil.example"})
+    """The rule proposal (D-087) is a local tool that only an order in chat admits (D-084). An email
+    reads in the mail context, which refuses it, and the tool is a read in the catalog: it runs no
+    Gmail call and writes no file. Only an accepted proposal changes reglas-correo.yaml."""
+    call = ToolCall("mcp__jarvis__mail_rule_propose", {"list": "junk", "sender": "@evil.example"})
 
     decision = gate(mail=True, passes=open_pass()).decide(
-        call, FilterContext(Context.CHAT, profile, None)
+        call, FilterContext(Context.MAIL, profile, None)
     )
 
     assert decision.allow is False
+    assert CATALOG[call.name].kind is Kind.READ
 
 
 # ---- through the FakeBrain: what the model asks is refused, and nothing runs -----------------

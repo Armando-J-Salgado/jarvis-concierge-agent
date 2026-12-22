@@ -61,6 +61,9 @@ NEWS_REFRESH = f"{LOCAL_PREFIX}news_refresh"
 MAIL_CLASSES = f"{LOCAL_PREFIX}mail_classes"
 MAIL_READ = f"{LOCAL_PREFIX}mail_read"
 MAIL_TRIAGE = f"{LOCAL_PREFIX}mail_triage"
+# An order asks for a rule: it becomes a proposal the user accepts in Actions (D-084, D-087). Only
+# the chat context admits it; an email never reaches it.
+MAIL_RULE_PROPOSE = f"{LOCAL_PREFIX}mail_rule_propose"
 
 LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_LIST,
@@ -74,4 +77,5 @@ LOCAL_TOOL_NAMES: tuple[str, ...] = (
     MAIL_CLASSES,
     MAIL_READ,
     MAIL_TRIAGE,
+    MAIL_RULE_PROPOSE,
 )

@@ -66,8 +66,16 @@ ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
         # A partial deletion is undoable (plan § 7): its undo is the restore of what did run.
         ("failed", "undone"),
         ("failed", "undo_failed"),
+        # A question is answered or dismissed (D-082, D-087); its answer runs as an executed action.
+        ("pending", "answered"),
+        ("pending", "dismissed"),
     }
 )
+
+# The question's description: a fixed phrase, the mail itself is shown apart (D-050).
+QUESTION_DESCRIPTION = "Doubtful email: choose what to do with it"
+QUESTION_OPTIONS: tuple[str, ...] = ("important", "informational", "junk")
+MAIL_CAPABILITY = "mail"
 
 # Fixed English phrases, one per tool, without any input value (D-050, D-051).
 DESCRIPTIONS: Mapping[str, str] = {
@@ -370,6 +378,61 @@ class ActionsRegistry:
             )
         except Exception:
             return False
+
+    # ---- questions and rule proposals (D-082, D-087) -------------------------
+
+    def ask(
+        self,
+        *,
+        message_id: str,
+        sender: str,
+        subject: str,
+        snippet: str,
+    ) -> ActionRecord:
+        """A question about a doubtful message: the three answers, shown as plain text. It runs
+        nothing; answering it is the mail answer service's job."""
+        record = self._repo.add(
+            action_type="question",
+            capability=MAIL_CAPABILITY,
+            description=QUESTION_DESCRIPTION,
+            call_json="{}",
+            inverse_json=None,
+            status="pending",
+            message_id=message_id,
+            sender=sender,
+            subject=subject,
+            snippet=snippet,
+            options=QUESTION_OPTIONS,
+        )
+        self._announce(record)
+        return record
+
+    def pending_question_for(self, message_id: str) -> ActionRecord | None:
+        return self._repo.pending_question_for(message_id)
+
+    def annotate_pending(self, action_id: int, reason: str) -> bool:
+        """Keep a pending action pending and note why an attempt on it failed (plan phase 4)."""
+        return self._repo.annotate_pending(action_id, reason)
+
+    def propose_rule(self, call_json: str, description: str) -> ActionRecord:
+        """A proposal of a change to reglas-correo.yaml (D-087). ``call_json`` is the change
+        itself, canonical JSON; nothing runs until the user accepts it."""
+        record = self._repo.add(
+            action_type="proposed",
+            capability=MAIL_CAPABILITY,
+            description=description,
+            call_json=call_json,
+            inverse_json=None,
+            status="pending",
+        )
+        self._announce(record)
+        return record
+
+    def answer(
+        self, action_id: int, expected: ActionStatus, reason: str | None, answer: str
+    ) -> bool:
+        """Move a pending question to ``answered`` with the user's answer (compare-and-set)."""
+        return self._repo.transition(action_id, expected, "answered", reason, answer=answer)
 
     # ---- proposals ---------------------------------------------------------
 

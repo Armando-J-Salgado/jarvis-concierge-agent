@@ -19,6 +19,13 @@ service = ActionsService(registry, brain, publish, clock=clock)
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`. El deshacer corre con `undo=True` (D-086): en production, las inversas de correo pasan sin pasada abierta, solo las llamadas del lote.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
+## Preguntas y propuestas de correo (fase 4, D-082, D-087)
+
+- Tipo `question` (migración 8): `registry.ask(message_id, sender, subject, snippet)` crea una pregunta `pending` con las tres opciones. Responderla la hace `mail/answers.py`, que llama a `registry.answer(...)` (a `answered`, con `answer`), `registry.transition` (a `dismissed`) o `registry.annotate_pending` (sigue `pending` con el motivo de un intento fallido). La acción de la escritura que ejecuta la respuesta es una acción `done` aparte, con su inversa.
+- Propuesta de regla: `registry.propose_rule(call_json, description)` crea una `proposed` pendiente sin caducidad. Su `call_json` es el cambio (`{"rule_change": ...}`), no una llamada: por eso `ActionsService` la despacha a `RuleChanges` (`mail/rule_proposals.py`) en vez de al cerebro. Una pregunta nunca se acepta, se rechaza ni se deshace como cambio: esas operaciones devuelven `invalid_state`.
+- Estados nuevos: `answered` (pregunta respondida) y `dismissed` (pregunta cuyo mensaje ya no está, con `message_gone`). Transiciones nuevas en `ALLOWED_TRANSITIONS`: `pending → answered`, `pending → dismissed`.
+- `ActionOut` (`GET /actions`) agrega `sender`, `subject`, `snippet`, `options` y `answer` (solo preguntas).
+
 ## Estados
 
 Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pending` (`propose`).
@@ -101,6 +108,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 Desde `backend/`:
 
 ```powershell
+uv run pytest tests/test_mail_rule_proposals.py tests/test_mail_answers.py tests/test_store_questions.py
 uv run pytest tests/test_actions_registry.py tests/test_actions_describe.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
 ```
 
