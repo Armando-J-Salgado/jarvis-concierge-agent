@@ -173,7 +173,7 @@ def _dates_steps(day: date) -> list[dict[str, Any]]:
             {"id": JARVIS_CAL_ID, "summary": "Jarvis Test", "timeZone": ZONE},
         ]
     }
-    events = _seeded_events(day)
+    events = _seeded_events(day + timedelta(days=1))
     steps: list[dict[str, Any]] = [_tool_step(CALENDAR_LIST_CALENDARS, {}, calendars)]
     for calendar_id, items in events.items():
         steps.append(
@@ -189,8 +189,10 @@ def _dates_steps(day: date) -> list[dict[str, Any]]:
 def write_chat_and_news(directory: Path, config_dir: Path, day: date) -> None:
     """The chat order that creates the Meet event, and the News refresh (its own context, the
     text "news batch", one WebSearch per topic in the order of the file)."""
-    created = _created(day)
-    start, end = _timed(day, 10)
+    # "Tomorrow" of the order, in the zone of the principal calendar.
+    tomorrow = day + timedelta(days=1)
+    created = _created(tomorrow)
+    start, end = _timed(tomorrow, 10)
     write_cassette(
         directory,
         "meeting.yaml",

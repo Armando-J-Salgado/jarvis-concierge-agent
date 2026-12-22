@@ -5,13 +5,15 @@ creates a Meet event, its undo, and the News refresh. FakeBrain only; the folder
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
 from fastapi import FastAPI
-from seed_e2e import CREATE_ORDER, CREATED_TITLE, SEEDED_MEET, seed
+from seed_e2e import CREATE_ORDER, CREATED_TITLE, SEEDED_MEET, ZONE, seed
 from support_api import AUTH_HEADER, BASE_URL
 
 from jarvis.api.app import create_app
@@ -49,6 +51,10 @@ async def _panel(subscription: Subscription, name: str, *, until: Any) -> dict[s
                 return data
 
 
+def _tomorrow() -> date:
+    return datetime.now(ZoneInfo(ZONE)).date() + timedelta(days=1)
+
+
 def _has_event(data: dict[str, Any], title: str) -> bool:
     return any(e["title"] == title for e in data["events"])
 
@@ -65,12 +71,15 @@ async def test_seeded_folder_refreshes_dates_creates_undoes_and_reads_news(
     assert {"Revision de presupuesto", "Dia libre placeholder", "Bloque de prueba"} <= titles
     review = next(e for e in dates["events"] if e["title"] == "Revision de presupuesto")
     assert review["meet_url"] == SEEDED_MEET
+    # The seeded events and the order are for tomorrow, in the zone of the principal calendar.
+    assert review["start"].startswith(_tomorrow().isoformat())
 
     await client.post("/command", json={"text": CREATE_ORDER}, headers=_auth(app))
     created = await _panel(subscription, "dates", until=lambda d: _has_event(d, CREATED_TITLE))
     meeting = next(e for e in created["events"] if e["title"] == CREATED_TITLE)
     assert meeting["meet_url"] == "https://meet.google.com/ddd-eeee-fff"
     assert meeting["calendar_id"] == "jarvis-test@group.calendar.google.com"
+    assert meeting["start"].startswith(_tomorrow().isoformat())
 
     actions = (await client.get("/actions?status=done", headers=_auth(app))).json()
     action_id = next(a["id"] for a in actions if a["description"] == "Created a calendar event")
