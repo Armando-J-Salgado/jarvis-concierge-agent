@@ -8,12 +8,12 @@ Fase activa: 3 — Calendario y noticias (plan `docs/Plans/PHASE_3_calendario-no
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Capturas reales y configuración | terminada | Orchestrator + Coder | `feature/capturas-config` | #38 | 2026-12-22 | Hecho: todas las capturas de Calendar (§ 1.3 del plan: `get_event`, `delete_event`, recurrentes, paginación, calendario vacío sin `events`); "Jarvis Test" quedó vacío; `intereses-noticias.yaml` y `calendario.yaml` en staging y production (los `query` quedan comentados hasta la feature 3); ejemplo `config/examples/calendario.yaml`. `WebSearch` capturado con `tools/spikes/brain/websearch_probe.py` (§ 1.3 bis): resultados estructurados `{title, url}`, D-069 confirmada |
-| 2 · Calendario en el backend | en revisión | Coder | `feature/calendario-backend` | — | 2026-12-22 | 2a y 2b entregados y verificados (1709 tests y 10 de integración en verde). D-073 (`tzdata`). Formatos del deshacer probados contra el conector real en "Jarvis Test" (desfase, `""` borra y todo el día de ida y vuelta). El skill lee con `list_events`; `dates_read` queda como mejora futura. Cambió `runtime/SYSTEM.md` (regla de responder tras escribir): el usuario lo revisa |
-| 3 · Noticias en el backend | pendiente | Coder | `feature/noticias-backend` | — | 2026-12-19 | |
+| 2 · Calendario en el backend | terminada | Coder | `feature/calendario-backend` | #39 | 2026-12-22 | 2a y 2b entregados y verificados (1709 tests y 10 de integración en verde). D-073 (`tzdata`). Formatos del deshacer probados contra el conector real en "Jarvis Test" (desfase, `""` borra y todo el día de ida y vuelta). El skill lee con `list_events`; `dates_read` queda como mejora futura. Cambió `runtime/SYSTEM.md` (regla de responder tras escribir): el usuario lo revisa |
+| 3 · Noticias en el backend | en revisión | Coder | `feature/noticias-backend` | — | 2026-12-22 | Verificado (1791 tests y 13 de integración en verde). Lote con contexto `news` propio (con conectores rechazados), herramientas locales `news_read` y `news_refresh` (capacidad `system`) y skill `noticias`. El Orchestrator activó los `query` en `config/staging` y `config/production` (8 temas, cargan bien) |
 | 4 · Paneles de Fechas y Noticias, y e2e | pendiente | Coder | `feature/paneles-fechas-noticias` | — | 2026-12-19 | |
 | 5 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-19 | |
 
-Cuota al 2026-12-22 ~09:50: 5 h 6 % · semanal 9 %.
+Cuota al 2026-12-22 ~10:20: 5 h 11 % · semanal 9 %.
 
 ## Bloqueos y dudas abiertas
 

@@ -49,6 +49,8 @@ from jarvis.dates.photos import EventPhotos
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.news.handlers import news_handlers
+from jarvis.news.service import NewsService
 from jarvis.settings import Settings
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
@@ -226,6 +228,18 @@ def _build(
     )
     photos = EventPhotos(conn, dates)
 
+    async def run_news_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
+        """The news Refresh runs as a batch in the news context (D-042): web tools only."""
+        return await cast(ExactBatchBrain, brain).run_exact(calls, context=Context.NEWS)
+
+    news = NewsService(
+        conn,
+        run_exact=run_news_exact,
+        publish=bus.publish,
+        clock=now,
+        topics=profile.news_interests.topics,
+    )
+
     def title_before(call: ToolCall) -> str | None:
         """The title an event had before an edit, for the action's name (D-068)."""
         calendar = call.input.get("calendarId")
@@ -258,13 +272,14 @@ def _build(
     local_handlers: LocalHandlers = {
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
+        **news_handlers(news, schedule_job),
     }
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
         registry.record_executed(call, response, ctx)  # reads the photo before the edit first
         photos.note(call, response)  # after the registry: the inverse needs the old photo (D-068)
         dates.note_write(call, response)  # also for undo, which runs in an exact batch (D-071)
-        if ctx.context is not Context.EXACT:
+        if ctx.exact_budget is None:  # a chat order, not a batch (D-057)
             todos.note_order_write(call)
 
     brain = _make_brain(
@@ -289,6 +304,7 @@ def _build(
         actions_repo=repo,
         todos=todos,
         dates=dates,
+        news=news,
     )
     return services, brain
 

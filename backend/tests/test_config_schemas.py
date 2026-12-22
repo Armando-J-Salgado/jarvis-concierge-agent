@@ -193,6 +193,46 @@ def test_news_interests_max_headlines_is_between_3_and_5(value: int) -> None:
         NewsInterests.model_validate(data)
 
 
+def test_news_topic_max_headlines_defaults_to_3() -> None:
+    interests = NewsInterests.model_validate({"topics": [{"name": "Tennis"}]})
+
+    assert interests.topics[0].max_headlines == 3
+
+
+def test_news_topic_query_is_optional_and_defaults_to_none() -> None:
+    interests = NewsInterests.model_validate({"topics": [{"name": "Tennis"}]})
+
+    assert interests.topics[0].query is None
+
+
+def test_news_topic_accepts_query_and_sites() -> None:
+    data = {
+        "topics": [
+            {
+                "name": "Tennis",
+                "query": "tennis Grand Slam",
+                "sites": ["example.com"],
+                "max_headlines": 5,
+            }
+        ]
+    }
+
+    topic = NewsInterests.model_validate(data).topics[0]
+
+    assert topic.query == "tennis Grand Slam"
+    assert topic.sites == ("example.com",)
+    assert topic.max_headlines == 5
+
+
+@pytest.mark.parametrize("field", ["name", "query"])
+def test_news_topic_rejects_blank_name_or_query(field: str) -> None:
+    topic: dict[str, Any] = {"name": "Tennis", "query": "tennis"}
+    topic[field] = "   "
+
+    with pytest.raises(ValidationError):
+        NewsInterests.model_validate({"topics": [topic]})
+
+
 # ---- Releases ----------------------------------------------------------------
 
 

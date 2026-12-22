@@ -1,0 +1,25 @@
+{
+  "query": "tennis latest news December 2026",
+  "durationSeconds": 1.2,
+  "searchCount": 1,
+  "results": [
+    {
+      "tool_use_id": "srvtoolu_placeholder_1",
+      "content": [
+        {"title": "Placeholder headline one", "url": "https://www.example.com/tennis/one"},
+        {"title": "Placeholder headline two", "url": "https://news.example.org/tennis/two"},
+        {"title": "Placeholder headline two again", "url": "https://news.example.org/tennis/two"},
+        {"title": "Placeholder headline three", "url": "https://example.com/tennis/three"},
+        {"title": "Placeholder headline four", "url": "https://example.com/tennis/four"}
+      ]
+    },
+    "Placeholder generated summary of the search results. It is never shown.",
+    {
+      "tool_use_id": "srvtoolu_placeholder_2",
+      "content": [
+        {"title": "javascript placeholder", "url": "javascript:alert(1)"},
+        {"title": "Placeholder headline five", "url": "https://example.net/tennis/five"}
+      ]
+    }
+  ]
+}

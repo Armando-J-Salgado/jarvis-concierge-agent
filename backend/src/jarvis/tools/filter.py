@@ -5,7 +5,9 @@ The first layer that rejects wins; its ``rule`` names it:
 1. ``global_prohibition``: the tool is prohibited (D-037). Always rejected.
 2. ``catalog``: the tool is not catalogued (D-041). Rejected.
 3. ``context``: ``exact`` allows only the authorized call (D-049); that call still runs layers
-   4 and 5. ``news`` allows only the web and system tools; web tools exist only in ``news``.
+   4 and 5. The news batch (``news`` with a list of calls, D-042) is the same list rule plus
+   ``news``: only the web and system tools pass, so a listed connector tool is rejected. ``news``
+   without a list allows only the web and system tools; web tools exist only in ``news``.
 4. ``guard``: the tool's conditional rule (see ``guards.py``); the always-reject rules also
    apply in exact, and the "exact only" rules pass there. An edit of an event (``update_event``)
    also needs a photo of the event taken before it, with the fields it changes (D-068).
@@ -87,10 +89,14 @@ class ToolFilter:
         if spec is None:
             return deny("tool is not in the catalog", "catalog")
 
-        if context.context is Context.EXACT:
+        if context.context is Context.EXACT or context.exact_budget is not None:
             if call.name == TOOL_SEARCH:
                 return _exact_tool_search(call, context)
             rejection = _check_exact(call, context)
+            if rejection is None and context.context is Context.NEWS:
+                # The news batch (D-042) runs web and system tools only: a listed connector
+                # tool is rejected here, whatever the list says.
+                rejection = _check_context(spec, context)
         else:
             rejection = _check_context(spec, context)
         if rejection is not None:
@@ -198,7 +204,7 @@ def _exact_tool_search(call: ToolCall, context: FilterContext) -> Decision:
 
 def _spend_quota_if_allowed(decision: Decision, call: ToolCall, context: FilterContext) -> Decision:
     """Spend the exact quota of an allowed call (D-055). A rejection keeps the quota intact."""
-    if not decision.allow or context.context is not Context.EXACT:
+    if not decision.allow or context.exact_budget is None:
         return decision
     budget = context.exact_budget
     if budget is None or not budget.consume(call):

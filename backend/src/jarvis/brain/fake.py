@@ -180,11 +180,16 @@ class FakeBrain:
             yield event
 
     async def run_exact(
-        self, calls: Sequence[ToolCall], *, timeout: float = DEFAULT_EXACT_TIMEOUT
+        self,
+        calls: Sequence[ToolCall],
+        *,
+        timeout: float = DEFAULT_EXACT_TIMEOUT,
+        context: Context = Context.EXACT,
     ) -> list[ExactResult]:
         async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
             collector = ExactCollector(batch)
-            await drain_exact(self._turn(exact_batch_request(batch), collector), timeout)
+            request = exact_batch_request(batch, context)
+            await drain_exact(self._turn(request, collector), timeout)
             return collector.results()
 
         return await run_missing_once_more(calls, once)
@@ -221,7 +226,7 @@ class FakeBrain:
         cassette = _select(loaded, request.text)
         if cassette is not None:
             profile, steps = cassette.profile, cassette.steps
-        elif request.context is Context.EXACT:
+        elif request.exact_calls:
             profile = loaded.fallback.profile
             steps = [
                 _exact_step(call, loaded.fallback.response_for(*_answer_keys(call)))
@@ -231,7 +236,7 @@ class FakeBrain:
             yield Error(kind="no_cassette", message="no cassette matches this order")
             return
 
-        budget = ExactBudget(request.exact_calls) if request.context is Context.EXACT else None
+        budget = ExactBudget(request.exact_calls) if request.exact_calls else None
         ctx = FilterContext(context=request.context, profile=profile, exact_budget=budget)
         for step in steps:
             if step.text is not None:
