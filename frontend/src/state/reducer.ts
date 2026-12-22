@@ -33,6 +33,11 @@ export interface DashboardState {
   todosReads: number;
   /** The reason the TO-DO writes are refused (D-028), or null while they are allowed. */
   todosBlocked: string | null;
+  /**
+   * The last errors of commands, by command_id (at most MAX_COMMAND_ERRORS, the oldest dropped).
+   * A Refresh checks its own job here: a failed job never sends a `panel` event.
+   */
+  commandErrors: Record<string, string>;
   /** The Dates panel (GET /dates, then the `panel` events). Null until the first read. */
   dates: DatesData | null;
   /** Bumped by every Dates read: the Refresh control waits for it (D-071). */
@@ -69,6 +74,7 @@ export function initialState(connection: ConnectionState): DashboardState {
     todoOriginals: {},
     todosReads: 0,
     todosBlocked: null,
+    commandErrors: {},
     dates: null,
     datesReads: 0,
     news: null,
@@ -148,6 +154,19 @@ function applyNewsRead(state: DashboardState, data: NewsData): DashboardState {
   return { ...state, news: data, newsReads: state.newsReads + 1 };
 }
 
+/** How many command errors the state keeps: a Refresh only looks at its own recent job. */
+export const MAX_COMMAND_ERRORS = 20;
+
+/** Remembers the error of a command, and forgets the oldest ones beyond the limit. */
+function rememberError(
+  errors: DashboardState["commandErrors"],
+  commandId: string,
+  message: string,
+): DashboardState["commandErrors"] {
+  const kept = Object.entries(errors).filter(([id]) => id !== commandId);
+  return Object.fromEntries([...kept, [commandId, message]].slice(-MAX_COMMAND_ERRORS));
+}
+
 function clearIfSame(
   queued: DashboardState["queued"],
   commandId: string | null,
@@ -185,10 +204,14 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       return { ...state, quota: event.payload };
     case "error": {
       const queued = clearIfSame(state.queued, event.command_id);
+      const commandErrors =
+        event.command_id === null
+          ? state.commandErrors
+          : rememberError(state.commandErrors, event.command_id, event.payload.message);
       if (event.payload.kind === "action_rejected") {
-        return { ...state, queued, actionError: event.payload.message };
+        return { ...state, queued, commandErrors, actionError: event.payload.message };
       }
-      return { ...state, queued, error: event.payload.message };
+      return { ...state, queued, commandErrors, error: event.payload.message };
     }
     case "action": {
       const reasons =

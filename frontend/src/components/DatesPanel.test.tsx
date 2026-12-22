@@ -5,6 +5,7 @@ import type { DashboardEvent } from "../events/schema";
 import { parseDatesData, type DatesData } from "../dates/model";
 import { Harness } from "../test/harness";
 import { probe } from "../test/probe";
+import { sendCommandError } from "../test/events";
 import { fakeApi } from "../test/fakeApi";
 import { DatesPanel } from "./DatesPanel";
 
@@ -313,5 +314,34 @@ describe("DatesPanel: a calendar that cannot be read", () => {
 
     expect(await screen.findByText("Could not read the calendar Jarvis Test.")).toBeTruthy();
     expect(screen.getByText("Sigue visible")).toBeTruthy();
+  });
+});
+
+describe("DatesPanel: a Refresh whose job fails", () => {
+  it("stops reading and shows the fixed sentence when its own command fails", async () => {
+    renderPanel(fakeApi());
+    // Wait for the first read of the panel, so that it does not end the Refresh below.
+    await screen.findByText("Not read yet");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh dates" }));
+    expect(await screen.findByText("Reading…")).toBeTruthy();
+
+    act(() => sendCommandError("c7", "the calendar is down (backend text)"));
+
+    expect(await screen.findByText("The refresh failed. Try again.")).toBeTruthy();
+    expect(screen.queryByText("Reading…")).toBeNull();
+    expect(screen.queryByText(/backend text/)).toBeNull();
+  });
+
+  it("keeps reading when another command fails", async () => {
+    renderPanel(fakeApi());
+    // Wait for the first read of the panel, so that it does not end the Refresh below.
+    await screen.findByText("Not read yet");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh dates" }));
+    expect(await screen.findByText("Reading…")).toBeTruthy();
+
+    act(() => sendCommandError("another-command"));
+
+    expect(screen.getByText("Reading…")).toBeTruthy();
+    expect(screen.queryByText("The refresh failed. Try again.")).toBeNull();
   });
 });

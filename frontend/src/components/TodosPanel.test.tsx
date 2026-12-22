@@ -4,6 +4,7 @@ import { ApiError, WRITES_BLOCKED_CODE, type AcceptedOut, type ApiClient } from 
 import { fakeApi } from "../test/fakeApi";
 import { Harness } from "../test/harness";
 import { probe } from "../test/probe";
+import { sendCommandError } from "../test/events";
 import type { TodoItem, TodosData } from "../todos/model";
 import { TodosPanel } from "./TodosPanel";
 
@@ -413,5 +414,21 @@ describe("TodosPanel: Sync waits for its result", () => {
 
     expect(await screen.findByText("the command queue is full")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("TodosPanel: a Refresh whose job fails", () => {
+  it("shows the fixed sentence when the job of its Refresh fails, and not for another command", async () => {
+    renderPanel(fakeApi());
+    fireEvent.click(await screen.findByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Refresh" }).hasAttribute("disabled")).toBe(false));
+
+    act(() => sendCommandError("another-command"));
+    expect(screen.queryByText("The refresh failed. Try again.")).toBeNull();
+
+    act(() => sendCommandError("c5", "notion is down (backend text)"));
+
+    expect(await screen.findByText("The refresh failed. Try again.")).toBeTruthy();
+    expect(screen.queryByText(/backend text/)).toBeNull();
   });
 });

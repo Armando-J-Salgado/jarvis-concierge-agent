@@ -29,7 +29,7 @@ export function DatesPanel({ className = "", clock = systemClock }: DatesPanelPr
   const { state, dispatch } = useDashboard();
   const [loadError, setLoadError] = useState<string | null>(null);
   const now = useClock(clock);
-  const refresh = usePanelRefresh(() => api.refreshDates(), state.datesReads);
+  const refresh = usePanelRefresh(() => api.refreshDates(), state.datesReads, state.commandErrors);
   const dates = state.dates;
   const busy = refresh.reading || state.status.state !== "idle";
 

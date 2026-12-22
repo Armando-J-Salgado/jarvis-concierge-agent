@@ -28,7 +28,7 @@ export function NewsPanel({ className = "", clock = systemClock }: NewsPanelProp
   const { state, dispatch } = useDashboard();
   const [loadError, setLoadError] = useState<string | null>(null);
   const now = useClock(clock);
-  const refresh = usePanelRefresh(() => api.refreshNews(), state.newsReads);
+  const refresh = usePanelRefresh(() => api.refreshNews(), state.newsReads, state.commandErrors);
   const news = state.news;
   const busy = refresh.reading || state.status.state !== "idle";
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DashboardEvent } from "../events/schema";
 import { parseDatesData } from "../dates/model";
 import { parseNewsData } from "../news/model";
-import { dashboardReducer, initialState, type DashboardState } from "./reducer";
+import { dashboardReducer, initialState, MAX_COMMAND_ERRORS, type DashboardState } from "./reducer";
 
 const TS = "2026-12-19T15:00:00Z";
 
@@ -308,5 +308,29 @@ describe("dashboardReducer: the Dates and News panels", () => {
     expect(news).toMatchObject({ datesReads: 1, newsReads: 1 });
     expect(news.dates?.events).toHaveLength(1);
     expect(news.news?.topics).toHaveLength(1);
+  });
+});
+
+describe("dashboardReducer: errors by command", () => {
+  const error = (commandId: string | null, message = "internal error") =>
+    event("error", { kind: "internal_error", message }, commandId);
+
+  it("remembers the error of each command by its command_id", () => {
+    const state = apply(initialState("open"), error("j1"), error("j2", "other"));
+
+    expect(state.commandErrors).toEqual({ j1: "internal error", j2: "other" });
+  });
+
+  it("does not remember an error that has no command_id", () => {
+    expect(apply(initialState("open"), error(null)).commandErrors).toEqual({});
+  });
+
+  it("keeps only the most recent errors", () => {
+    const many = Array.from({ length: MAX_COMMAND_ERRORS + 5 }, (_, index) => error(`j${index}`));
+    const state = apply(initialState("open"), ...many);
+
+    expect(Object.keys(state.commandErrors)).toHaveLength(MAX_COMMAND_ERRORS);
+    expect(state.commandErrors).not.toHaveProperty("j0");
+    expect(state.commandErrors).toHaveProperty(`j${MAX_COMMAND_ERRORS + 4}`);
   });
 });

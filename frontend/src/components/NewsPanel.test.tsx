@@ -6,6 +6,7 @@ import { parseNewsData, type NewsData } from "../news/model";
 import { fakeApi } from "../test/fakeApi";
 import { Harness } from "../test/harness";
 import { probe } from "../test/probe";
+import { sendCommandError } from "../test/events";
 import { NewsPanel } from "./NewsPanel";
 
 const NOW = new Date("2026-12-22T15:00:00Z");
@@ -203,5 +204,19 @@ describe("NewsPanel: links and text (D-069)", () => {
 
     expect(await screen.findByRole("link", { name: title })).toBeTruthy();
     expect(container.querySelector("img")).toBeNull();
+  });
+});
+
+describe("NewsPanel: a Refresh whose job fails", () => {
+  it("stops reading and shows the fixed sentence when its own command fails", async () => {
+    renderPanel(fakeApi());
+    fireEvent.click(screen.getByRole("button", { name: "Refresh news" }));
+    expect(await screen.findByText("Reading…")).toBeTruthy();
+
+    act(() => sendCommandError("c8", "search failed (backend text)"));
+
+    expect(await screen.findByText("The refresh failed. Try again.")).toBeTruthy();
+    expect(screen.queryByText("Reading…")).toBeNull();
+    expect(screen.queryByText(/backend text/)).toBeNull();
   });
 });
