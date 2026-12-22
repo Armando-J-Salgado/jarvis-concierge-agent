@@ -58,7 +58,8 @@ _(Se completan a medida que cada feature los agrega.)_
 | Dashboard en desarrollo (con el backend arrancado; abrir `http://localhost:5173`, no `127.0.0.1`) | desde `frontend/`: `npm run dev` |
 | Verificadores del frontend | desde `frontend/`: `npx eslint .`, `npx tsc --noEmit`, `npx vitest run`, `npm run build` |
 | Instalar el navegador del e2e (una vez) | desde `frontend/`: `npx playwright install chromium` |
-| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2` (`-Headed` para ver el navegador) |
+| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3` (incluye los de la fase 2; `-Headed` para ver el navegador) |
+| Tests de los paneles de Fechas y Noticias (frontend) | desde `frontend/`: `npx vitest run src/dates src/news src/links src/refresh src/components/DatesPanel.test.tsx src/components/NewsPanel.test.tsx` |
 | Tests del panel de TO-DOs (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/TodosPanel.test.tsx` |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` |
 | Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
