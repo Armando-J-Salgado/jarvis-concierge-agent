@@ -77,11 +77,28 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 - En cada evento, `start` y `end` traen el desfase del calendario, por ejemplo `"2026-12-21T10:00:00-06:00"`.
 - Los eventos de todo el día traen `{"date": "2026-12-24"}`, con `end.date` exclusivo (el día siguiente).
 - Los festivos traen `transparency: "transparent"` y `availability: "AVAILABILITY_FREE"`.
-- No apareció `nextPageToken`. El lector debe aceptarlo y seguirlo hasta un tope (ver § 4).
+- **Paginación** (capturada el 2026-12-22 con `pageSize: 2`): si hay más eventos, la raíz trae `nextPageToken`, que se pasa como `pageToken` con los mismos argumentos. La última página no lo trae.
+- **Calendario sin eventos en la ventana:** la clave `events` **no viene**. El lector la trata como lista vacía.
+- **Eventos sin Meet:** traen `conferenceData: {}` y no traen `conferenceUrl`. El enlace de Meet sale de `conferenceUrl` (o de `conferenceData.videoEntryPoint.uri`) si existe.
+- En `list_events` los eventos traen `useDefaultReminders` y no traen `visibility`. En `create_event` y `get_event` pasa al revés.
 
-**Pendiente de capturar** (feature 1): `delete_event`, `get_event`, un evento recurrente en `list_events` (forma del `id` de cada instancia) y la respuesta real de `WebSearch` dentro del SDK.
+**Eventos recurrentes** (capturado el 2026-12-22, `RRULE:FREQ=DAILY;COUNT=3`):
 
-Queda en "Jarvis Test" un evento de prueba, "Jarvis shape capture (edited)", el 2026-12-21 a las 11:00 y con Meet. Se reusa para la captura de `delete_event`.
+- `create_event` con `recurrenceData` devuelve el evento maestro: `id` sin sufijo y `"recurrence": ["RRULE:..."]`.
+- `list_events` devuelve cada **instancia** por separado, con `id` = `<id_maestro>_<AAAAMMDD>T<HHMMSS>Z` (hora de inicio original en UTC), `recurringEventId: "<id_maestro>"` y `originalStartTime` (con desfase y `timeZone`).
+- `get_event` acepta el `id` de una instancia y la devuelve con `recurringEventId` y `originalStartTime` (en UTC, sin `timeZone`).
+- `delete_event` con el `id` maestro borra la serie entera.
+- Consecuencia para la v1 (§ 9): editar o deshacer usa el `id` de la instancia, así que afecta solo a esa instancia. El registro de eventos creados por Jarvis guarda el `id` maestro: deshacer la creación de una serie la borra entera.
+
+**`get_event`**: misma forma que `create_event`, con `start` y `end` en UTC (`Z`), aunque `list_events` los da con desfase.
+
+**`delete_event`**: `{"id": "<event_id>", "status": "cancelled"}`. Sirve también para el evento maestro de una serie.
+
+- Las capturas se hicieron con `notificationLevel: NONE`. Sin invitados no cambia nada; con invitados (propuesta, D-052) se deja el valor por defecto para que les llegue la invitación.
+
+**Pendiente de capturar** (feature 1): la respuesta real de `WebSearch` dentro del SDK.
+
+Los eventos de prueba del 2026-12-19 y del 2026-12-22 ya se borraron, y "Jarvis Test" quedó vacío.
 
 ### 1.4 Estado del código (reporte del Context manager, 2026-12-19)
 
@@ -189,7 +206,7 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 
 1. **Lectores reales** (`tools/responses.py`) a partir de § 1.3:
    - `calendar_list` (id, nombre y zona horaria);
-   - `calendar_events`: eventos normalizados con `id`, `calendar_id`, `title`, `start` y `end` en ISO con desfase, `all_day`, `meet_url`, `html_link`, `location` y `status`, descartando los `cancelled`; acepta `dateTime` con `Z` o con desfase, y `date`;
+   - `calendar_events`: eventos normalizados con `id`, `calendar_id`, `title`, `start` y `end` en ISO con desfase, `all_day`, `meet_url`, `html_link`, `location` y `status`, descartando los `cancelled`; acepta `dateTime` con `Z` o con desfase, y `date`; trata la ausencia de `events` como lista vacía; guarda `recurring_event_id` si viene;
    - `calendar_event` para crear, editar y obtener.
    - Se quita la marca "assumed shape" de `calendar_event_id`.
 2. **Caché y servicio de Fechas** (`jarvis/dates/`, mismo patrón que `todos/`):

@@ -1,0 +1,7 @@
+# Example for config/<profile>/calendario.yaml. Calendars for the Dates panel (D-065).
+# Jarvis reads every calendar that list_calendars returns, except the ones listed in
+# exclude, matched by calendar id or by exact calendar name. Empty list: read them all.
+
+exclude:
+  - "Holidays in Example Country"            # by exact name
+  - "example-id@group.calendar.google.com"   # by calendar id

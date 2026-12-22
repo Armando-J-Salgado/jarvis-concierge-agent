@@ -9,12 +9,13 @@ Configuración de Jarvis por perfil (D-027, D-040, D-045). Cada archivo YAML se 
 | `fuentes-notion.yaml` | Estructura de Notion que Jarvis lee (v2, D-054): página raíz, base de proyectos (`projects`) y base global de TO-DOs (`todos`), con sus IDs, la vista guardada `open_view_url` de cada base (obligatoria desde v2 con D-060: Refresh la lee en modo `view`; la base va en la ruta y `v=` es la vista), el mapa de estados, las cuatro propiedades de fecha (D-002) y, en `projects`, `todos_property`: la relación de cada proyecto con sus TO-DOs (plan § 7). Sin `todos_property`, finalizar un proyecto no propone borrarlo y lo dice. Solo lectura: Jarvis no lo escribe | El usuario, con su aprobación |
 | `reglas-correo.yaml` | Reglas de correo: importante, informativo, basura y ofertas de interés | El usuario, con su aprobación |
 | `intereses-noticias.yaml` | Temas y sitios para el resumen de titulares (3 a 5 por tema) | El usuario |
+| `calendario.yaml` | Calendarios que el panel de Fechas no lee (`exclude`, por `id` o nombre exacto; D-065). Vacío: lee todos los visibles. El backend lo lee desde la fase 3 (feature 2) | El usuario |
 | `liberaciones.yaml` | Capacidades de escritura liberadas para `production`, con fecha y decisión (D-028) | Solo con aprobación del usuario y una decisión registrada en `DECISIONS.md` |
 | `sandbox.yaml` | IDs del sandbox de staging: página raíz de Notion, calendario de prueba y etiqueta de Gmail (D-043). Solo staging | El usuario, al crear el sandbox |
 
 ## Dónde va cada cosa
 
-- `config/examples/`: plantillas comentadas de los cinco archivos. Se commitean y validan con un test.
+- `config/examples/`: plantillas comentadas de los seis archivos. Se commitean y validan con un test (`calendario.yaml` entra al test con su esquema, en la fase 3).
 - `config/staging/`: configuración del perfil de prueba. **No se commitea** (D-045).
 - `config/production/`: configuración del perfil real. **No se commitea** (D-045).
 - Si falta un archivo, Jarvis usa un valor vacío seguro: nada se escribe ni se lee de esa fuente.
