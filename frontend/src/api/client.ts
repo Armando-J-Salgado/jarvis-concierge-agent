@@ -26,7 +26,16 @@ export interface ActionOut {
   updated_at: string;
   expires_at: string | null;
   undoable: boolean;
+  /** A question's fields (D-082): plain text only. Absent or null for every other action. */
+  sender?: string | null;
+  subject?: string | null;
+  snippet?: string | null;
+  options?: string[] | null;
+  answer?: string | null;
 }
+
+/** The three answers to a doubtful mail (D-082). */
+export type QuestionAnswer = "important" | "informational" | "junk";
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -39,6 +48,8 @@ export interface ApiClient {
   undoAction(actionId: number): Promise<AcceptedOut>;
   acceptAction(actionId: number): Promise<AcceptedOut>;
   rejectAction(actionId: number): Promise<AcceptedOut>;
+  /** POST /actions/{id}/answer: answers a doubtful mail (D-082). */
+  answerAction(actionId: number, answer: QuestionAnswer): Promise<AcceptedOut>;
   refreshTodos(): Promise<AcceptedOut>;
   getTodos(): Promise<TodosData>;
   setTodoStatus(todoId: string, status: TodoStatus): Promise<void>;
@@ -137,6 +148,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     undoAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/undo`),
     acceptAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/accept`),
     rejectAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/reject`),
+    answerAction: (id, answer) => request<AcceptedOut>("POST", `/actions/${id}/answer`, { answer }),
     refreshTodos: () => request<AcceptedOut>("POST", "/todos/refresh"),
     async getTodos() {
       return parseTodosData(await request<unknown>("GET", "/todos"));

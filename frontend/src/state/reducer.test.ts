@@ -146,6 +146,33 @@ describe("dashboardReducer: other event types", () => {
     expect(state.actionReasons).toEqual({ 7: "partial" });
   });
 
+  it("forgets the reason of an action whose later change has none", () => {
+    const failed = apply(
+      initialState("open"),
+      event("action", {
+        action_id: 7,
+        action_type: "question",
+        status: "pending",
+        capability: "mail",
+        description: "Doubtful email",
+        reason: "read_failed",
+      }),
+    );
+    const answered = apply(
+      failed,
+      event("action", {
+        action_id: 7,
+        action_type: "question",
+        status: "answered",
+        capability: "mail",
+        description: "Doubtful email",
+        reason: null,
+      }),
+    );
+
+    expect(answered.actionReasons).toEqual({});
+  });
+
   it("handles done, tool and panel without changing what is shown", () => {
     const before = apply(initialState("open"), event("text", { delta: "x" }));
 
