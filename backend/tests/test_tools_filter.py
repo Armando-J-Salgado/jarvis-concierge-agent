@@ -265,14 +265,16 @@ def test_exact_identical_call_in_production_without_release_is_rejected() -> Non
     assert decision.rule == "profile"
 
 
-def test_exact_identical_call_in_production_with_release_is_allowed() -> None:
+def test_exact_identical_call_in_production_with_release_needs_an_open_pass() -> None:
+    # D-079: the release is not enough; the message must be read in an open triage pass.
     call = ToolCall(GMAIL_LABEL_MESSAGE, {"messageId": "obs-msg", "labelIds": ["Label_1"]})
 
     decision = _filter(releases=_releases(Capability.MAIL)).decide(
         call, FilterContext(Context.EXACT, "production", ExactBudget([call]))
     )
 
-    assert decision.allow is True
+    assert decision.allow is False
+    assert decision.rule == "profile"
 
 
 def test_exact_identical_write_outside_the_staging_sandbox_is_rejected() -> None:
@@ -688,6 +690,10 @@ def _expected_allow(category: str, profile: str, released: bool, capability: Cap
     if profile == "staging":
         return category in ("sandbox", "observed")
     if not released or category == "invalid":
+        return False
+    if capability is Capability.MAIL:
+        # D-079: production Gmail writes need an open triage pass that observed the message, and
+        # this matrix opens none. The admitted writes are tested in test_mail_production.py.
         return False
     if capability is Capability.CALENDAR:
         # D-070: production calendar writes go to the primary calendar only, and no category of

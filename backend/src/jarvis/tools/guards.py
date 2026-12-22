@@ -13,6 +13,7 @@ from datetime import date, datetime
 from typing import Any
 
 from jarvis.tools.model import Context, Decision, FilterContext, deny
+from jarvis.tools.names import GMAIL_UNTRASH_MESSAGE
 
 # (calendar id or None, event id) -> whether Jarvis created that pair (D-037, D-072).
 EventOwnership = Callable[[str | None, str], bool]
@@ -77,6 +78,31 @@ def system_label_guard(*fields: str) -> Guard:
         return None
 
     return guard
+
+
+_INBOX = "INBOX"
+
+
+def mail_inbox_guard(
+    input: Mapping[str, Any], context: FilterContext, owned: EventOwnership
+) -> Decision | None:
+    """INBOX may be added to a message only as the second call of an undo of that same message: the
+    batch must also restore it with ``untrash_message`` (D-085). Everywhere else it is refused."""
+    added = input.get("addLabelIds")
+    if not isinstance(added, list | tuple) or _INBOX not in added:
+        return None
+    budget = context.exact_budget
+    message_id = input.get("messageId")
+    if (
+        not _is_exact(context)
+        or budget is None
+        or not any(
+            call.name == GMAIL_UNTRASH_MESSAGE and call.input.get("messageId") == message_id
+            for call in budget.calls()
+        )
+    ):
+        return _reject("INBOX can only be restored as part of an undo")
+    return None
 
 
 def attendee_guard(*fields: str) -> Guard:

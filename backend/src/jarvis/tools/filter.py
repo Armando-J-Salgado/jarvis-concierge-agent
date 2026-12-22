@@ -16,7 +16,8 @@ The first layer that rejects wins; its ``rule`` names it:
    (D-028). In production, a released Notion write also needs every destination inside the
    tree of the production root (D-064); a released calendar write needs the primary calendar
    (``calendarId`` absent or ``primary``, D-070); other capabilities keep the release alone.
-   Applies in exact too.
+   Applies in exact too. Gmail in production (D-079) is decided by ``mail_production.py``: only the
+   admitted writes, on messages of the open mail pass.
 
 Any unexpected error rejects the call with ``rule="internal_error"`` (fail closed).
 Reasons are fixed English sentences and never contain input values (D-050, D-051).
@@ -27,6 +28,7 @@ from collections.abc import Callable, Mapping
 from jarvis.config.schemas import CapabilityRelease, Releases
 from jarvis.tools.catalog import ToolSpec
 from jarvis.tools.guards import UPDATE_EDITABLE_FIELDS, EventOwnership
+from jarvis.tools.mail_production import production_mail_decision
 from jarvis.tools.model import (
     Capability,
     Context,
@@ -151,6 +153,9 @@ class ToolFilter:
 
         if not _is_released(self._releases, spec.capability):
             return deny("capability is not released for production", "profile")
+        if spec.capability is Capability.MAIL:
+            # D-079: only the admitted Gmail writes, on messages the open triage pass observed.
+            return production_mail_decision(call, self._provenance.open_mail_pass())
         if spec.capability is Capability.CALENDAR and any(
             target.id != CALENDAR_PRIMARY for target in destinations
         ):

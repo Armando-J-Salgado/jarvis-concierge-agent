@@ -12,6 +12,7 @@ from jarvis.tools.model import ToolCall
 from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
     CALENDAR_UPDATE_EVENT,
+    GMAIL_UNTRASH_MESSAGE,
     GMAIL_UPDATE_MESSAGE_LABELS,
     NOTION_DELETE_PAGES,
     NOTION_RESTORE_PAGES,
@@ -25,7 +26,13 @@ from jarvis.tools.responses import (
 )
 from jarvis.tools.targets import TargetError, normalize_notion_id
 
-Inverse = Callable[[Mapping[str, Any], Any], ToolCall | None]
+# An inverse is one call, a batch of calls that undo runs together (D-055), or None (not undoable).
+Inverse = Callable[[Mapping[str, Any], Any], ToolCall | tuple[ToolCall, ...] | None]
+# An inverse that needs the labels a Gmail message had before the write, read in the open mail pass
+# (D-085). None means the pass did not observe the message, so nothing is guessed.
+PassInverse = Callable[
+    [Mapping[str, Any], tuple[str, ...] | None], ToolCall | tuple[ToolCall, ...] | None
+]
 # Text fields that an empty value clears on the connector (D-068 inverse of an edit).
 _TEXT_FIELDS_TO_CLEAR = frozenset({"location", "description"})
 
@@ -57,6 +64,29 @@ def swap_label_lists_inverse(input: Mapping[str, Any], response: Any) -> ToolCal
     if len(args) == 1:
         return None
     return ToolCall(GMAIL_UPDATE_MESSAGE_LABELS, args)
+
+
+INBOX_LABEL = "INBOX"
+
+
+def mail_trash_inverse(
+    input: Mapping[str, Any], labels_before: tuple[str, ...] | None
+) -> ToolCall | tuple[ToolCall, ...] | None:
+    """Inverse of ``trash_message`` (D-085). Gmail's ``untrash_message`` does not bring the message
+    back to the inbox, so when the photo had ``INBOX`` the inverse also puts it back, in the same
+    batch: ``untrash_message`` and then ``update_message_labels`` with ``addLabelIds: ["INBOX"]``.
+    Without ``INBOX`` in the photo only the untrash runs. Without a photo (the pass did not read the
+    message) the trash is not undoable."""
+    message_id = input.get("messageId")
+    if not isinstance(message_id, str) or labels_before is None:
+        return None
+    untrash = ToolCall(GMAIL_UNTRASH_MESSAGE, {"messageId": message_id})
+    if INBOX_LABEL not in labels_before:
+        return untrash
+    restore = ToolCall(
+        GMAIL_UPDATE_MESSAGE_LABELS, {"messageId": message_id, "addLabelIds": [INBOX_LABEL]}
+    )
+    return (untrash, restore)
 
 
 def calendar_create_event_inverse(input: Mapping[str, Any], response: Any) -> ToolCall | None:

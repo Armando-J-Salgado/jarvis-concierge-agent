@@ -80,7 +80,7 @@ def _flags(spec: ToolSpec) -> tuple[Capability, Kind, bool, bool, bool]:
         spec.kind,
         spec.targets is not None,
         spec.guard is not None,
-        spec.inverse is not None or spec.photo_inverse is not None,
+        spec.inverse is not None or spec.photo_inverse is not None or spec.pass_inverse is not None,
     )
 
 

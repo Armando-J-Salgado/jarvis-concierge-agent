@@ -50,6 +50,7 @@ from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.mail.passes import MailPasses
 from jarvis.news.handlers import news_handlers
 from jarvis.news.service import NewsService
 from jarvis.settings import Settings
@@ -166,6 +167,8 @@ def _build(
 ) -> tuple[Services, Brain]:
     bus = EventBus()
     repo = ActionsRepository(conn)
+    # The open mail pass of the triage (D-079): it records what the Gmail reads of a pass observed.
+    mail_passes = MailPasses()
 
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
@@ -182,6 +185,8 @@ def _build(
         principal=lambda: dates.principal_id(),
         # The photo an edit had before it (D-068), read at call time: the photos service is below.
         previous_photo=lambda calendar, event_id: photos.lookup(calendar, event_id),
+        # The labels a Gmail message had in the open pass: the photo of a trash's undo (D-085).
+        previous_labels=mail_passes.labels_before,
     )
     # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
     # in the other. Production's root is the root_page_id of its fuentes-notion.
@@ -192,6 +197,7 @@ def _build(
         staging_observed,
         production_root=profile.notion_sources.root_page_id,
         production_observed=production_observed,
+        mail_passes=mail_passes,
     )
     tool_filter = ToolFilter(
         CATALOG,

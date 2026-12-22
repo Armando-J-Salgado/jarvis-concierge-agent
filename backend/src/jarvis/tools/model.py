@@ -105,6 +105,11 @@ class ExactBudget:
         """The tool names of every listed call, whatever quota is left (D-061: ToolSearch)."""
         return frozenset(call.name for call in self._calls.values())
 
+    def calls(self) -> tuple[ToolCall, ...]:
+        """Every listed call once, whatever quota is left. The mail gate reads it to check that an
+        INBOX restore is part of an undo (D-085)."""
+        return tuple(self._calls.values())
+
     def has(self, call: ToolCall) -> bool:
         """True if ``call`` still has a quota. Does not consume it."""
         key = call_key(call)
