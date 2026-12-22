@@ -32,6 +32,7 @@ from jarvis.tools.names import (
     NOTION_DELETE_PAGES,
     NOTION_PREFIX,
 )
+from jarvis.tools.photos import EventPhoto, EventPhotoLookup
 from jarvis.tools.prohibitions import PROHIBITED_TOOL_NAMES
 from jarvis.tools.provenance import Provenance
 
@@ -73,10 +74,26 @@ def _releases(capability: Capability | None) -> Releases:
     return Releases(capabilities=Capabilities(**{attribute: release}))
 
 
+FULL_FIELDS: dict[str, Any] = {
+    "summary": "Team sync",
+    "startTime": "2026-12-23T10:00:00-06:00",
+    "endTime": "2026-12-23T10:30:00-06:00",
+    "allDay": False,
+    "location": None,
+    "description": "",
+}
+
+
+def _any_photo(calendar: str | None, event_id: str) -> EventPhoto | None:
+    """A photo of every event, with every editable field (the destination tests need no more)."""
+    return EventPhoto(fields=FULL_FIELDS)
+
+
 def _filter(
     releases: Releases | None = None,
     catalog: Mapping[str, ToolSpec] = CATALOG,
     sandbox: Sandbox | None = SANDBOX,
+    photos: EventPhotoLookup | None = _any_photo,
 ) -> ToolFilter:
     observed = FakeObserved(
         (("notion", OBS_NOTION), ("gmail_message", "obs-msg"), ("gmail_thread", "obs-thr"))
@@ -93,6 +110,7 @@ def _filter(
             production_observed=production_observed,
         ),
         jarvis_created_events=_owned,
+        event_photo=photos,
     )
 
 
@@ -475,7 +493,7 @@ def test_deleting_someone_elses_event_is_rejected() -> None:
 
 
 def test_deleting_an_own_event_in_production_needs_the_calendar_release() -> None:
-    call = ToolCall(CALENDAR_DELETE_EVENT, {"calendarId": "sandbox-cal", "eventId": "evt-own"})
+    call = ToolCall(CALENDAR_DELETE_EVENT, {"eventId": "evt-own"})
 
     assert _filter().decide(call, _chat("production")).rule == "profile"
     assert (
@@ -587,7 +605,7 @@ WRITE_MATRIX: list[tuple[str, Builder, dict[str, str | None], Capability]] = [
     ),
     (
         "mcp__claude_ai_Google_Calendar__update_event",
-        lambda d: {"calendarId": d, "eventId": "evt-1"},
+        lambda d: {"calendarId": d, "eventId": "evt-1", "summary": "Renamed"},
         _calendar_destinations(),
         Capability.CALENDAR,
     ),
@@ -669,6 +687,10 @@ def _expected_allow(category: str, profile: str, released: bool, capability: Cap
     if profile == "staging":
         return category in ("sandbox", "observed")
     if not released or category == "invalid":
+        return False
+    if capability is Capability.CALENDAR:
+        # D-070: production calendar writes go to the primary calendar only, and no category of
+        # this matrix is the primary calendar (see the D-070 tests above).
         return False
     if capability is Capability.TODOS_NOTION:
         # Production Notion writes stay inside the Jarvis page tree (D-064).
@@ -984,3 +1006,125 @@ def test_exact_tool_search_with_other_extra_input_is_rejected() -> None:
 def test_tool_search_keeps_working_in_chat_and_news() -> None:
     assert _filter().decide(ToolCall("ToolSearch", {"query": "notion"}), _chat()).allow is True
     assert _filter().decide(ToolCall("ToolSearch", {"query": "notion"}), _news()).allow is True
+
+
+# ---- calendar edits (D-068, D-070) ---------------------------------------------
+
+UPDATE = "mcp__claude_ai_Google_Calendar__update_event"
+FULL = EventPhoto(fields=FULL_FIELDS)
+
+
+def _update(**changes: Any) -> ToolCall:
+    return ToolCall(UPDATE, {"calendarId": "sandbox-cal", "eventId": "evt-1", **changes})
+
+
+def _lookup(photo: EventPhoto | None) -> EventPhotoLookup:
+    return lambda _calendar, _event_id: photo
+
+
+def test_edit_without_a_photo_is_rejected_and_says_to_read_the_event_first() -> None:
+    decision = _filter(photos=_lookup(None)).decide(_update(summary="Renamed"), _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+    assert "get_event" in decision.reason
+
+
+def test_edit_with_a_photo_is_allowed_in_staging_on_the_sandbox() -> None:
+    decision = _filter(photos=_lookup(FULL)).decide(_update(summary="Renamed"), _chat())
+
+    assert decision.allow is True
+
+
+def test_edit_of_a_field_outside_the_allow_list_is_rejected_even_with_a_photo() -> None:
+    decision = _filter(photos=_lookup(FULL)).decide(_update(addGoogleMeetUrl=True), _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_edit_of_a_recurring_master_is_rejected() -> None:
+    series = EventPhoto(fields=FULL.fields, series=True)
+
+    decision = _filter(photos=_lookup(series)).decide(_update(summary="Renamed"), _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_edit_of_a_field_the_photo_does_not_know_is_rejected() -> None:
+    cached = EventPhoto(fields={k: v for k, v in FULL.fields.items() if k != "description"})
+
+    decision = _filter(photos=_lookup(cached)).decide(_update(description="New agenda"), _chat())
+
+    assert decision.allow is False
+    assert decision.rule == "guard"
+
+
+def test_time_edit_needs_the_whole_time_block_in_the_photo() -> None:
+    cached = EventPhoto(fields={"summary": "x", "startTime": "a"})
+
+    decision = _filter(photos=_lookup(cached)).decide(_update(startTime="b"), _chat())
+
+    assert decision.allow is False
+
+
+def test_production_edit_on_the_primary_calendar_is_allowed_when_released() -> None:
+    tool_filter = _filter(releases=_releases(Capability.CALENDAR), photos=_lookup(FULL))
+    for calendar in ("primary", None):
+        call = ToolCall(UPDATE, {"eventId": "evt-1", "summary": "Renamed"})
+        if calendar is not None:
+            call = ToolCall(UPDATE, {"calendarId": calendar, "eventId": "evt-1", "summary": "x"})
+
+        decision = tool_filter.decide(call, _chat("production"))
+
+        assert decision.allow is True, decision.reason
+
+
+def test_production_edit_with_an_explicit_calendar_is_rejected_even_if_it_is_the_principal() -> (
+    None
+):
+    tool_filter = _filter(releases=_releases(Capability.CALENDAR), photos=_lookup(FULL))
+
+    decision = tool_filter.decide(
+        ToolCall(UPDATE, {"calendarId": "owner@example.com", "eventId": "evt-1", "summary": "x"}),
+        _chat("production"),
+    )
+
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_production_create_on_a_shared_calendar_is_rejected_when_released() -> None:
+    tool_filter = _filter(releases=_releases(Capability.CALENDAR))
+
+    decision = tool_filter.decide(
+        ToolCall(
+            CALENDAR_CREATE_EVENT,
+            {"calendarId": "shared@group.calendar.google.com", "summary": "x"},
+        ),
+        _chat("production"),
+    )
+
+    assert decision.allow is False
+    assert decision.rule == "profile"
+
+
+def test_production_delete_on_the_primary_calendar_is_allowed_when_released() -> None:
+    tool_filter = _filter(releases=_releases(Capability.CALENDAR))
+
+    decision = tool_filter.decide(
+        ToolCall(CALENDAR_DELETE_EVENT, {"eventId": "evt-own"}), _chat("production")
+    )
+
+    assert decision.allow is True
+
+
+def test_staging_rejects_an_edit_outside_the_sandbox() -> None:
+    decision = _filter(photos=_lookup(FULL)).decide(
+        ToolCall(UPDATE, {"calendarId": "personal-cal", "eventId": "evt-1", "summary": "x"}),
+        _chat(),
+    )
+
+    assert decision.allow is False
+    assert decision.rule == "profile"

@@ -8,12 +8,14 @@ plan or decision first, and updating the table in ``tests/test_tools_catalog.py`
 Names are the ones the SDK reports (D-033). A tool not listed here is rejected.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from jarvis.tools.guards import (
     Guard,
     attendee_guard,
+    calendar_update_guard,
     delete_event_guard,
     exact_only_guard,
     notion_create_pages_guard,
@@ -24,12 +26,13 @@ from jarvis.tools.guards import (
 from jarvis.tools.inverses import (
     Inverse,
     calendar_create_event_inverse,
+    calendar_update_event_inverse,
     copy_inverse,
     notion_create_inverse,
     notion_delete_inverse,
     swap_label_lists_inverse,
 )
-from jarvis.tools.model import Capability, Kind
+from jarvis.tools.model import Capability, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_PREFIX,
     GMAIL_LABEL_MESSAGE,
@@ -46,6 +49,7 @@ from jarvis.tools.names import (
     TODOS_LIST,
     TODOS_REFRESH,
 )
+from jarvis.tools.photos import EventPhoto
 from jarvis.tools.targets import (
     Extractor,
     calendar_or_primary,
@@ -62,6 +66,9 @@ from jarvis.tools.targets import (
     notion_view_destination,
 )
 
+# The inverse of a call that needs the photo of the event taken before it (D-068).
+PhotoInverse = Callable[[Mapping[str, Any], EventPhoto | None], ToolCall | None]
+
 
 @dataclass(frozen=True)
 class ToolSpec:
@@ -71,6 +78,7 @@ class ToolSpec:
     targets: Extractor | None = None
     inverse: Inverse | None = None
     guard: Guard | None = None
+    photo_inverse: PhotoInverse | None = None
 
 
 def index_specs(specs: Iterable[ToolSpec]) -> Mapping[str, ToolSpec]:
@@ -191,7 +199,8 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Capability.CALENDAR,
             Kind.WRITE,
             targets=calendar_or_primary,
-            guard=attendee_guard("addedAttendees", "addedAttendeeEmails"),
+            photo_inverse=calendar_update_event_inverse,
+            guard=calendar_update_guard,
         ),
         ToolSpec(
             CALENDAR_PREFIX + "delete_event",

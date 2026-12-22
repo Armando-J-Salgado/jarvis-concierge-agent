@@ -7,22 +7,27 @@ not undoable. They never guess: a response without the id means no inverse.
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from jarvis.tools.guards import UPDATE_EDITABLE_FIELDS
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
+    CALENDAR_UPDATE_EVENT,
     GMAIL_UPDATE_MESSAGE_LABELS,
     NOTION_DELETE_PAGES,
     NOTION_RESTORE_PAGES,
 )
+from jarvis.tools.photos import TIME_FIELDS, EventPhoto
 from jarvis.tools.responses import (
+    CALENDAR_PRIMARY,
     calendar_event_id,
-    calendar_written_to,
     notion_created_ids,
     notion_deleted_ids,
 )
 from jarvis.tools.targets import TargetError, normalize_notion_id
 
 Inverse = Callable[[Mapping[str, Any], Any], ToolCall | None]
+# Text fields that an empty value clears on the connector (D-068 inverse of an edit).
+_TEXT_FIELDS_TO_CLEAR = frozenset({"location", "description"})
 
 
 def copy_inverse(name: str, fields: Mapping[str, str]) -> Inverse:
@@ -56,15 +61,49 @@ def swap_label_lists_inverse(input: Mapping[str, Any], response: Any) -> ToolCal
 
 def calendar_create_event_inverse(input: Mapping[str, Any], response: Any) -> ToolCall | None:
     """Inverse of ``create_event``: delete the event the response names (D-049). The calendar is
-    the one the event landed in (D-072): the organizer's id, else the call's, else "primary"."""
+    the one the call named, else "primary": a create that went to the user's own calendar is
+    undone on "primary", which D-070 allows in production (an explicit id of the user's own
+    calendar would be refused there)."""
     event_id = calendar_event_id(response)
     if event_id is None:
         return None
     requested = input.get("calendarId")
     if requested is not None and not isinstance(requested, str):
         return None
-    calendar = calendar_written_to(input, response)
+    calendar = CALENDAR_PRIMARY if requested is None else requested
     return ToolCall(CALENDAR_DELETE_EVENT, {"calendarId": calendar, "eventId": event_id})
+
+
+def calendar_update_event_inverse(
+    input: Mapping[str, Any], photo: EventPhoto | None
+) -> ToolCall | None:
+    """Inverse of ``update_event`` (D-068): an ``update_event`` on the same event that restores the
+    previous value of each touched field, from the photo taken before the edit.
+
+    The times move together: an edit of ``startTime``, ``endTime`` or ``allDay`` restores all
+    three, because the connector keeps the duration when only the start changes. Empty text
+    restores as "" (the connector clears the field). No photo, or a photo without a touched
+    field, gives None: the action is not undoable. The inverse never deletes and never touches a
+    recurring master.
+    """
+    if photo is None or photo.series:
+        return None
+    event_id = input.get("eventId")
+    if not isinstance(event_id, str):
+        return None
+    touched = {field for field in UPDATE_EDITABLE_FIELDS if field in input}
+    if touched & TIME_FIELDS:
+        touched |= TIME_FIELDS
+    if not touched or not photo.has_all(touched):
+        return None
+    args: dict[str, Any] = {}
+    if "calendarId" in input:
+        args["calendarId"] = input["calendarId"]
+    args["eventId"] = event_id
+    for field in sorted(touched):
+        value = photo.fields[field]
+        args[field] = "" if value is None and field in _TEXT_FIELDS_TO_CLEAR else value
+    return ToolCall(CALENDAR_UPDATE_EVENT, args)
 
 
 def notion_create_inverse(input: Mapping[str, Any], response: Any) -> ToolCall | None:

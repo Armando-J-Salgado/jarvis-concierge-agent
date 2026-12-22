@@ -38,7 +38,7 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     C + "search_events": (CAL, R, False, False, False),
     C + "suggest_time": (CAL, R, False, False, False),
     C + "create_event": (CAL, W, True, True, True),
-    C + "update_event": (CAL, W, True, True, False),
+    C + "update_event": (CAL, W, True, True, True),  # its inverse needs the photo (D-068)
     C + "delete_event": (CAL, D, True, True, False),
     N + "notion-search": (NOT, R, False, False, False),
     N + "notion-fetch": (NOT, R, False, False, False),
@@ -75,7 +75,7 @@ def _flags(spec: ToolSpec) -> tuple[Capability, Kind, bool, bool, bool]:
         spec.kind,
         spec.targets is not None,
         spec.guard is not None,
-        spec.inverse is not None,
+        spec.inverse is not None or spec.photo_inverse is not None,
     )
 
 
@@ -127,3 +127,11 @@ def test_index_specs_returns_a_mapping_by_name() -> None:
     result = index_specs([CATALOG["Skill"]])
 
     assert result == {"Skill": CATALOG["Skill"]}
+
+
+def test_update_event_has_the_allow_list_guard_and_a_photo_inverse() -> None:
+    spec = CATALOG[C + "update_event"]
+
+    assert spec.guard is not None
+    assert spec.inverse is None
+    assert spec.photo_inverse is not None

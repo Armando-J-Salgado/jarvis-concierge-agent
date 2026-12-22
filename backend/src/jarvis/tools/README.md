@@ -26,11 +26,12 @@ La primera capa que rechaza gana; `Decision.rule` dice cuál fue.
 - `prohibitions.py`: prohibiciones globales (D-037). `PROHIBITED_TOOL_NAMES` es la lista explícita de nombres completos para `disallowed_tools` (D-031). Los prefijos de conectores completos (Docs, Sheets, Drive, Claude Docs y `notion-calendar-`) se cubren solo por prefijo.
 - `catalog.py`: `ToolSpec` y `CATALOG`, la tabla declarativa de herramientas.
 - `targets.py`: normalización de IDs de Notion (32 hex en minúsculas; acepta `notion.so`, `app.notion.com/p/<id>?…` y `collection://<uuid>`), extractores de destino (ver "Formas de entrada de Notion") y extractores locales (`local_field`, `local_fixed`, destino `TargetKind` `local`). Fallan con `TargetError`.
-- `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios: `delete_event` pide la propiedad del par (calendario, evento), D-072).
-- `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa. El borrado de páginas (`notion-delete-pages`) se deshace con `notion-restore-pages` usando los ids que confirma la respuesta (`notion_delete_inverse`), y solo si todos fueron pedidos por la llamada.
+- `guards.py`: reglas condicionales (etiquetas de sistema, invitados, borrados, skills, columnas, eventos propios: `delete_event` pide la propiedad del par (calendario, evento), D-072). `calendar_update_guard` es la lista blanca de `update_event` (D-068): todo lo que no esté en la lista se rechaza, no solo lo prohibido.
+- `inverses.py`: llamadas inversas para deshacer (D-049). Sin ID en la respuesta, no hay inversa. El borrado de páginas (`notion-delete-pages`) se deshace con `notion-restore-pages` usando los ids que confirma la respuesta (`notion_delete_inverse`), y solo si todos fueron pedidos por la llamada. La inversa de crear un evento borra en `primary` cuando la llamada no nombró otro calendario (D-070: en production el id explícito del calendario propio se rechaza). La inversa de editar (`calendar_update_event_inverse`) es un `update_event` del mismo evento con los valores previos de los campos tocados, tomados de la foto anterior a la edición (D-068); con `startTime`, `endTime` o `allDay` restaura los tres; nunca borra ni toca una serie.
+- `photos.py`: `EventPhoto` (los campos editables de un evento, normalizados como Fechas: horas con desfase en la zona del principal, día completo con fecha y fin exclusivo). `photo_from_response` (respuestas de `get_event`, `create_event`, `update_event`, en UTC), `photo_from_event` (entrada de la caché, sin descripción), `photo_to_json`/`photo_from_json`. `EventPhotoLookup` es el tipo del lookup que usan el filtro y el registro.
 - `responses.py`: lectores tolerantes de respuestas. Devuelven `None` si no entienden la forma (falla cerrado). Los de Notion leen las formas reales capturadas (ver abajo).
 - `provenance.py`: `Provenance.is_sandbox(target)` (staging, D-043) y `Provenance.is_production_destination(target)` (production, D-064), y `Provenance.observe(call, response, context)`. Cada perfil tiene su raíz y su almacén: staging, la raíz de `sandbox.yaml` sobre `observed_resources`; production, el `root_page_id` de su `fuentes-notion` sobre `production_observed_resources` (`ProductionObservedResourcesRepository`, que falla cerrado: tabla ausente o ilegible = vacío). Un ID de un perfil nunca vale en el otro. Production observa solo herramientas de Notion; sin raíz válida, ningún ID de Notion pasa. Reglas de Notion en la sección siguiente.
-- `filter.py`: `ToolFilter`, que une las capas.
+- `filter.py`: `ToolFilter`, que une las capas. En la capa 4, una edición (`update_event`) exige la foto del evento (`event_photo`), que no sea una serie y que tenga el valor previo de cada campo que cambia (D-068); sin foto, el motivo dice que hay que leer el evento con `get_event` primero. En la capa 5, con `calendar` liberado en production, solo cuenta el calendario principal (`calendarId` ausente o `primary`; un id de correo explícito se rechaza aunque sea el principal, D-070).
 
 ## Lectores de Notion y procedencia (fase 2, plan § 1.4)
 
@@ -85,7 +86,7 @@ Nunca agregar lógica `if nombre == ...` en `filter.py`: las reglas van en la ta
 Desde `backend/`:
 
 ```powershell
-uv run pytest tests/test_tools_calendar.py tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py tests/test_tools_production_scope.py
+uv run pytest tests/test_tools_calendar.py tests/test_tools_photos.py tests/test_tools_targets.py tests/test_tools_responses.py tests/test_tools_guards.py tests/test_tools_inverses.py tests/test_tools_prohibitions.py tests/test_tools_catalog.py tests/test_tools_provenance.py tests/test_tools_filter.py tests/test_tools_exact_batch.py tests/test_tools_local.py tests/test_tools_production_scope.py
 uv run --with pytest-cov pytest --cov=jarvis.tools   # cobertura (evidencia, no gate)
 ```
 
@@ -123,3 +124,20 @@ Todas pueden traer `workspace`: el extractor lo ignora para el destino.
 ## Respuestas tal como llegan por el hook
 
 El SDK entrega el resultado de una herramienta MCP como texto JSON, a veces dentro de una lista de bloques de texto o de un `CallToolResult`. `responses.normalize_tool_response` deshace esa envoltura una sola vez, en `ToolGate.post_tool_use`, antes de la procedencia, del colector del lote y de `on_executed` (así el registro de acciones también ve `isError`). Nunca lanza; una forma que no reconoce pasa sin cambios.
+
+## Edición de eventos (fase 3, D-068, D-070)
+
+`update_event` es una lista blanca (`UPDATE_ALLOWED_FIELDS` en `guards.py`): cualquier campo que no esté aquí se rechaza, en staging y en production, incluso en el lote exacto. Cada campo admitido y por qué:
+
+| Campo | Por qué se admite |
+| --- | --- |
+| `summary` | Título: el cambio más común y el que nombra la acción ("Renamed X to Y"). |
+| `startTime`, `endTime`, `allDay` | Horario y día completo. Van juntos: si cambia solo el inicio, el conector conserva la duración, y la inversa restaura los tres (D-068). |
+| `location`, `description` | Texto del evento. Un valor vacío se restaura como `""`. La descripción solo se puede deshacer con una foto que la tenga (una lectura con `get_event`, no la caché). |
+| `calendarId`, `eventId` | Destino. El `eventId` puede ser el de una instancia recurrente; nunca el de la serie (el filtro lo rechaza si la foto es de una serie). |
+| `timeZone` | Inocuo: el conector lo acepta junto a horas sin desfase. Solo cuenta si acompaña a un cambio de horario. |
+| `notificationLevel` | Inocuo: no agrega invitados ni invitaciones. Solo cuenta si acompaña a un cambio de texto o de horario. |
+
+Rechazados en v1, aunque los admita el conector: `addGoogleMeetUrl`, `googleMeetUrl` (Meet solo al crear), `addedAttendees`, `addedAttendeeEmails`, `removedAttendeeEmails` (invitados: se rechazan; D-052 los llevaría a propuesta cuando haya una decisión), adjuntos, recordatorios, `recurrence` y cualquier campo desconocido.
+
+**D-070 (production).** Con `calendar` liberado, una escritura de calendario (crear, editar, borrar) solo pasa si su destino es el principal: `calendarId` ausente o `"primary"`. Un id explícito se rechaza aunque sea el correo del usuario, porque `list_calendars` no marca el principal. Por eso la inversa de crear usa `primary` cuando la llamada no nombró calendario. En staging sigue D-043 (solo el calendario de `sandbox.yaml`).

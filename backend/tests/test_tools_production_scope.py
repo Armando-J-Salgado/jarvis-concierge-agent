@@ -291,11 +291,14 @@ def test_production_view_on_a_page_outside_the_tree_is_rejected() -> None:
 # ---- non-Notion capabilities keep their current production rule -----------------
 
 
-def test_production_calendar_write_outside_notion_keeps_the_current_rule() -> None:
+def test_production_calendar_write_is_limited_to_the_primary_calendar_d070() -> None:
     tool_filter, _ = _build(releases=_releases(capability=Capability.CALENDAR))
-    call = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "personal-cal"})
 
-    assert tool_filter.decide(call, PRODUCTION_CHAT).allow is True
+    shared = ToolCall(CALENDAR_CREATE_EVENT, {"calendarId": "personal-cal"})
+    primary = ToolCall(CALENDAR_CREATE_EVENT, {"summary": "x"})
+
+    assert tool_filter.decide(shared, PRODUCTION_CHAT).allow is False
+    assert tool_filter.decide(primary, PRODUCTION_CHAT).allow is True
 
 
 # ---- the observed store of production (SQLite, fail closed) ---------------------

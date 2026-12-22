@@ -4,6 +4,7 @@ import pytest
 
 from jarvis.tools.guards import (
     attendee_guard,
+    calendar_update_guard,
     combined,
     delete_event_guard,
     exact_only_guard,
@@ -259,3 +260,81 @@ def test_delete_event_guard_asks_ownership_for_the_calendar_and_the_event() -> N
 
 def test_delete_event_guard_rejects_a_malformed_calendar_id() -> None:
     assert _is_denied(delete_event_guard({"calendarId": 3, "eventId": "evt"}, CHAT, _never_owned))
+
+
+# ---- calendar update: allow-list of fields (D-068) ----------------------------
+
+UPDATE_INPUT: dict[str, Any] = {"calendarId": "cal-1", "eventId": "evt-own"}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"summary": "Renamed"},
+        {"startTime": "2026-12-23T11:00:00-06:00"},
+        {"endTime": "2026-12-23T11:30:00-06:00"},
+        {"allDay": True, "startTime": "2026-12-24", "endTime": "2026-12-25"},
+        {"location": "Room 5"},
+        {"location": None},
+        {"description": "New agenda"},
+        {"summary": "Renamed", "timeZone": "America/El_Salvador"},
+        {"summary": "Renamed", "notificationLevel": "NONE"},
+    ],
+)
+def test_calendar_update_guard_allows_the_editable_fields(changes: dict[str, Any]) -> None:
+    assert calendar_update_guard({**UPDATE_INPUT, **changes}, CHAT, _never_owned) is None
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "addGoogleMeetUrl",
+        "googleMeetUrl",
+        "addedAttendees",
+        "addedAttendeeEmails",
+        "removedAttendeeEmails",
+        "attachments",
+        "reminders",
+        "recurrence",
+        "colorId",
+    ],
+)
+def test_calendar_update_guard_rejects_fields_outside_the_allow_list(field: str) -> None:
+    decision = calendar_update_guard({**UPDATE_INPUT, field: "x"}, CHAT, _never_owned)
+
+    assert _is_denied(decision)
+    assert decision is not None and "not" in decision.reason
+
+
+def test_calendar_update_guard_rejects_outside_the_allow_list_in_exact_too() -> None:
+    decision = calendar_update_guard(
+        {**UPDATE_INPUT, "addedAttendees": ["a@example.com"]}, EXACT, _never_owned
+    )
+
+    assert _is_denied(decision)
+
+
+def test_calendar_update_guard_rejects_a_missing_event_id() -> None:
+    assert _is_denied(calendar_update_guard({"summary": "x"}, CHAT, _never_owned))
+
+
+def test_calendar_update_guard_rejects_a_call_with_nothing_to_change() -> None:
+    assert _is_denied(calendar_update_guard(UPDATE_INPUT, CHAT, _never_owned))
+    assert _is_denied(
+        calendar_update_guard(
+            {**UPDATE_INPUT, "timeZone": "America/El_Salvador"}, CHAT, _never_owned
+        )
+    )
+
+
+def test_calendar_update_guard_rejects_malformed_values() -> None:
+    assert _is_denied(calendar_update_guard({**UPDATE_INPUT, "summary": 7}, CHAT, _never_owned))
+    assert _is_denied(calendar_update_guard({**UPDATE_INPUT, "allDay": "yes"}, CHAT, _never_owned))
+    assert _is_denied(
+        calendar_update_guard({**UPDATE_INPUT, "startTime": None}, CHAT, _never_owned)
+    )
+    assert _is_denied(
+        calendar_update_guard(
+            {"eventId": "evt", "calendarId": 9, "summary": "x"}, CHAT, _never_owned
+        )
+    )
