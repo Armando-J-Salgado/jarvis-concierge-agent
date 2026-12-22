@@ -5,6 +5,7 @@ Plugin local de skills del runtime de Jarvis (D-030). Es el único lugar donde e
 ## Contenido
 
 - `.claude-plugin/plugin.json`: identifica el plugin (`name: "jarvis"`).
+- `skills/calendario/SKILL.md`: cómo leer el día o la semana (`list_events` en hora de pared; el panel de Fechas muestra la caché y su Refresh la relee), crear (Meet y invitados solo si se piden; invitados a propuesta, D-052), editar (leer antes con `get_event`, la lista blanca de campos, la instancia y no la serie), nunca responder invitaciones y resolver fechas en la zona del principal. En inglés (D-051). Usa los conectores de Google Calendar; no tiene herramientas locales.
 - `skills/todos/SKILL.md`: cómo responder sobre TO-DOs de hoy y mañana, cambiar su estado por la cola local, crear o finalizar proyectos y crear TO-DOs (plan § 7). En inglés (D-051). Usa las herramientas `mcp__jarvis__*` y los conectores de Notion; nunca borra por su cuenta (solo por propuesta aceptada).
 
 ## Cómo lo carga `SdkBrain`
@@ -27,6 +28,6 @@ El archivo `SYSTEM.md` lo redacta el Orchestrator y lo aprueba el usuario; el c�
 
 ## Cómo probar
 
-- Desde `backend/`: `uv run pytest tests/test_plugin_skills.py` (existencia, frontmatter y plugin.json del skill `todos`).
+- Desde `backend/`: `uv run pytest tests/test_plugin_skills.py` (existencia, frontmatter y plugin.json de los skills `todos` y `calendario`, y la regla de respuesta tras una escritura en `SYSTEM.md`).
 - `uv run pytest tests/test_brain_sdk.py` (el cliente del SDK va simulado; no se carga el plugin real).
 - La carga real del plugin se ve solo con una orden al cerebro real, que no corre en CI.
