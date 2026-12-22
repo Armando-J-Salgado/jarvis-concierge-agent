@@ -167,3 +167,39 @@ def test_a_server_that_is_not_running_exits_with_2_and_never_prints_the_token(
     assert "does not answer" in out
     assert SESSION_VALUE not in out
     assert PRIVATE_TEXT not in out
+
+
+# ---- --data-dir: the folder that holds session.token (F-03) -------------------------
+
+
+def test_data_dir_option_reads_the_token_from_that_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "session.token").write_text(SESSION_VALUE, encoding="utf-8")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    code = ws_client.main(
+        [PRIVATE_TEXT, "--port", str(port), "--data-dir", str(tmp_path)],
+        token_file=tmp_path / "unused" / "session.token",
+    )
+
+    out = capsys.readouterr().out
+    assert code == 2
+    assert "does not answer" in out
+    assert SESSION_VALUE not in out
+
+
+def test_data_dir_option_without_a_token_says_there_is_no_session(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = ws_client.main(["hola", "--data-dir", str(tmp_path)])
+
+    assert code == 2
+    assert "no session token" in capsys.readouterr().out
+
+
+def test_default_data_dir_is_the_repository_data_folder() -> None:
+    assert ws_client.DATA_DIR == ws_client.REPO_ROOT / "data"
+    assert ws_client.TOKEN_FILE == ws_client.DATA_DIR / "session.token"
