@@ -5,6 +5,7 @@ filter layer) and D-050 (state changes publish identifiers and status only).
 """
 
 import asyncio
+import logging
 import sqlite3
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -554,3 +555,43 @@ async def test_the_brain_can_be_given_as_a_factory_and_is_built_once(
     await service.undo(action_id)
 
     assert len(built) == 1
+
+
+async def test_a_failed_undo_of_a_created_event_is_retried_and_deletes_it(
+    conn: sqlite3.Connection, clock: FakeClock, changes: list[ActionChange], tmp_path: Path
+) -> None:
+    registry = make_registry(conn, clock)
+    action_id = await create_sandbox_event(conn, registry, tmp_path)
+    cassettes = tmp_path / "cassettes"
+    exact_cassette(cassettes, response={})
+    # The first undo runs nothing: undo_failed, and the event stays in the calendar.
+    first = make_service(registry, ScriptedBrain(), clock, changes)
+    assert (await first.undo(action_id)).status == "undo_failed"
+
+    # The retry still owns the event, so the delete runs and the action is undone.
+    retried, brain = service_for(conn, registry, cassettes, clock, changes)
+    outcome = await retried.undo(action_id)
+
+    assert outcome == ActionOutcome(ok=True, status="undone", reason=None)
+    assert [request.exact_calls for request in brain.requests] == [
+        (ToolCall(name=DELETE, input={"calendarId": "sandbox-cal", "eventId": "evt_1"}),)
+    ]
+
+
+async def test_an_exact_order_that_runs_nothing_logs_counts_only(
+    conn: sqlite3.Connection,
+    clock: FakeClock,
+    changes: list[ActionChange],
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = make_registry(conn, clock)
+    action_id = await create_sandbox_event(conn, registry, tmp_path)
+    service = make_service(registry, ScriptedBrain(), clock, changes)
+
+    with caplog.at_level(logging.WARNING, logger="jarvis.actions"):
+        await service.undo(action_id)
+
+    reasons = [getattr(record, "reason", None) for record in caplog.records]
+    assert "planned=1 executed=0 tool_uses=0" in reasons
+    assert "Prueba" not in caplog.text

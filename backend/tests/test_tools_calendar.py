@@ -18,6 +18,7 @@ from jarvis.tools.responses import (
     calendar_list,
     calendar_organizer_email,
     calendar_written_to,
+    learned_principal,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "calendar"
@@ -297,3 +298,19 @@ def test_written_calendar_without_organizer_stays_primary() -> None:
     assert calendar_written_to({}, {"id": "evt_x"}) == "primary"
     assert calendar_written_to({"calendarId": "primary"}, {"id": "evt_x"}) == "primary"
     assert calendar_written_to({"calendarId": "other@x.com"}, {"id": "evt_x"}) == "other@x.com"
+
+
+def test_written_calendar_of_an_explicit_id_is_that_id_even_when_the_organizer_is_self() -> None:
+    answer = {"id": "evt_x", "organizer": {"email": CALENDAR, "self": True}}
+
+    assert calendar_written_to({"calendarId": "shared@x.com"}, answer) == "shared@x.com"
+
+
+def test_learned_principal_comes_from_an_answer_to_primary_only() -> None:
+    answer = {"id": "evt_x", "organizer": {"email": CALENDAR, "self": True}}
+
+    assert learned_principal({}, answer) == CALENDAR
+    assert learned_principal({"calendarId": "primary"}, answer) == CALENDAR
+    assert learned_principal({"calendarId": "shared@x.com"}, answer) is None
+    assert learned_principal({}, {"id": "evt_x"}) is None
+    assert learned_principal({}, {"organizer": {"email": "a@x.com", "self": False}}) is None

@@ -18,10 +18,12 @@ from jarvis.dates.service import DatesService
 from jarvis.events.schema import Event, PanelEvent
 from jarvis.store.db import connect
 from jarvis.store.migrations import migrate
+from jarvis.store.repositories import CacheRepository
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
+    CALENDAR_GET_EVENT,
     CALENDAR_LIST_CALENDARS,
     CALENDAR_LIST_EVENTS,
     CALENDAR_UPDATE_EVENT,
@@ -504,3 +506,30 @@ def test_edit_without_a_cache_changes_nothing(conn: sqlite3.Connection) -> None:
 
     assert service.panel_data()["events"] == []
     assert published == []
+
+
+async def test_a_principal_learned_from_an_answer_completes_a_snapshot_that_lacks_it(
+    conn: sqlite3.Connection,
+) -> None:
+    service, _ = _service(conn, _standard_script())
+    await _refresh(service)
+    # A Refresh that did not name the principal, and a create on the principal's own calendar.
+    entry = CacheRepository(conn).get("dates")
+    assert entry is not None
+    stored = json.loads(entry.value_json)
+    stored["principal_id"] = None
+    CacheRepository(conn).put("dates", json.dumps(stored))
+    service.note_write(_create_call(PRINCIPAL), _event_of("2026-12-27", PRINCIPAL))
+    assert any(e["id"] == "evt_written" for e in service.panel_data()["events"])
+
+    # An answer to a call on "primary" names the calendar; the delete on "primary" then removes it.
+    service.learn_principal(
+        ToolCall(CALENDAR_GET_EVENT, {"eventId": "evt_other"}),
+        {"id": "evt_other", "organizer": {"email": PRINCIPAL, "self": True}},
+    )
+    service.note_write(
+        _delete_call("evt_written", "primary"), {"id": "evt_written", "status": "cancelled"}
+    )
+
+    assert service.principal_id() == PRINCIPAL
+    assert not any(e["id"] == "evt_written" for e in service.panel_data()["events"])

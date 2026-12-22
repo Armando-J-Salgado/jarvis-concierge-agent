@@ -211,3 +211,39 @@ def test_a_failed_save_does_not_raise_and_logs_no_content(
     assert "Team sync" not in caplog.text
     assert "Agenda placeholder" not in caplog.text
     assert any(record.levelno == logging.ERROR for record in caplog.records)
+
+
+def test_a_create_without_calendar_teaches_the_principal_and_its_photo_is_read_as_primary(
+    conn: sqlite3.Connection,
+) -> None:
+    service = _service(conn)
+    photos = EventPhotos(conn, service)
+    call = ToolCall(CALENDAR_CREATE_EVENT, {"summary": "x"})
+    answer = _answer(organizer=ORGANIZER_OF_PRINCIPAL)
+
+    # The same order as the hooks: the principal is learned before the photo is saved (D-072).
+    service.learn_principal(call, answer)
+    photos.note(call, answer)
+
+    assert service.principal_id() == PRINCIPAL
+    assert photos.lookup("primary", EVENT) is not None
+    assert photos.lookup(None, EVENT) is not None
+    assert photos.lookup(PRINCIPAL, EVENT) is not None
+
+
+def test_a_photo_saved_as_primary_before_the_principal_is_known_is_still_found(
+    conn: sqlite3.Connection,
+) -> None:
+    service = _service(conn)
+    photos = EventPhotos(conn, service)
+    photos.note(
+        ToolCall(CALENDAR_CREATE_EVENT, {"summary": "x"}),
+        _answer(organizer={"email": PRINCIPAL, "self": False}),
+    )
+
+    service.learn_principal(
+        ToolCall(CALENDAR_GET_EVENT, {"eventId": EVENT}), _answer(organizer=ORGANIZER_OF_PRINCIPAL)
+    )
+
+    assert photos.lookup(None, EVENT) is not None
+    assert photos.lookup("primary", EVENT) is not None
