@@ -124,6 +124,24 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        5,
+        # The (calendar, event) pair of a created calendar event (D-072). A create's inverse is a
+        # delete with its calendarId and eventId; rows whose inverse names no calendar read as
+        # "primary" (the default the create used). Other rows keep NULL.
+        (
+            "ALTER TABLE actions ADD COLUMN calendar_id TEXT NULL",
+            "ALTER TABLE actions ADD COLUMN event_id TEXT NULL",
+            """
+            UPDATE actions SET
+                calendar_id = COALESCE(json_extract(inverse_json, '$.input.calendarId'), 'primary'),
+                event_id = json_extract(inverse_json, '$.input.eventId')
+            WHERE json_extract(inverse_json, '$.name')
+                = 'mcp__claude_ai_Google_Calendar__delete_event'
+                AND json_extract(inverse_json, '$.input.eventId') IS NOT NULL
+            """,
+        ),
+    ),
 )
 
 

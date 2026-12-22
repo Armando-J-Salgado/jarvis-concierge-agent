@@ -19,7 +19,6 @@ from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionSta
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
-    CALENDAR_CREATE_EVENT,
     CALENDAR_DELETE_EVENT,
     PROJECT_CREATE,
     PROJECT_FINISH,
@@ -33,6 +32,7 @@ Publisher = Callable[[ActionChange], object]
 Describer = Callable[[ToolCall], str | None]
 
 PROPOSAL_TTL = timedelta(hours=24)
+PRIMARY_CALENDAR = "primary"
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
 # Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
@@ -172,12 +172,16 @@ class ActionsRegistry:
         catalog: Mapping[str, ToolSpec] = CATALOG,
         publish: Publisher | None = None,
         describe_write: Describer | None = None,
+        principal: Callable[[], str | None] | None = None,
     ) -> None:
+        """``principal`` gives the id of the user's own calendar when it is known (D-072), so that
+        "primary" and that id count as the same calendar. Without it, "primary" is only itself."""
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
         self._publish = publish
         self._describe_write = describe_write
+        self._principal = principal
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -207,6 +211,7 @@ class ActionsRegistry:
         if is_connector_error(response):
             return
         inverse = _inverse_of(spec, call, response)
+        calendar_id, event_id = _event_pair(inverse)
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
@@ -214,6 +219,8 @@ class ActionsRegistry:
             call_json=canonical_call_json(call),
             inverse_json=canonical_call_json(inverse) if inverse is not None else None,
             status="done",
+            calendar_id=calendar_id,
+            event_id=event_id,
         )
         self._announce(record)
 
@@ -238,6 +245,7 @@ class ActionsRegistry:
             spec = self._catalog.get(call.name)
             if spec is None or spec.kind is Kind.READ:
                 raise ValueError("only catalogued writes can be recorded as done")
+            calendar_id, event_id = _event_pair(inverse)
             record = self._repo.add(
                 action_type="executed",
                 capability=str(spec.capability),
@@ -246,6 +254,8 @@ class ActionsRegistry:
                 call_json=canonical_call_json(call),
                 inverse_json=canonical_call_json(inverse) if inverse is not None else None,
                 status="done",
+                calendar_id=calendar_id,
+                event_id=event_id,
             )
         except Exception as exc:
             self._logger.error(
@@ -286,14 +296,18 @@ class ActionsRegistry:
 
     # ---- filter: ownership of events (D-037) -------------------------------
 
-    def is_jarvis_event(self, event_id: str) -> bool:
-        """True if a done or accepted create_event has this id as its delete inverse.
+    def is_jarvis_event(self, calendar_id: str | None, event_id: str) -> bool:
+        """True if a done or accepted create_event made this (calendar, event) pair (D-072).
 
-        Fails closed: any error reading the store answers False.
+        "primary", no calendar, and the principal's own id are the same calendar. Fails closed:
+        any error reading the store answers False.
         """
         try:
+            principal = self._principal() if self._principal is not None else None
+            wanted = _canonical_calendar(calendar_id, principal)
             return any(
-                _created_event(record, event_id)
+                record.event_id == event_id
+                and _canonical_calendar(record.calendar_id, principal) == wanted
                 for status in _OWNING_STATUSES
                 for record in self._repo.list_by_status(status)
             )
@@ -354,7 +368,8 @@ class ActionsRegistry:
         return self._repo.transition(action_id, expected, new, reason)
 
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
-        return self._repo.set_inverse(action_id, inverse_json)
+        calendar_id, event_id = _event_pair_of_json(inverse_json)
+        return self._repo.set_inverse(action_id, inverse_json, calendar_id, event_id)
 
 
 def _change_of(record: ActionRecord) -> ActionChange:
@@ -374,12 +389,29 @@ def _inverse_of(spec: ToolSpec, call: ToolCall, response: Any) -> ToolCall | Non
     return spec.inverse(call.input, response)
 
 
-def _created_event(record: ActionRecord, event_id: str) -> bool:
+def _event_pair(inverse: ToolCall | None) -> tuple[str | None, str | None]:
+    """The (calendar, event) pair a create's inverse deletes, or (None, None) for any other
+    inverse. A missing ``calendarId`` in the inverse means "primary" (D-072)."""
+    if inverse is None or inverse.name != CALENDAR_DELETE_EVENT:
+        return None, None
+    calendar = inverse.input.get("calendarId", PRIMARY_CALENDAR)
+    event_id = inverse.input.get("eventId")
+    if not isinstance(calendar, str) or not isinstance(event_id, str):
+        return None, None
+    return calendar, event_id
+
+
+def _event_pair_of_json(inverse_json: str) -> tuple[str | None, str | None]:
     try:
-        created = parse_call_json(record.call_json)
-        if created.name != CALENDAR_CREATE_EVENT or record.inverse_json is None:
-            return False
-        inverse = parse_call_json(record.inverse_json)
+        inverse = parse_call_json(inverse_json)
     except ValueError:
-        return False
-    return inverse.name == CALENDAR_DELETE_EVENT and inverse.input.get("eventId") == event_id
+        return None, None
+    return _event_pair(inverse)
+
+
+def _canonical_calendar(calendar_id: str | None, principal: str | None) -> str:
+    """"primary" and no calendar id mean the user's own calendar; the principal's id is that same
+    calendar. Without a known principal they stay "primary"."""
+    if calendar_id is None or calendar_id == PRIMARY_CALENDAR:
+        return principal or PRIMARY_CALENDAR
+    return calendar_id

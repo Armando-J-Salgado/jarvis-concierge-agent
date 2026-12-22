@@ -50,25 +50,30 @@ class ActionRecord:
     updated_at: datetime
     expires_at: datetime | None
     reason: str | None
+    # The (calendar, event) pair of a created calendar event (D-072). Set only for a create whose
+    # inverse is a single delete; NULL on every other action.
+    calendar_id: str | None = None
+    event_id: str | None = None
 
 
 _INSERT_ACTION = (
     "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "created_at, updated_at, expires_at, calendar_id, event_id) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
-_SELECT_ACTION = (
+_ACTION_COLUMNS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, reason FROM actions WHERE id = ?"
+    "created_at, updated_at, expires_at, reason, calendar_id, event_id FROM actions"
 )
-_SELECT_ACTIONS_BY_STATUS = (
-    "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, reason FROM actions WHERE status = ? ORDER BY id"
-)
+_SELECT_ACTION = f"{_ACTION_COLUMNS} WHERE id = ?"
+_SELECT_ACTIONS_BY_STATUS = f"{_ACTION_COLUMNS} WHERE status = ? ORDER BY id"
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
 _TRANSITION_ACTION = (
     "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
 )
-_SET_ACTION_INVERSE = "UPDATE actions SET inverse_json = ?, updated_at = ? WHERE id = ?"
+_SET_ACTION_INVERSE = (
+    "UPDATE actions SET inverse_json = ?, calendar_id = ?, event_id = ?, updated_at = ? WHERE id = ?"
+)
 
 
 class ActionsRepository:
@@ -85,6 +90,8 @@ class ActionsRepository:
         inverse_json: str | None,
         status: ActionStatus,
         expires_at: datetime | None = None,
+        calendar_id: str | None = None,
+        event_id: str | None = None,
     ) -> ActionRecord:
         now = _now()
         cursor = self._conn.execute(
@@ -99,6 +106,8 @@ class ActionsRepository:
                 _iso(now),
                 _iso(now),
                 _iso(expires_at) if expires_at is not None else None,
+                calendar_id,
+                event_id,
             ),
         )
         action_id = cursor.lastrowid
@@ -139,8 +148,17 @@ class ActionsRepository:
         )
         return cursor.rowcount == 1
 
-    def set_inverse(self, action_id: int, inverse_json: str) -> bool:
-        cursor = self._conn.execute(_SET_ACTION_INVERSE, (inverse_json, _iso(_now()), action_id))
+    def set_inverse(
+        self,
+        action_id: int,
+        inverse_json: str,
+        calendar_id: str | None = None,
+        event_id: str | None = None,
+    ) -> bool:
+        cursor = self._conn.execute(
+            _SET_ACTION_INVERSE,
+            (inverse_json, calendar_id, event_id, _iso(_now()), action_id),
+        )
         return cursor.rowcount == 1
 
 
@@ -158,6 +176,8 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         updated_at=_parse(str(row["updated_at"])),
         expires_at=_parse(expires_at) if expires_at is not None else None,
         reason=str(row["reason"]) if row["reason"] is not None else None,
+        calendar_id=row["calendar_id"],
+        event_id=row["event_id"],
     )
 
 

@@ -13,7 +13,8 @@ from typing import Any
 
 from jarvis.tools.model import Context, Decision, FilterContext, deny
 
-EventOwnership = Callable[[str], bool]
+# (calendar id or None, event id) -> whether Jarvis created that pair (D-037, D-072).
+EventOwnership = Callable[[str | None, str], bool]
 Guard = Callable[[Mapping[str, Any], FilterContext, EventOwnership], Decision | None]
 
 _SYSTEM_LABELS = frozenset({"SPAM", "TRASH", "DRAFT", "SENT"})
@@ -159,6 +160,9 @@ def delete_event_guard(
     event_id = input.get("eventId")
     if not isinstance(event_id, str):
         return _reject("event id is missing")
-    if not owned(event_id):
+    calendar = input.get("calendarId")
+    if calendar is not None and not isinstance(calendar, str):
+        return _reject("calendar id is malformed")
+    if not owned(calendar, event_id):
         return _reject("only events created by Jarvis can be deleted")
     return None

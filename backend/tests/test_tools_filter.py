@@ -56,7 +56,7 @@ class FakeObserved:
         return (resource_type, resource_id) in self._known
 
 
-def _owned(event_id: str) -> bool:
+def _owned(calendar: str | None, event_id: str) -> bool:
     return event_id == "evt-own"
 
 
@@ -783,7 +783,7 @@ def test_a_guard_failure_rejects_with_internal_error() -> None:
 
 
 def test_an_ownership_failure_rejects_with_internal_error() -> None:
-    def broken_owned(event_id: str) -> bool:
+    def broken_owned(calendar: str | None, event_id: str) -> bool:
         raise OSError("store unavailable")
 
     tool_filter = ToolFilter(

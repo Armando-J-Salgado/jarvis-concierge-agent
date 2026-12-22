@@ -208,7 +208,7 @@ def test_is_jarvis_event_is_true_only_for_events_jarvis_created(
     tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
 ) -> None:
     registry = make_registry(conn, clock)
-    assert registry.is_jarvis_event("evt_1") is False
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is False
     cassettes = tmp_path / "cassettes"
     chat_cassette(
         cassettes,
@@ -221,8 +221,8 @@ def test_is_jarvis_event_is_true_only_for_events_jarvis_created(
 
     run_chat(cassettes, registry, conn, "create")
 
-    assert registry.is_jarvis_event("evt_1") is True
-    assert registry.is_jarvis_event("evt_other") is False
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is True
+    assert registry.is_jarvis_event("sandbox-cal", "evt_other") is False
 
 
 def test_delete_passes_the_guard_only_for_an_event_jarvis_created(
@@ -387,3 +387,83 @@ def test_record_done_uses_the_description_it_is_given(conn: sqlite3.Connection) 
 
     descriptions = [row.description for row in all_actions(conn)]
     assert descriptions == ["Finished project Review Smoke", "Created a calendar event"]
+
+
+# ---- D-072: the pair (calendar, event) of a created event --------------------
+
+PRINCIPAL = "principal@example.com"
+
+
+ORGANIZER = {"email": PRINCIPAL, "self": True}
+
+
+def _record_create(registry: ActionsRegistry, tool_input: dict[str, object], response: object) -> None:
+    """Records a create as a done action (the path of a sync or a project write, which takes the
+    inverse the caller builds). Staging chat writes never create without a calendar."""
+    call = ToolCall(CREATE, tool_input)
+    registry.record_done(call, registry.inverse_for(call, response))
+
+
+def _principal_registry(conn: sqlite3.Connection, clock: FakeClock) -> ActionsRegistry:
+    return ActionsRegistry(
+        ActionsRepository(conn), clock=clock, principal=lambda: PRINCIPAL
+    )
+
+
+def test_event_of_another_calendar_with_the_same_id_is_not_owned(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes,
+        "create.yaml",
+        "create",
+        CREATE,
+        {"calendarId": "sandbox-cal", "summary": "Prueba"},
+        {"id": "evt_1"},
+    )
+
+    run_chat(cassettes, registry, conn, "create")
+
+    assert registry.is_jarvis_event("sandbox-cal", "evt_1") is True
+    assert registry.is_jarvis_event("other-cal", "evt_1") is False
+
+
+def test_created_pair_is_stored_on_the_record(
+    tmp_path: Path, conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+    cassettes = tmp_path / "cassettes"
+    chat_cassette(
+        cassettes, "create.yaml", "create", CREATE, {"calendarId": "sandbox-cal"}, {"id": "evt_1"}
+    )
+
+    run_chat(cassettes, registry, conn, "create")
+
+    [record] = all_actions(conn)
+    assert record.calendar_id == "sandbox-cal"
+    assert record.event_id == "evt_1"
+
+
+def test_primary_absent_and_resolved_id_are_the_same_calendar(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = _principal_registry(conn, clock)
+
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+
+    assert registry.is_jarvis_event(PRINCIPAL, "evt_1") is True
+    assert registry.is_jarvis_event("primary", "evt_1") is True
+    assert registry.is_jarvis_event(None, "evt_1") is True
+
+
+def test_primary_is_not_owned_without_a_known_principal(
+    conn: sqlite3.Connection, clock: FakeClock
+) -> None:
+    registry = make_registry(conn, clock)
+
+    _record_create(registry, {"summary": "Prueba"}, {"id": "evt_1", "organizer": ORGANIZER})
+
+    assert registry.is_jarvis_event(PRINCIPAL, "evt_1") is True
+    assert registry.is_jarvis_event(None, "evt_1") is False

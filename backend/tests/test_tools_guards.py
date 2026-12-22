@@ -20,11 +20,11 @@ PRODUCTION_CHAT = FilterContext(Context.CHAT, "production", None)
 HEX = "0123456789abcdef0123456789abcdef"
 
 
-def _owned_only_own(event_id: str) -> bool:
+def _owned_only_own(calendar: str | None, event_id: str) -> bool:
     return event_id == "evt-own"
 
 
-def _never_owned(event_id: str) -> bool:
+def _never_owned(calendar: str | None, event_id: str) -> bool:
     return False
 
 
@@ -243,3 +243,19 @@ def test_update_data_source_guard_rejects_malformed_statements() -> None:
     )
 
     assert _is_denied(result)
+
+
+def test_delete_event_guard_asks_ownership_for_the_calendar_and_the_event() -> None:
+    asked: list[tuple[str | None, str]] = []
+
+    def owned(calendar: str | None, event_id: str) -> bool:
+        asked.append((calendar, event_id))
+        return True
+
+    assert delete_event_guard({"calendarId": "cal-1", "eventId": "evt"}, CHAT, owned) is None
+    assert delete_event_guard({"eventId": "evt"}, CHAT, owned) is None
+    assert asked == [("cal-1", "evt"), (None, "evt")]
+
+
+def test_delete_event_guard_rejects_a_malformed_calendar_id() -> None:
+    assert _is_denied(delete_event_guard({"calendarId": 3, "eventId": "evt"}, CHAT, _never_owned))

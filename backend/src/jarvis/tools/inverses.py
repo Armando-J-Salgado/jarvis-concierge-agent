@@ -14,7 +14,12 @@ from jarvis.tools.names import (
     NOTION_DELETE_PAGES,
     NOTION_RESTORE_PAGES,
 )
-from jarvis.tools.responses import calendar_event_id, notion_created_ids, notion_deleted_ids
+from jarvis.tools.responses import (
+    calendar_event_id,
+    calendar_written_to,
+    notion_created_ids,
+    notion_deleted_ids,
+)
 from jarvis.tools.targets import TargetError, normalize_notion_id
 
 Inverse = Callable[[Mapping[str, Any], Any], ToolCall | None]
@@ -50,13 +55,15 @@ def swap_label_lists_inverse(input: Mapping[str, Any], response: Any) -> ToolCal
 
 
 def calendar_create_event_inverse(input: Mapping[str, Any], response: Any) -> ToolCall | None:
-    """Inverse of ``create_event``: delete the event the response names (D-049)."""
+    """Inverse of ``create_event``: delete the event the response names (D-049). The calendar is
+    the one the event landed in (D-072): the organizer's id, else the call's, else "primary"."""
     event_id = calendar_event_id(response)
     if event_id is None:
         return None
-    calendar = input.get("calendarId", "primary")
-    if not isinstance(calendar, str):
+    requested = input.get("calendarId")
+    if requested is not None and not isinstance(requested, str):
         return None
+    calendar = calendar_written_to(input, response)
     return ToolCall(CALENDAR_DELETE_EVENT, {"calendarId": calendar, "eventId": event_id})
 
 

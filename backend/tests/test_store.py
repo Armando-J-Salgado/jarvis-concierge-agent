@@ -82,7 +82,7 @@ def test_migrate_is_idempotent(tmp_path: Path) -> None:
 
         migrate(connection)
 
-        assert len(ActionsRepository(connection).list_by_status("done")) == 1
+        assert connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0] == 1
         rows = connection.execute("SELECT COUNT(*) FROM meta WHERE key = 'schema_version'")
         assert rows.fetchone()[0] == 1
     finally:
@@ -430,7 +430,7 @@ def test_migration_two_is_idempotent(tmp_path: Path) -> None:
         migrate(connection, MIGRATIONS[:2])
 
         assert MetaRepository(connection).get("schema_version") == "2"
-        assert len(ActionsRepository(connection).list_by_status("done")) == 1
+        assert connection.execute("SELECT COUNT(*) FROM actions WHERE status = 'done'").fetchone()[0] == 1
     finally:
         connection.close()
 
@@ -490,6 +490,38 @@ def test_migration_three_allows_syncing_and_keeps_the_queue_rows(tmp_path: Path)
         assert len(rows) == 1
         assert rows[0].payload_json == '{"todo_id": "a"}'
         assert repo.set_status(rows[0].id, "syncing") is True
-        assert MetaRepository(connection).get("schema_version") == "4"
+        assert MetaRepository(connection).get("schema_version") == "5"
+    finally:
+        connection.close()
+
+
+def test_migration_five_backfills_the_calendar_pair_of_old_creates(tmp_path: Path) -> None:
+    connection = connect(tmp_path / "jarvis.db")
+    try:
+        migrate(connection, MIGRATIONS[:4])
+        delete = "mcp__claude_ai_Google_Calendar__delete_event"
+        rows = [
+            f'{{"name":"{delete}","input":{{"calendarId":"cal-1","eventId":"evt_1"}}}}',
+            f'{{"name":"{delete}","input":{{"eventId":"evt_2"}}}}',
+            '{"name":"mcp__claude_ai_Gmail__trash_message","input":{"messageId":"m1"}}',
+        ]
+        for inverse in rows:
+            connection.execute(
+                "INSERT INTO actions (type, capability, description, call_json, inverse_json, "
+                "status, created_at, updated_at) VALUES ('executed', 'calendar', 'x', '{}', ?, "
+                "'done', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00')",
+                (inverse,),
+            )
+
+        migrate(connection)
+
+        pairs = connection.execute(
+            "SELECT calendar_id, event_id FROM actions ORDER BY id"
+        ).fetchall()
+        assert [tuple(pair) for pair in pairs] == [
+            ("cal-1", "evt_1"),
+            ("primary", "evt_2"),
+            (None, None),
+        ]
     finally:
         connection.close()
