@@ -13,6 +13,7 @@ Cada script es un script de uv con dependencias inline. Se corre desde `tools/sp
 | `connector_probe.py [config…]` | Prueba funcional: ¿el cerebro llama a Calendar (`list_events`) en cada configuración de aislamiento? |
 | `block_probe.py [caso…]` | Bloqueo de herramientas: callback, `disallowed_tools`, hook `PreToolUse` y callback junto con `allowed_tools` |
 | `read_probe.py` | Lectura mínima de Gmail y Notion; ¿qué workspace de Notion está conectado? |
+| `websearch_probe.py [--single]` | Fase 3 (Noticias): ¿qué forma tiene el `tool_response` de `WebSearch` en el hook `PostToolUse` (o en el stream si el hook no dispara)? Dos búsquedas fijas con Haiku, solo `WebSearch`. Guarda `results/websearch_raw.json`, `results/websearch_stream_raw.json` y `results/websearch_shape.json` (solo tipos, sin contenido) y no imprime contenido. Correr desde `backend/`: `uv run python ../tools/spikes/brain/websearch_probe.py` (`--single` hace una sola búsqueda). Gasta cuota; lo corre el Orchestrator. Sale con 1 si no hubo llamada o resultado |
 
 `runtime_probe/` es el `cwd` de prueba y `runtime_plugin/` el plugin local con el skill trivial `ping`.
 

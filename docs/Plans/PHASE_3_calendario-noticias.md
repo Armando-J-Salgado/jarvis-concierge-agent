@@ -77,11 +77,46 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 - En cada evento, `start` y `end` traen el desfase del calendario, por ejemplo `"2026-12-21T10:00:00-06:00"`.
 - Los eventos de todo el día traen `{"date": "2026-12-24"}`, con `end.date` exclusivo (el día siguiente).
 - Los festivos traen `transparency: "transparent"` y `availability: "AVAILABILITY_FREE"`.
-- No apareció `nextPageToken`. El lector debe aceptarlo y seguirlo hasta un tope (ver § 4).
+- **Paginación** (capturada el 2026-12-22 con `pageSize: 2`): si hay más eventos, la raíz trae `nextPageToken`, que se pasa como `pageToken` con los mismos argumentos. La última página no lo trae.
+- **Calendario sin eventos en la ventana:** la clave `events` **no viene**. El lector la trata como lista vacía.
+- **Eventos sin Meet:** traen `conferenceData: {}` y no traen `conferenceUrl`. El enlace de Meet sale de `conferenceUrl` (o de `conferenceData.videoEntryPoint.uri`) si existe.
+- En `list_events` los eventos traen `useDefaultReminders` y no traen `visibility`. En `create_event` y `get_event` pasa al revés.
 
-**Pendiente de capturar** (feature 1): `delete_event`, `get_event`, un evento recurrente en `list_events` (forma del `id` de cada instancia) y la respuesta real de `WebSearch` dentro del SDK.
+**Eventos recurrentes** (capturado el 2026-12-22, `RRULE:FREQ=DAILY;COUNT=3`):
 
-Queda en "Jarvis Test" un evento de prueba, "Jarvis shape capture (edited)", el 2026-12-21 a las 11:00 y con Meet. Se reusa para la captura de `delete_event`.
+- `create_event` con `recurrenceData` devuelve el evento maestro: `id` sin sufijo y `"recurrence": ["RRULE:..."]`.
+- `list_events` devuelve cada **instancia** por separado, con `id` = `<id_maestro>_<AAAAMMDD>T<HHMMSS>Z` (hora de inicio original en UTC), `recurringEventId: "<id_maestro>"` y `originalStartTime` (con desfase y `timeZone`).
+- `get_event` acepta el `id` de una instancia y la devuelve con `recurringEventId` y `originalStartTime` (en UTC, sin `timeZone`).
+- `delete_event` con el `id` maestro borra la serie entera.
+- Consecuencia para la v1 (§ 9): editar o deshacer usa el `id` de la instancia, así que afecta solo a esa instancia. El registro de eventos creados por Jarvis guarda el `id` maestro: deshacer la creación de una serie la borra entera.
+
+**`get_event`**: misma forma que `create_event`, con `start` y `end` en UTC (`Z`), aunque `list_events` los da con desfase.
+
+**`delete_event`**: `{"id": "<event_id>", "status": "cancelled"}`. Sirve también para el evento maestro de una serie.
+
+- Las capturas se hicieron con `notificationLevel: NONE`. Sin invitados no cambia nada; con invitados (propuesta, D-052) se deja el valor por defecto para que les llegue la invitación.
+
+### 1.3 bis · Forma real de `WebSearch` en el SDK (capturada el 2026-12-22 con `tools/spikes/brain/websearch_probe.py`)
+
+- **Es diferida:** el modelo la carga primero con `ToolSearch` (`select:WebSearch`). En el lote exacto lo cubre D-061, y el filtro debe permitir esa carga en el contexto `noticias`.
+- El hook `PostToolUse` (matcher `WebSearch`) se dispara y recibe la respuesta completa.
+- **`tool_input`:** `{"query": str, "allowed_domains": [str], "mode": "standard"}`. `allowed_domains` es opcional y se respeta, subdominios incluidos (10 de 10 resultados del dominio pedido).
+- **`tool_response`:**
+
+```json
+{"query": "...", "durationSeconds": 1.2, "searchCount": 1,
+ "results": [
+   {"tool_use_id": "srvtoolu_...", "content": [{"title": "...", "url": "https://..."}, ...]},
+   "<texto de resumen generado>"
+ ]}
+```
+
+- Los resultados estructurados están en los elementos `dict` de `results`, en `content`, y son pares `{title, url}`: de 10 a 19 por búsqueda, todos `https` en la captura.
+- **No traen fecha ni medio:** el medio (`source`) sale del hostname de la URL (sin `www.`). La fecha no existe, así que el panel no la muestra.
+- **El elemento `str` de `results` es un resumen generado y se descarta siempre** (D-069: nada del texto que escribe el modelo).
+- **D-069 queda confirmada** sin cambios.
+
+Los eventos de prueba del 2026-12-19 y del 2026-12-22 ya se borraron, y "Jarvis Test" quedó vacío.
 
 ### 1.4 Estado del código (reporte del Context manager, 2026-12-19)
 
@@ -189,7 +224,7 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 
 1. **Lectores reales** (`tools/responses.py`) a partir de § 1.3:
    - `calendar_list` (id, nombre y zona horaria);
-   - `calendar_events`: eventos normalizados con `id`, `calendar_id`, `title`, `start` y `end` en ISO con desfase, `all_day`, `meet_url`, `html_link`, `location` y `status`, descartando los `cancelled`; acepta `dateTime` con `Z` o con desfase, y `date`;
+   - `calendar_events`: eventos normalizados con `id`, `calendar_id`, `title`, `start` y `end` en ISO con desfase, `all_day`, `meet_url`, `html_link`, `location` y `status`, descartando los `cancelled`; acepta `dateTime` con `Z` o con desfase, y `date`; trata la ausencia de `events` como lista vacía; guarda `recurring_event_id` si viene;
    - `calendar_event` para crear, editar y obtener.
    - Se quita la marca "assumed shape" de `calendar_event_id`.
 2. **Caché y servicio de Fechas** (`jarvis/dates/`, mismo patrón que `todos/`):
@@ -235,8 +270,9 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 2. **Refresh de Noticias:** lote exacto en contexto `noticias` (D-042), con un `WebSearch` por tema.
    - La consulta lleva el tema y "latest news" con el mes y el año actuales, para priorizar lo reciente.
    - Ninguna herramienta de conector puede correr en ese lote.
-3. **Lector `web_search_results`** según la captura de la feature 1:
-   - extrae `title`, `url` y el dominio (`source`), y la fecha si viene;
+3. **Lector `web_search_results`** según la captura de la feature 1 (§ 1.3 bis):
+   - recorre solo los elementos `dict` de `tool_response.results`, y de cada uno su `content`; ignora los elementos `str` (resumen generado);
+   - extrae `title`, `url` y el dominio (`source`, hostname sin `www.`); no hay fecha;
    - descarta URLs que no sean `http(s)` y duplicados por URL;
    - corta en `max_headlines`;
    - recorta los títulos a 200 caracteres y nunca interpreta su contenido.
@@ -288,7 +324,7 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 
 ## 9. Riesgos de esta fase
 
-- **Forma de `WebSearch` en el SDK:** puede venir como texto y no como lista estructurada. La feature 1 lo confirma antes de construir el lector (D-069).
+- ~~**Forma de `WebSearch` en el SDK:** puede venir como texto y no como lista estructurada.~~ Resuelto el 2026-12-22: viene estructurada (§ 1.3 bis), y D-069 se mantiene.
 - **Eventos recurrentes:** editar una instancia o la serie. En la v1, editar afecta solo a la instancia que devuelve `list_events`. Se confirma con la captura.
 - **Zonas horarias:** al crear, la respuesta viene en UTC y `list_events` viene con desfase. El lector normaliza todo a la zona del principal, y los tests cubren las dos formas y los eventos de todo el día (`end.date` exclusivo).
 - **Cuota:** un Refresh de Noticias con 8 temas hace 8 búsquedas. Como solo corre con una orden o con el Refresh (D-057), el gasto lo controla el usuario.
