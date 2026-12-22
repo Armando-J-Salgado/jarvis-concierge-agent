@@ -16,7 +16,7 @@ Fechas: los calendarios del usuario en Jarvis (fase 3, plan § 5; D-065, D-067, 
 3. Un calendario que falla (lote no ejecutado, error de conector o respuesta ilegible) queda con `error: "read_failed"` y sin eventos; los demás se muestran.
 4. Éxito: se reemplaza la caché y se publica el panel `dates`. Nunca al abrir el dashboard (D-057, D-071); la ruta es `POST /dates/refresh`.
 
-**Calendario principal.** Es la entrada de `list_calendars` cuyo `id` es igual a su `summary` (el principal tiene su correo como nombre). Su `timeZone` marca la zona de la ventana y de la caché. Sin dato, o sin zona de la base de datos de zonas horarias de la máquina, se usa `America/El_Salvador` (UTC-6 fijo: El Salvador no tiene horario de verano desde 2017).
+**Calendario principal.** Es la entrada de `list_calendars` cuyo `id` es igual a su `summary` (el principal tiene su correo como nombre). Su `timeZone` marca la zona de la ventana y de la caché. Las zonas salen de la base IANA que trae el paquete `tzdata` (D-073, `ZoneInfo`, horario de verano incluido). Sin dato, o con una zona que no existe, se usa `America/El_Salvador` (El Salvador no tiene horario de verano desde 2017).
 
 **Identificador del principal (D-072).** `primary`, la ausencia de `calendarId` y el id resuelto del principal son el mismo calendario. El id se resuelve así: el `organizer.email` de la respuesta de escritura cuando `organizer.self` es `true`, o la entrada del Refresh anterior. Si no se puede resolver, la caché guarda `primary`. Las comparaciones usan `canonical_calendar_id` (en `tools/responses.py`).
 
@@ -59,6 +59,7 @@ Desde `backend/`:
 
 ```powershell
 uv run pytest tests/test_tools_calendar.py                 # lectores de la forma real (fixtures de tests/fixtures/calendar)
+uv run pytest tests/test_dates_model.py                     # zonas reales (tzdata) y respaldo El Salvador
 uv run pytest tests/test_dates_service.py                   # Refresh, ventana, exclusiones, paginación, escrituras
 uv run pytest tests/test_actions_registry.py tests/test_store.py   # par (calendario, evento) de D-072 y migración 5
 uv run pytest -m integration tests/integration/test_dates_e2e.py   # servidor real con FakeBrain: Refresh, crear, deshacer

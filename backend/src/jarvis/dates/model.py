@@ -9,16 +9,15 @@ calendar, used to compare "primary" with it (D-072). It is not part of the API c
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import date, datetime, time, timedelta, timezone, tzinfo
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from jarvis.tools.responses import CalendarEvent
 
+# Used when the principal calendar gives no zone or an unknown one (D-073). El Salvador has been
+# UTC-6 all year since 2017, so it has no daylight saving time.
 DEFAULT_ZONE_NAME = "America/El_Salvador"
-# Used when the principal calendar gives no zone, or when the machine has no time zone database
-# (Windows without the tzdata package). El Salvador has been UTC-6 all year since 2017.
-_FALLBACK_ZONE = timezone(timedelta(hours=-6))
 WINDOW_DAYS = 7  # D-067: today and the six days after it.
 
 
@@ -58,7 +57,7 @@ def zone_for(name: str | None) -> tuple[str, tzinfo]:
             return name, ZoneInfo(name)
         except (ZoneInfoNotFoundError, ValueError):
             pass
-    return DEFAULT_ZONE_NAME, _FALLBACK_ZONE
+    return DEFAULT_ZONE_NAME, ZoneInfo(DEFAULT_ZONE_NAME)
 
 
 def window_for(now: datetime, zone: tzinfo) -> Window:
