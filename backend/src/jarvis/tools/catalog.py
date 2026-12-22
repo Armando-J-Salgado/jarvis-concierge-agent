@@ -45,6 +45,9 @@ from jarvis.tools.names import (
     GMAIL_PREFIX,
     GMAIL_UNLABEL_MESSAGE,
     GMAIL_UPDATE_MESSAGE_LABELS,
+    MAIL_CLASSES,
+    MAIL_READ,
+    MAIL_TRIAGE,
     NEWS_READ,
     NEWS_REFRESH,
     NOTION_DELETE_DATABASES,
@@ -331,6 +334,11 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
         # are system tools and run in chat. The Refresh itself is a news batch (D-042, D-055).
         ToolSpec(NEWS_READ, Capability.SYSTEM, Kind.READ),
         ToolSpec(NEWS_REFRESH, Capability.SYSTEM, Kind.READ),
+        # Mail triage (D-080, D-083): the classes are metadata only and write nothing in Gmail; the
+        # read and the schedule are local. The writes of a pass are decided in code (mail/service).
+        ToolSpec(MAIL_CLASSES, Capability.SYSTEM, Kind.READ),
+        ToolSpec(MAIL_READ, Capability.SYSTEM, Kind.READ),
+        ToolSpec(MAIL_TRIAGE, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),

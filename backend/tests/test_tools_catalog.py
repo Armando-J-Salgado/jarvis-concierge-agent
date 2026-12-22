@@ -71,6 +71,10 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     # News local tools (plan phase 3, § 6 step 5): system capability, no connector, no web.
     "mcp__jarvis__news_read": (Capability.SYSTEM, R, False, False, False),
     "mcp__jarvis__news_refresh": (Capability.SYSTEM, R, False, False, False),
+    # Mail triage (plan phase 4, § 5 step 7): local, metadata only, no connector and no write.
+    "mcp__jarvis__mail_read": (Capability.SYSTEM, R, False, False, False),
+    "mcp__jarvis__mail_triage": (Capability.SYSTEM, R, False, False, False),
+    "mcp__jarvis__mail_classes": (Capability.SYSTEM, R, False, False, False),
 }
 
 

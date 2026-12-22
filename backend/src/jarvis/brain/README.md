@@ -4,7 +4,7 @@ El cerebro: el componente intercambiable que procesa una orden. Dos implementaci
 
 ## Contrato (`base.py`)
 
-- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet")`. Con `context=EXACT` o `context=NEWS` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en esos dos contextos (`BATCH_CONTEXTS`). `NEWS` es el lote de noticias (D-042, D-069): su texto es `news batch`.
+- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet", undo=False)`. Con `context=EXACT` o `context=NEWS` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en esos dos contextos (`BATCH_CONTEXTS`). `NEWS` es el lote de noticias (D-042, D-069): su texto es `news batch`. `undo=True` solo con `EXACT`: el lote es la inversa de una acción (D-086, lo fija `ActionsService`). `MAIL` es la clasificación de correo (D-080): sin llamadas, `model="haiku"`, y su texto es la instrucción completa; solo pasa `mail_classes`.
 - Eventos (`BrainEvent`, dataclasses inmutables):
   - `Status(state)`: `thinking` al empezar, `acting` antes de cada decisión de herramienta.
   - `Text(delta)`: texto del asistente.
