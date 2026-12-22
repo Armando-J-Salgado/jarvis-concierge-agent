@@ -3,8 +3,8 @@
 Every reader returns None (or an empty value where that is the honest answer) when the
 response cannot be interpreted, and the caller then records or inverts nothing (fail
 closed). The Notion shapes are the ones captured in staging (plan phase 2, § 1.4) and the
-Calendar ones in plan phase 3, § 1.3; the Gmail shapes are still assumed. Readers never log what
-they read (D-050).
+Calendar ones in plan phase 3, § 1.3, and the Gmail ones in plan phase 4, § 1.3. Readers never
+log what they read (D-050).
 """
 
 import json
@@ -15,6 +15,7 @@ from datetime import date, datetime, tzinfo
 from typing import Any
 from urllib.parse import urlsplit
 
+from jarvis.mail.model import SNIPPET_MAX_LENGTH, MailMessage
 from jarvis.tools.targets import (
     CALENDAR_ID_PATTERN,
     GMAIL_ID_PATTERN,
@@ -580,10 +581,146 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+@dataclass(frozen=True)
+class MailRead:
+    """The readable messages of one Gmail answer, and how many were malformed and dropped (counted,
+    never logged). A dropped message is never triaged: it stays as it is in Gmail."""
+
+    messages: tuple[MailMessage, ...]
+    discarded: int
+
+
+_SENDER_ADDRESS = re.compile(r"[^@\s<>]+@[^@\s<>]+")
+_SNIPPET_MAX = SNIPPET_MAX_LENGTH
+
+
+def gmail_messages_read(response: Any) -> MailRead | None:
+    """The messages of a ``search_threads`` answer: every ``messages`` item of every thread.
+
+    A thread with no ``messages`` (the ids-only view) adds nothing. A message that cannot be read
+    is dropped and counted. None when the answer has no readable ``threads`` list.
+    """
+    if not isinstance(response, Mapping):
+        return None
+    threads = response.get("threads", [])
+    if not isinstance(threads, list):
+        return None
+    messages: list[MailMessage] = []
+    discarded = 0
+    for thread in threads:
+        raw_messages = thread.get("messages", []) if isinstance(thread, Mapping) else None
+        if not isinstance(raw_messages, list):
+            discarded += 1
+            continue
+        for raw in raw_messages:
+            message = _mail_message(raw)
+            if message is None:
+                discarded += 1
+            else:
+                messages.append(message)
+    return MailRead(messages=tuple(messages), discarded=discarded)
+
+
+def gmail_messages(response: Any) -> tuple[MailMessage, ...]:
+    """The readable messages of a ``search_threads`` answer (see ``gmail_messages_read``)."""
+    result = gmail_messages_read(response)
+    return () if result is None else result.messages
+
+
+def gmail_message(response: Any) -> MailMessage | None:
+    """The message of a ``get_message`` answer, or None when it cannot be read."""
+    return _mail_message(response)
+
+
+def gmail_next_page(response: Any) -> str | None:
+    """The token of the next page of a ``search_threads`` answer, or None on the last page."""
+    if not isinstance(response, Mapping):
+        return None
+    token = response.get("nextPageToken")
+    return token if isinstance(token, str) and token else None
+
+
+def gmail_labels(response: Any) -> dict[str, str]:
+    """Name to id of the labels of a ``list_labels`` answer. A label that cannot be read is skipped,
+    and an unreadable answer gives an empty map (so no user label can be written)."""
+    raw = response.get("labels") if isinstance(response, Mapping) else None
+    if not isinstance(raw, list):
+        return {}
+    labels: dict[str, str] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        name, label_id = item.get("name"), item.get("labelId")
+        if isinstance(name, str) and name and _is_gmail_id(label_id):
+            labels[name] = str(label_id)
+    return labels
+
+
+def _mail_message(raw: object) -> MailMessage | None:
+    """One Gmail message in the captured shape, or None when a required field is missing or
+    malformed (plan § 1.3). The sender is the lowercase address; the snippet is one line."""
+    if not isinstance(raw, Mapping):
+        return None
+    message_id, thread_id = raw.get("id"), raw.get("threadId")
+    if not _is_gmail_id(message_id) or not _is_gmail_id(thread_id):
+        return None
+    sender = _sender_address(raw.get("sender"))
+    subject, snippet = raw.get("subject"), raw.get("snippet")
+    if sender is None or not isinstance(subject, str) or not isinstance(snippet, str):
+        return None
+    when = _gmail_date(raw.get("date"))
+    labels = raw.get("labelIds")
+    if when is None or not isinstance(labels, list) or not all(isinstance(x, str) for x in labels):
+        return None
+    return MailMessage(
+        id=str(message_id),
+        thread_id=str(thread_id),
+        sender=sender,
+        sender_domain=sender.rsplit("@", 1)[1],
+        display_name=_display_name(raw, sender),
+        subject=" ".join(subject.split()),
+        snippet=" ".join(snippet.split())[:_SNIPPET_MAX],
+        date=when,
+        label_ids=tuple(labels),
+    )
+
+
+def _sender_address(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    address = value.strip().lower()
+    return address if _SENDER_ADDRESS.fullmatch(address) is not None else None
+
+
+def _gmail_date(value: object) -> datetime | None:
+    """An ISO date with a zone (Gmail sends ``Z``); a naive or unreadable one is None."""
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
+
+
+def _display_name(raw: Mapping[str, Any], sender: str) -> str:
+    entries = raw.get("addressDisplayNames")
+    if not isinstance(entries, list):
+        return ""
+    for entry in entries:
+        if not isinstance(entry, Mapping) or not isinstance(entry.get("emailAddress"), str):
+            continue
+        if entry["emailAddress"].strip().lower() == sender and isinstance(
+            entry.get("displayName"), str
+        ):
+            return entry["displayName"].strip()
+    return ""
+
+
 def gmail_search_ids(response: Any) -> tuple[list[str], list[str]] | None:
     """Thread and message ids of a search_threads response, or None if malformed.
 
-    # assumed shape, confirm in phase 2: {"threads": [{"id": ..., "messages": [{"id": ...}]}]}
+    Captured shape (plan § 1.3): ``{"threads": [{"id": ..., "messages": [{"id": ...}]}]}``.
     """
     if not isinstance(response, Mapping) or not isinstance(response.get("threads"), list):
         return None

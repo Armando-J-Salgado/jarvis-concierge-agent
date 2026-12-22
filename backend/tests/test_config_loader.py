@@ -221,3 +221,47 @@ def test_calendario_yaml_rejects_unknown_keys(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match=r"calendario\.yaml"):
         load_profile_config(profile, "staging")
+
+
+# ---- reglas-correo.yaml: labels (plan phase 4, § 5 step 2) ---------------------------
+
+
+def _with_rules(rules_body: str) -> dict[str, str]:
+    return {**VALID_FILES, "reglas-correo.yaml": rules_body}
+
+
+def test_own_labels_load_in_staging_with_the_sandbox_prefix(tmp_path: Path) -> None:
+    _write_profile(
+        tmp_path,
+        "staging",
+        _with_rules('labels:\n  - label: "jarvis-test/ESEN"\n    sender: "@example.edu"\n'),
+    )
+
+    config = load_profile_config(tmp_path / "staging", "staging")
+
+    assert config.mail_rules.labels[0].label == "jarvis-test/ESEN"
+
+
+def test_production_label_with_the_sandbox_prefix_fails_to_load(tmp_path: Path) -> None:
+    _write_profile(
+        tmp_path,
+        "production",
+        _with_rules('labels:\n  - label: "Jarvis-Test/ESEN"\n    sender: "@example.edu"\n'),
+    )
+
+    with pytest.raises(ConfigError) as error:
+        load_profile_config(tmp_path / "production", "production")
+
+    assert "reglas-correo.yaml" in str(error.value)
+    assert "labels" in str(error.value)
+
+
+def test_a_bad_pattern_fails_to_load_with_its_path_and_field(tmp_path: Path) -> None:
+    _write_profile(tmp_path, "staging", _with_rules("junk:\n  - pattern: '(sin cerrar'\n"))
+
+    with pytest.raises(ConfigError) as error:
+        load_profile_config(tmp_path / "staging", "staging")
+
+    assert "reglas-correo.yaml" in str(error.value)
+    assert "junk" in str(error.value)
+    assert "pattern" in str(error.value)

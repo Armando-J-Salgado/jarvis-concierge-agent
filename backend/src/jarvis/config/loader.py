@@ -28,6 +28,7 @@ CALENDAR_FILE = "calendario.yaml"
 NEWS_INTERESTS_FILE = "intereses-noticias.yaml"
 RELEASES_FILE = "liberaciones.yaml"
 SANDBOX_FILE = "sandbox.yaml"
+SANDBOX_LABEL_PREFIX = "jarvis-test"
 
 
 @dataclass(frozen=True)
@@ -77,11 +78,24 @@ def _load_model[ModelT: BaseModel](config_dir: Path, file_name: str, model: type
         raise ConfigError(_format_validation_error(path, exc)) from exc
 
 
+def _check_production_labels(config_dir: Path, rules: MailRules) -> None:
+    """In production the own labels never use the staging sandbox prefix (plan phase 4, § 5)."""
+    for index, rule in enumerate(rules.labels):
+        if rule.label.strip().casefold().startswith(SANDBOX_LABEL_PREFIX):
+            raise ConfigError(
+                f"{config_dir / MAIL_RULES_FILE}: field 'labels.{index}.label': "
+                "a production label cannot use the staging sandbox prefix"
+            )
+
+
 def load_profile_config(config_dir: Path, env: Literal["staging", "production"]) -> ProfileConfig:
     """Load the profile in ``config_dir``. ``sandbox.yaml`` is read only for staging."""
+    mail_rules = _load_model(config_dir, MAIL_RULES_FILE, MailRules)
+    if env == "production":
+        _check_production_labels(config_dir, mail_rules)
     return ProfileConfig(
         notion_sources=_load_model(config_dir, NOTION_SOURCES_FILE, NotionSources),
-        mail_rules=_load_model(config_dir, MAIL_RULES_FILE, MailRules),
+        mail_rules=mail_rules,
         news_interests=_load_model(config_dir, NEWS_INTERESTS_FILE, NewsInterests),
         releases=_load_model(config_dir, RELEASES_FILE, Releases),
         sandbox=(_load_model(config_dir, SANDBOX_FILE, Sandbox) if env == "staging" else None),
