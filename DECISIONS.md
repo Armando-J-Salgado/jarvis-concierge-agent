@@ -473,7 +473,10 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Contexto: El sandbox de staging de Gmail es la etiqueta `jarvis-test` (D-043) y la fase 4 necesita un lote variado: importante, informativo, basura, dudoso y uno con instrucciones maliciosas.
 - Decisión: El Orchestrator redacta los textos de los correos de prueba y el filtro de Gmail que les pone `jarvis-test`. El usuario crea la etiqueta y el filtro y envía los correos desde otra cuenta suya, para que los remitentes sean distintos y se prueben las reglas por remitente. Jarvis nunca envía correos (prohibido en v1).
 
-### D-078 · Sin remitentes fijos como importantes y sin etiquetas al clasificar
+### D-078 · Remitentes importantes y etiquetas propias, configurables después
 2026-12-22 · Decidió: usuario · Estado: vigente
-- Contexto: Grilling de la fase 4.
-- Decisión: `always_important` empieza vacío; las reglas nacen al resolver dudas (con aceptación del usuario). Clasificar no agrega etiquetas en Gmail: informativo → leído, basura → papelera, importante y dudoso no se tocan.
+- Contexto: Grilling de la fase 4. El usuario configurará luego qué remitentes son siempre importantes y quiere etiquetar en Gmail el correo de ciertas cuentas (por ejemplo "ESEN" para su trabajo o "Finanzas").
+- Decisión:
+  - `always_important` empieza vacío. El usuario agrega remitentes o dominios (por ejemplo, el de una institución) editando `reglas-correo.yaml` o con una orden a Jarvis, que la convierte en una propuesta de regla que el usuario acepta. Un correo que coincide se clasifica siempre como importante.
+  - Hay reglas de **etiquetas propias** (`labels`): cada una asocia una etiqueta de Gmail del usuario a remitentes, dominios o asuntos. Jarvis aplica la etiqueta al correo que coincide, con deshacer. Se configuran igual (archivo u orden con propuesta).
+  - Clasificar no agrega etiquetas por clase (no hay "Jarvis/Informativo" ni similares): informativo → leído, basura → papelera, importante y dudoso no se tocan. Las únicas etiquetas son las propias del usuario.
