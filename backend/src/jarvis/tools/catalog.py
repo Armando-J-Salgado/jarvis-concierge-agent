@@ -39,6 +39,8 @@ from jarvis.tools.names import (
     GMAIL_PREFIX,
     GMAIL_UNLABEL_MESSAGE,
     GMAIL_UPDATE_MESSAGE_LABELS,
+    NEWS_READ,
+    NEWS_REFRESH,
     NOTION_DELETE_DATABASES,
     NOTION_DELETE_PAGES,
     NOTION_PREFIX,
@@ -308,6 +310,10 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=local_field("project_id"),
         ),
+        # News: the cache read and the Refresh schedule are local (no connector, no web), so they
+        # are system tools and run in chat. The Refresh itself is a news batch (D-042, D-055).
+        ToolSpec(NEWS_READ, Capability.SYSTEM, Kind.READ),
+        ToolSpec(NEWS_REFRESH, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),

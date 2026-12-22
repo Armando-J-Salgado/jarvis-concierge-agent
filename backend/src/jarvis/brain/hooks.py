@@ -15,7 +15,7 @@ from jarvis.brain.base import ExactResult, ExactStatus
 from jarvis.logging_setup import log_tool_event
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
-from jarvis.tools.model import Context, Decision, FilterContext, ToolCall, call_key
+from jarvis.tools.model import Decision, FilterContext, ToolCall, call_key
 from jarvis.tools.names import TOOL_SEARCH
 from jarvis.tools.provenance import Provenance
 from jarvis.tools.responses import normalize_tool_response
@@ -57,11 +57,7 @@ class ToolGate:
         with no authorized counterpart is decided as it is, and the filter rejects it (``context``).
         """
         chosen = call
-        if (
-            ctx.context is Context.EXACT
-            and ctx.exact_budget is not None
-            and call.name != TOOL_SEARCH
-        ):
+        if ctx.exact_budget is not None and call.name != TOOL_SEARCH:
             authorized = ctx.exact_budget.choose(call)
             if authorized is not None:
                 chosen = authorized

@@ -4,7 +4,7 @@ El cerebro: el componente intercambiable que procesa una orden. Dos implementaci
 
 ## Contrato (`base.py`)
 
-- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet")`. Con `context=EXACT` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en `EXACT`.
+- `BrainRequest(text, context=Context.CHAT, exact_calls=(), model="sonnet")`. Con `context=EXACT` o `context=NEWS` exige al menos una llamada en `exact_calls` (si no, `ValueError`); `exact_calls` solo se admite en esos dos contextos (`BATCH_CONTEXTS`). `NEWS` es el lote de noticias (D-042, D-069): su texto es `news batch`.
 - Eventos (`BrainEvent`, dataclasses inmutables):
   - `Status(state)`: `thinking` al empezar, `acting` antes de cada decisión de herramienta.
   - `Text(delta)`: texto del asistente.
@@ -13,7 +13,7 @@ El cerebro: el componente intercambiable que procesa una orden. Dos implementaci
   - `Done(session_id)`: fin del turno.
   - `Error(kind, message)`: el turno termina con él. Los `kind` son fijos: `no_cassette`, `bad_cassette`, `internal_error` (fake); `brain_unavailable`, `brain_restarted`, `exact_failed`, `sdk_error`, `post_tool_failed`, y los `simulated` o los que defina un cassette (fake).
 - `Brain` (Protocol): `run(request) -> AsyncIterator[BrainEvent]`, `reset_session()`, `aclose()`.
-- `ExactBatchBrain` (Protocol, hereda de `Brain`): además `run_exact(calls, *, timeout=DEFAULT_EXACT_TIMEOUT) -> list[ExactResult]`. Lo implementan `SdkBrain` y `FakeBrain`; quien llama tipa contra `ExactBatchBrain`.
+- `ExactBatchBrain` (Protocol, hereda de `Brain`): además `run_exact(calls, *, timeout=DEFAULT_EXACT_TIMEOUT, context=Context.EXACT) -> list[ExactResult]`. Con `context=Context.NEWS` corre el lote de noticias (solo web y sistema; la lista de `exact_batch_request(calls, context)`). Lo implementan `SdkBrain` y `FakeBrain`; quien llama tipa contra `ExactBatchBrain`.
 
 Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver `tools/README.md`).
 
@@ -62,6 +62,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - `hooks.py`: `ToolGate` con `pre_tool_use(call, ctx) -> Decision` (filtro + `log_tool_event`) y `post_tool_use(call, response, ctx)` (procedencia y el callback `on_executed`, que recibe cada llamada permitida con su respuesta; el registro de acciones lo usa).
   La respuesta se normaliza una vez (`normalize_tool_response`, ver `tools/README.md`) antes de llegar a cada consumidor.
 - `fake.py`: `FakeBrain(cassette_dir, tool_filter, provenance, *, on_executed=None)`. Emite sus eventos de forma perezosa, como el cerebro real: un `ToolUse` llega al consumidor antes de que corra el `on_executed` de esa herramienta (`action done`). Una excepción deja los eventos ya emitidos y termina en `internal_error`.
+- `fake.py`: el lote de noticias (`news batch`) se responde con un cassette cuyo `match` es `news batch`: sus pasos `tool` de `WebSearch` contestan en orden, una por tema (el filtro asigna cada paso a la búsqueda autorizada de su mismo nombre). Sin cassette, cuenta el `exact.yaml`.
 - `fake.py`: en el lote exacto, `responses` del `exact.yaml` admite claves `tool|calendario|página` y `tool|calendario` además de `tool` (Refresh de Fechas, por calendario y por página).
 - `sdk.py`: `SdkBrain(settings, tool_filter, provenance, profile_config, *, client_factory, clock, on_executed=None)`. Opciones del SDK, hooks, `can_use_tool` (red de seguridad), traducción de mensajes y ejecución de órdenes EXACT. `on_executed` va al `ToolGate` igual que en `FakeBrain`: una escritura permitida llega al callback con su respuesta (la feature 5 lo conecta con `ActionsRegistry.record_executed`).
 - `session.py`: `SdkSession`, el cliente vivo y su reinicio por inactividad (D-039). Recibe el reloj por inyección.

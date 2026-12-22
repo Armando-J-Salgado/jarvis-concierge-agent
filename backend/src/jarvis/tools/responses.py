@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, tzinfo
 from typing import Any
+from urllib.parse import urlsplit
 
 from jarvis.tools.targets import (
     CALENDAR_ID_PATTERN,
@@ -658,3 +659,80 @@ def _joined_text(blocks: list[Any]) -> str | None:
             return None
         parts.append(value)
     return "".join(parts)
+
+
+# ---- WebSearch (plan phase 3, § 1.3 bis; D-069) ----------------------------------
+
+MAX_TITLE_LENGTH = 200
+_WEB_SCHEMES = frozenset({"http", "https"})
+_WWW_PREFIX = "www."
+
+
+@dataclass(frozen=True)
+class WebResult:
+    """One headline of a web search: the title as plain text, its link, and the source's hostname
+    (without ``www.``). The search gives no date."""
+
+    title: str
+    url: str
+    source: str
+
+
+def web_search_results(response: Any, *, limit: int) -> tuple[WebResult, ...] | None:
+    """The headlines of a ``WebSearch`` response, in order, at most ``limit``. Never raises.
+
+    Only the ``dict`` elements of ``results`` count, and of each one its ``content`` pairs. The
+    ``str`` elements are the generated summary and are always ignored (D-069). Links that are not
+    http or https, or have no host, are dropped; so are empty titles and repeated URLs. Titles are
+    kept as plain text (line breaks collapsed, cut to 200 characters). Returns None when the
+    response has no ``results`` list, so the caller can mark the topic as unreadable.
+    """
+    try:
+        return _web_results(response, limit)
+    except Exception:
+        return None
+
+
+def _web_results(response: Any, limit: int) -> tuple[WebResult, ...] | None:
+    if not isinstance(response, Mapping):
+        return None
+    results = response.get("results")
+    if not isinstance(results, list):
+        return None
+    found: list[WebResult] = []
+    seen: set[str] = set()
+    for element in results:
+        if not isinstance(element, Mapping) or not isinstance(element.get("content"), list):
+            continue
+        for item in element["content"]:
+            if len(found) >= limit:
+                return tuple(found)
+            result = _web_result(item)
+            if result is None or result.url in seen:
+                continue
+            seen.add(result.url)
+            found.append(result)
+    return tuple(found)
+
+
+def _web_result(item: object) -> WebResult | None:
+    if not isinstance(item, Mapping):
+        return None
+    title, url = item.get("title"), item.get("url")
+    if not isinstance(title, str) or not isinstance(url, str):
+        return None
+    url = url.strip()
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in _WEB_SCHEMES or not host:
+        return None
+    text = " ".join(title.split())[:MAX_TITLE_LENGTH]
+    if not text:
+        return None
+    source = host.lower()
+    if source.startswith(_WWW_PREFIX):
+        source = source[len(_WWW_PREFIX) :]
+    return WebResult(title=text, url=url, source=source)
