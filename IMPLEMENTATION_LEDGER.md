@@ -7,7 +7,7 @@ Fase activa: 4 — Correo (plan `docs/Plans/PHASE_4_correo.md`, aprobado el 2026
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Sandbox de correo y capturas reales | en curso | Usuario + Orchestrator | — | — | 2026-12-22 | El Orchestrator entrega los textos de los correos de prueba y el filtro; el usuario crea `jarvis-test`, `jarvis-test/ESEN` y el filtro, y envía los correos. Después, las capturas con el conector de Gmail (autorizadas para `jarvis-test`) |
+| 1 · Sandbox de correo y capturas reales | en curso | Usuario + Orchestrator | `feature/correo-capturas` | — | 2026-12-22 | Lote de prueba recibido (8 de 9, falta "Una consulta rápida"); capturas hechas (§ 1.3, D-085). Falta la config `reglas-correo.yaml` de staging y production y el ejemplo |
 | 2 · Triage en el backend | pendiente | Coder | `feature/correo-triage` | — | 2026-12-22 | |
 | 3 · Dudosos y reglas | pendiente | Coder | `feature/correo-dudosos` | — | 2026-12-22 | |
 | 4 · Limpieza inicial y e2e | pendiente | Coder | `feature/correo-limpieza` | — | 2026-12-22 | |

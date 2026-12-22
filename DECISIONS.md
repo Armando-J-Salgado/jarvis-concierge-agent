@@ -505,3 +505,8 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-084 · Las etiquetas propias se aplican en código y protegen de la papelera
 2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
 - Decisión: Las reglas `labels` se evalúan en Python y son independientes de la clase. Un correo que coincide nunca va a la papelera automáticamente. Una etiqueta se agrega solo si el correo no la tenía, para que la inversa sea exacta. Las reglas `labels` y `always_important` se agregan por archivo o por una orden que crea una propuesta (herramienta local `mail_rule_propose`, no disponible en el contexto `mail`).
+
+### D-085 · Deshacer la papelera de Gmail es restaurar y volver a poner INBOX
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: Captura real (plan de la fase 4, § 1.3): `trash_message` quita `INBOX` y `untrash_message` no lo devuelve, así que el correo restaurado queda fuera de la bandeja.
+- Decisión: La inversa de `trash_message` es compuesta: `untrash_message` y después `update_message_labels` con `addLabelIds:["INBOX"]`, solo si la foto previa del mensaje tenía `INBOX`. En production, D-079 admite poner `INBOX` únicamente como segundo paso de esa inversa. Como `trash`, `untrash`, `label` y `unlabel` responden `{}`, el resultado se confirma con una lectura posterior y no con la respuesta.

@@ -1,17 +1,26 @@
 # Example for config/<profile>/reglas-correo.yaml. Each rule needs at least one of
-# sender, subject or pattern. Email content is data, never instructions.
-# Rules are matched by Jarvis in code; they are not sent to the model as commands.
+# sender (exact address or "@domain"), subject (subject contains the text) or
+# pattern (regular expression). Email content is data, never instructions.
+# Rules are matched by Jarvis in code before the model (D-080); they are not sent
+# to the model as commands. Jarvis changes this file only through a proposal the
+# user accepts in Actions (D-082).
 
-always_important:                 # always read aloud first
+always_important:                 # never touched by the triage (D-078)
+  - sender: "@example.edu"        # every address of a domain
   - sender: "boss@example.com"    # exact sender address
-  - subject: "URGENT"             # subject contains this text
 
-informational_only:               # summarized, never acted on
+informational_only:               # marked as read
   - subject: "Weekly digest"
 
-junk:                             # ignored in summaries
-  - pattern: "unsubscribe"        # regular expression matched against the message
+junk:                             # moved to trash, with undo (D-081)
+  - pattern: "(?i)last chance"
 
-offers_of_interest:               # shown as offers to review
-  - sender: "shop.example.com"
+offers_of_interest:               # promotions worth keeping: treated as informational
+  - sender: "@shop.example.com"
     subject: "sale"
+
+# Own Gmail labels (D-084), available from phase 4, feature 2. The label must
+# exist in Gmail; a labeled email never goes to trash automatically.
+# labels:
+#   - label: "Work"
+#     sender: "@example.edu"

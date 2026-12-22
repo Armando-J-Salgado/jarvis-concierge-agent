@@ -47,7 +47,7 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
   - en la v1: spam, `delete_label`, `update_label` y adjuntos.
 - **Staging** (`tools/provenance.py`): una escritura de correo pasa solo si el mensaje se observó en una búsqueda con `label:jarvis-test` (D-043).
 - **Hueco en production** (`tools/filter.py:137-163`): con `mail` liberado, el filtro no comprueba el destino de las escrituras de Gmail. Se cierra en esta fase (D-079).
-- **Lectores:** `gmail_search_ids` (`tools/responses.py:583-606`) tiene una forma **supuesta**. Ninguna respuesta de Gmail está capturada. Se capturan en la feature 1.
+- **Lectores:** `gmail_search_ids` (`tools/responses.py:583-606`) tenía una forma supuesta. Las formas reales están en § 1.3.
 - **Reglas:** `reglas-correo.yaml` se carga (`MailRules`: `always_important`, `informational_only`, `junk` y `offers_of_interest`), pero ningún código lo usa.
 - **Acciones:** solo existen `executed` y `proposed` (`store/repositories.py:11`). No hay un tipo "pregunta" para los dudosos (D-082).
 - **Dashboard:** no hay panel de Correo (los paneles son Acciones, TO-DOs, Noticias y Fechas). El triage se reporta en la respuesta y en Acciones, y la limpieza inicial necesita su propia vista.
@@ -56,6 +56,38 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
   - `dates/`: propuestas (`proposals.py`) y deshacer exacto;
   - `todos/`: cola local y progreso.
 - **Detalle a cuidar:** la inversa de `label_message` quita las etiquetas aunque ya estuvieran puestas. Con las etiquetas propias (D-078) esto importa. Por eso Jarvis solo agrega una etiqueta si el correo no la tenía, según la lectura de la misma pasada, y así su inversa es exacta. `UNREAD` se resuelve igual.
+
+### 1.3 Capturas reales de Gmail (2026-12-22, sobre `jarvis-test`)
+
+Capturadas por el Orchestrator con el conector de claude.ai sobre los correos de prueba. Los tres correos que se tocaron quedaron como estaban. Placeholders: `<msg>`, `<thread>`, `<label_id>`, `<addr>`.
+
+- **`search_threads`** (`query`, `pageSize` 1–50, `pageToken`, `view`):
+  - `{"resultCountEstimate":"8","nextPageToken"?:"…","threads":[{"id":"<thread>","messageCount":1,"messages":[{…mensaje…}],"viewUrl":"…"}]}`.
+  - Con la vista por defecto (`THREAD_VIEW_MINIMAL`), cada mensaje trae `id`, `threadId`, `sender` (`"<addr>"`), `addressDisplayNames` (`[{displayName, emailAddress}]`), `toRecipients`, `subject`, `snippet`, `date` (ISO en UTC con `Z`), `internalDate` (ms como texto), `historyId`, `labelIds`, `sizeEstimate` y `viewUrl`.
+  - **Alcanza para el triage sin `get_message`.** Trae como mucho 5 mensajes por hilo.
+  - `THREAD_VIEW_IDS_ONLY` devuelve solo `threads:[{id}]`. `{}` significa cero resultados.
+- **`labelIds` y categorías:**
+  - Gmail no tiene un campo de categoría aparte: la categoría es una etiqueta (`CATEGORY_PERSONAL`, `CATEGORY_PROMOTIONS`, `CATEGORY_UPDATES`, `CATEGORY_SOCIAL`, `CATEGORY_FORUMS`).
+  - El estado sin leer es `UNREAD`, y estar en la bandeja es `INBOX`.
+  - Las etiquetas del usuario son `Label_<dígitos>`.
+  - Los 8 correos de prueba llegaron como `CATEGORY_PERSONAL`, porque los mandó una cuenta personal. Por eso ninguno trae la segunda señal de D-081.
+- **`get_message`** (`MINIMAL` o `METADATA_ONLY`): el mismo objeto de mensaje. `METADATA_ONLY` omite `subject` y `snippet`.
+- **`list_labels`:** `{"labels":[{"labelId","name","labelType":"SYSTEM|USER","messagesTotal","messagesUnread","threadsTotal","threadsUnread",…}]}`. Una etiqueta propia se busca por `name` (`"jarvis-test/ESEN"`) y se usa su `labelId`.
+- **`update_message_labels`** (`messageId`, `addLabelIds?`, `removeLabelIds?`):
+  - devuelve `{"labelIds":[…estado nuevo…],"messageId":"<msg>"}`;
+  - **marcar leído = quitar `UNREAD`** (confirmado), y no leído = ponerlo;
+  - no acepta `TRASH` ni `SPAM`.
+- **`label_message`, `unlabel_message`, `trash_message` y `untrash_message`:** devuelven **`{}`**. El resultado se comprueba con una lectura posterior, no con la respuesta.
+- **Papelera:**
+  - `trash_message` agrega `TRASH` y **quita `INBOX`**.
+  - `untrash_message` quita `TRASH` pero **no devuelve `INBOX`**: el correo queda en "Todos" y fuera de la bandeja.
+  - **Por eso deshacer la papelera son dos llamadas:** `untrash_message` y después `update_message_labels` con `addLabelIds:["INBOX"]`, esta última solo si la foto previa tenía `INBOX`. Se comprobó así, y el correo volvió igual que antes.
+- **Tamaño real de la bandeja (production, solo lectura, vía `list_labels`):**
+  - `INBOX`: 3 857 mensajes sin leer en 3 531 hilos, no los ~672 que estimaba el diseño;
+  - por categoría (sin leer, toda la cuenta): Social 1 413, Actualizaciones 1 149, Promociones 921 y Principal 373;
+  - Spam: 12.
+  - Esto cambia el costo de la limpieza inicial (§ 9).
+- **Lote de prueba:** llegaron 8 de 9. Falta "Una consulta rápida" (el dudoso), que el usuario puede reenviar.
 
 ---
 
@@ -259,7 +291,11 @@ Va un Coder a la vez y en orden, porque las features tocan `tools/`, `actions/` 
   - el contexto `mail` no tiene conectores;
   - las escrituras las arma el backend;
   - la papelera exige dos señales (D-081).
-- **Cuota de la limpieza inicial:** unos 672 no leídos son unos 27 lotes de clasificación más las escrituras. Se reparte en sesiones con el progreso guardado.
+- **Deshacer la papelera:** `untrash_message` no devuelve el correo a la bandeja (§ 1.3). La inversa es compuesta: restaurar y luego poner `INBOX` según la foto previa. La feature 2 la implementa y la prueba.
+- **Cuota de la limpieza inicial (actualizado con § 1.3):** son 3 857 no leídos, no 672.
+  - Con lotes de clasificación de 50 (solo metadatos), son ~78 llamadas a Haiku más ~3 000 escrituras en lotes exactos de 20 (~150 lotes).
+  - Las reglas en código no gastan modelo, y un simulacro por categorías ayuda a dimensionar.
+  - Antes de la feature 4, el Orchestrator propone al usuario cómo repartirla, por ejemplo por categoría (Social y Promociones primero) y en varias sesiones, y si hace falta un ajuste de D-076.
 - **Cupos del conector de Gmail:** desconocidos. Se miden en la captura y en el simulacro, y si aparecen se registran en `DECISIONS.md`.
 
 ## 10. Costo estimado en cuota
