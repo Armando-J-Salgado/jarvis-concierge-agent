@@ -7,6 +7,7 @@ Fechas: los calendarios del usuario en Jarvis (fase 3, plan § 5; D-065, D-067, 
 - `model.py`: la ventana (`window_for`, D-067: desde medianoche de hoy hasta medianoche del día 7, `end` exclusivo), la zona (`zone_for`), `overlaps` (si un evento cae dentro de la ventana), `sort_events` (por día; los de todo el día primero dentro de su día) y la forma de caché (`Snapshot`, `snapshot_to_json`/`snapshot_from_json`).
 - `calls.py`: las llamadas exactas. `list_calendars` sin argumentos; `list_events` con `calendarId`, `startTime`/`endTime` en hora local **sin desfase ni `Z`**, `orderBy: startTime` y `pageToken` en las páginas siguientes.
 - `service.py`: `DatesService`. `refresh()` (lote exacto en dos pasos), `panel_data()` (el contrato de abajo), `principal_id()` y `zone()` (internos), `cached_event(calendar, event)` (la entrada de la caché, para la foto de una edición), `note_write(call, response)` (escrituras).
+- `proposals.py`: `event_handlers(registry)`, el handler de `mcp__jarvis__event_propose` (D-052). Registra una propuesta con la `create_event` exacta que recibe y responde en seguida; no llama al conector. `proposal_name(arguments)` da el nombre en inglés (`Create Team sync with 2 guests, Wed 23 Dec 10:00`): cuenta los invitados y enmascara la parte local de cualquier correo del título.
 - `photos.py`: `EventPhotos` (D-068). Guarda la foto de un evento (sus campos editables) desde la respuesta de `get_event`, `create_event` o `update_event`, en la tabla `calendar_snapshots` (migración 6), y la lee para editar y deshacer: si no hay foto guardada, usa la entrada de la caché de Fechas.
 - Lectores de la forma real (plan § 1.3) en `tools/responses.py`: `calendar_list`, `calendar_events`, `calendar_event`, `calendar_written_to`, `calendar_organizer_email`, `canonical_calendar_id`.
 
@@ -27,6 +28,7 @@ Fechas: los calendarios del usuario en Jarvis (fase 3, plan § 5; D-065, D-067, 
 - `delete_event` con `status: "cancelled"`: quita el evento cuando coinciden el par (calendario, evento); el mismo `eventId` en otro calendario no se toca.
 - Sin caché previa no se hace nada: el siguiente Refresh llena el panel.
 - Un evento recurrente se agrega como su maestro (la respuesta de creación); las instancias aparecen con el siguiente Refresh.
+- `event_propose` no escribe nada: registra una propuesta. Al aceptarla, su `create_event` exacto llega aquí como cualquier creación (`note_write`), y el panel se actualiza al instante (D-071).
 - `update_event` (editar, D-068 y D-071): quita el par (calendario, evento) de la caché y lo agrega de nuevo con la respuesta, solo si cae dentro de la ventana. Si la edición lo saca de la ventana, desaparece. Publica `panel` solo si la caché cambió. Sin caché, no hace nada.
 
 ## Contrato de `GET /dates` (también el panel `dates`)
@@ -66,6 +68,8 @@ uv run pytest tests/test_dates_photos.py                    # fotos de eventos: 
 uv run pytest tests/test_actions_registry.py tests/test_store.py   # par (calendario, evento) de D-072 y migraciones 5 y 6
 uv run pytest -m integration tests/integration/test_dates_e2e.py   # servidor real con FakeBrain: Refresh, crear, deshacer
 uv run pytest -m integration tests/integration/test_calendar_flow_e2e.py   # Refresh, crear, editar, deshacer edición y creación (staging)
+uv run pytest tests/test_dates_proposals.py tests/test_actions_proposals.py   # propuesta con invitados: nombre, handler, aceptar, rechazar, fallo
+uv run pytest -m integration tests/integration/test_event_proposal_e2e.py   # orden con invitados: propuesta, aceptar, Fechas, deshacer, rechazar (staging)
 ```
 
 Todo corre contra `FakeBrain` y fixtures con placeholders; ninguna prueba toca Google Calendar.

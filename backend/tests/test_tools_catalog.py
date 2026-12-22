@@ -66,6 +66,8 @@ EXPECTED: dict[str, tuple[Capability, Kind, bool, bool, bool]] = {
     "mcp__jarvis__todos_refresh": (NOT, R, False, False, False),
     "mcp__jarvis__project_create": (NOT, W, True, False, False),
     "mcp__jarvis__project_finish": (NOT, W, True, False, False),
+    # Event proposal (D-052): a calendar write with the creation's guard; it has no inverse.
+    "mcp__jarvis__event_propose": (CAL, W, True, True, False),
     # News local tools (plan phase 3, § 6 step 5): system capability, no connector, no web.
     "mcp__jarvis__news_read": (Capability.SYSTEM, R, False, False, False),
     "mcp__jarvis__news_refresh": (Capability.SYSTEM, R, False, False, False),

@@ -20,6 +20,7 @@ from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
+    EVENT_PROPOSE,
     PROJECT_CREATE,
     PROJECT_FINISH,
     TODO_SET_STATUS,
@@ -37,10 +38,11 @@ PROPOSAL_TTL = timedelta(hours=24)
 
 ACTIONS_LOGGER = "jarvis.actions"
 _OWNING_STATUSES: tuple[ActionStatus, ...] = ("done", "accepted")
-# Local tools that only queue TO-DO work (plan § 6). Their change is recorded once, when the sync
-# writes it to Notion (``record_done``), so the chat hook does not record them.
+# Local tools that write nothing at once, so the chat hook does not record them. The TO-DO and
+# project tools queue work (plan § 6): their change is recorded once, when the sync writes it
+# (``record_done``). ``event_propose`` only registers a proposal (D-052), which the handler records.
 QUEUED_LOCAL_TOOLS: frozenset[str] = frozenset(
-    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH}
+    {TODO_SET_STATUS, TODOS_REFRESH, PROJECT_CREATE, PROJECT_FINISH, EVENT_PROPOSE}
 )
 
 # Every legal change of status. Anything else is refused without touching the store.

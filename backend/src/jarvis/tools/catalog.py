@@ -14,7 +14,8 @@ from typing import Any
 
 from jarvis.tools.guards import (
     Guard,
-    attendee_guard,
+    calendar_create_guard,
+    calendar_proposal_guard,
     calendar_update_guard,
     delete_event_guard,
     exact_only_guard,
@@ -35,6 +36,7 @@ from jarvis.tools.inverses import (
 from jarvis.tools.model import Capability, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_PREFIX,
+    EVENT_PROPOSE,
     GMAIL_LABEL_MESSAGE,
     GMAIL_PREFIX,
     GMAIL_UNLABEL_MESSAGE,
@@ -194,7 +196,7 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.WRITE,
             targets=calendar_or_primary,
             inverse=calendar_create_event_inverse,
-            guard=attendee_guard("attendees", "attendeeEmails"),
+            guard=calendar_create_guard,
         ),
         ToolSpec(
             CALENDAR_PREFIX + "update_event",
@@ -210,6 +212,15 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
             Kind.DELETE,
             targets=calendar_or_primary,
             guard=delete_event_guard,
+        ),
+        # Registers a proposal of a create_event with guests (D-052). It calls no connector; its
+        # destination and capability are the creation's, so the same profile rules apply.
+        ToolSpec(
+            EVENT_PROPOSE,
+            Capability.CALENDAR,
+            Kind.WRITE,
+            targets=calendar_or_primary,
+            guard=calendar_proposal_guard,
         ),
         # ---- Notion ----------------------------------------------------------
         *_reads(

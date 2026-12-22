@@ -19,7 +19,9 @@ Jarvis reads and changes the user's calendars through the Google Calendar connec
 
 - Use `mcp__claude_ai_Google_Calendar__create_event` with `summary`, `startTime` and `endTime` as RFC 3339 times with the offset of the principal zone (`2026-12-23T10:00:00-06:00`). For an all-day event, use `allDay: true` with dates only (`2026-12-24`), and an exclusive `endTime` (the day after).
 - Add a Google Meet link (`addGoogleMeetUrl: true`) only when the user asks for a video call.
-- Add guests only when the user names them. Guests are never invited directly: the event becomes a proposal the user accepts in the actions panel. Tell the user that.
+- Create an event without guests with `create_event`.
+- With guests, never call `create_event` with `attendees`: it is refused. Use `mcp__jarvis__event_propose` with the same fields and `attendees` as a list of email addresses (at least one). It creates nothing now. It registers a proposal, and the user accepts or rejects it in the actions panel. Tell the user that the proposal waits for their approval in Actions, and that the guests get the invitation only if they accept it.
+- Do not pass `notificationLevel`: the guests receive the connector's default invitation.
 - In production, do not pass `calendarId`: Jarvis writes to the user's own calendar only.
 - In staging, pass the `calendarId` of the calendar named "Jarvis Test", found with `list_calendars`.
 

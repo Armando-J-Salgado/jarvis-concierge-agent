@@ -43,9 +43,10 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 | `todos_refresh` | lectura (agenda un Refresh) | — |
 | `project_create` (`name`) | escritura local | `local:projects` |
 | `project_finish` (`project_id`) | escritura local | `local:<project_id>` |
+| `event_propose` (los campos de `create_event`, `attendees` obligatorio) | escritura de calendario (propuesta) | `calendar` (`calendarId` o principal) |
 
 - Todas van en `CATALOG` con capacidad `todos_notion`, así que pasan por las mismas capas que cualquier herramienta (D-041). En staging son del sandbox; en production siguen la liberación de `todos_notion` (D-028).
-- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`) y los de proyectos (`jarvis.todos.handlers.project_handlers`: `project_create`, `project_finish`, que solo agendan el trabajo; plan § 7).
+- Los handlers son **inyectables**: `SdkBrain(..., local_handlers=...)` (un mapa nombre corto → `async` handler). Sin ellos, `stub_handlers()` responde un stub fijo. La aplicación inyecta los de TO-DOs (`jarvis.todos.handlers.todo_handlers`: `todos_list`, `todo_set_status`, `todos_refresh`) y los de proyectos (`jarvis.todos.handlers.project_handlers`: `project_create`, `project_finish`, que solo agendan el trabajo; plan § 7) y los de eventos (`jarvis.dates.proposals.event_handlers`: `event_propose`, que registra una propuesta y no crea nada; D-052).
 - Un handler que lanza se convierte en un resultado de error para el modelo; el log lleva solo el nombre de la excepción.
 - El servidor se crea una vez por cliente (`build_jarvis_server`), nunca se comparte entre clientes.
 - `todo_set_status` acepta `status` solo como `pending`, `in_progress` o `finished` (enum en el esquema).
@@ -55,6 +56,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - `run_exact(calls)` sin cassette propio emite cada llamada como paso `tool`. La respuesta sale de `exact.yaml`: `responses:` (mapa nombre de herramienta → respuesta) y, para el resto, `response:`.
 - Con un cassette que coincide con el texto (`exact batch` para `run_exact`), se usan sus pasos; una llamada del lote que el cassette no lista queda `not_executed` (y se reintenta una vez), y un paso con el nombre de una autorizada pero otros argumentos ejecuta la autorizada en su lugar (D-059). Un nombre fuera de la lista se rechaza con `rule="context"`.
 - Las herramientas locales también van en cassettes como cualquier `tool` (`name: "mcp__jarvis__todos_list"`).
+- Un paso `tool` de herramienta local **sin** `response` ejecuta el handler inyectado (`FakeBrain(..., local_handlers=...)`) con la entrada permitida, como lo haría el SDK; así una propuesta se registra de verdad. Con `response`, el paso no ejecuta nada. Sin handler inyectado, no se ejecuta nada.
 
 ## Archivos clave
 

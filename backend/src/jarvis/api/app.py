@@ -46,6 +46,7 @@ from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
 from jarvis.config.loader import ProfileConfig, load_profile_config
 from jarvis.dates.photos import EventPhotos
+from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
@@ -273,6 +274,7 @@ def _build(
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
         **news_handlers(news, schedule_job),
+        **event_handlers(registry),
     }
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
@@ -334,4 +336,5 @@ def _make_brain(
         tool_filter,
         provenance,
         on_executed=on_executed,
+        local_handlers=local_handlers,
     )

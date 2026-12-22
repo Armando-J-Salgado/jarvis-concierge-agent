@@ -45,6 +45,8 @@ TOOL_SEARCH = "ToolSearch"
 WEB_SEARCH = "WebSearch"
 PROJECT_CREATE = f"{LOCAL_PREFIX}project_create"
 PROJECT_FINISH = f"{LOCAL_PREFIX}project_finish"
+# Proposes an event with guests (D-052): it registers a proposal and creates nothing (plan § 5).
+EVENT_PROPOSE = f"{LOCAL_PREFIX}event_propose"
 
 # News (plan phase 3, § 6 step 5): read the cache, and schedule the Refresh of the topics.
 NEWS_READ = f"{LOCAL_PREFIX}news_read"
@@ -56,6 +58,7 @@ LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_REFRESH,
     PROJECT_CREATE,
     PROJECT_FINISH,
+    EVENT_PROPOSE,
     NEWS_READ,
     NEWS_REFRESH,
 )
