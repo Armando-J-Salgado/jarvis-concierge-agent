@@ -35,11 +35,13 @@ QUERY = "Carlos Alcaraz latest news"
 DOMAIN = "espn.com"
 VARIANTS: dict[str, str] = {
     "with_allowed_domains": (
+        f"Si {TOOL} no está cargada, cárgala con ToolSearch y la consulta 'select:{TOOL}'. "
         f"Llama a la herramienta {TOOL} exactamente una vez con la consulta '{QUERY}'. "
         f"Si {TOOL} acepta el parámetro allowed_domains, usa solo el dominio {DOMAIN}. "
         "No abras páginas ni uses otras herramientas. Cuando termines responde solo LISTO."
     ),
     "no_allowed_domains": (
+        f"Si {TOOL} no está cargada, cárgala con ToolSearch y la consulta 'select:{TOOL}'. "
         f"Llama a la herramienta {TOOL} exactamente una vez con la consulta '{QUERY}'. "
         "No abras páginas ni uses otras herramientas. Cuando termines responde solo LISTO."
     ),
@@ -95,8 +97,11 @@ async def prompt_stream(text: str) -> AsyncIterator[dict[str, Any]]:
 
 
 async def pre_gate(input_data: dict[str, Any], _id: str | None, _ctx: Any) -> dict[str, Any]:
+    # WebSearch is deferred in the CLI: the model loads it with ToolSearch first (as in D-061).
     name = str(input_data.get("tool_name"))
-    decision = "allow" if name == TOOL else "deny"
+    tool_input = input_data.get("tool_input") or {}
+    loads_websearch = name == "ToolSearch" and tool_input.get("query") == f"select:{TOOL}"
+    decision = "allow" if name == TOOL or loads_websearch else "deny"
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -135,7 +140,7 @@ async def run_variant(
         model="haiku",
         max_turns=4,
         setting_sources=[],
-        allowed_tools=[TOOL],
+        allowed_tools=["ToolSearch", TOOL],
         hooks={
             "PreToolUse": [HookMatcher(matcher=None, hooks=[pre_gate])],
             "PostToolUse": [HookMatcher(matcher=TOOL, hooks=[make_post_hook(label, hook_log)])],
@@ -245,7 +250,10 @@ def print_summary(
     source = "hook" if hook_log else ("stream" if ok else "ninguna")
     print(f"Hook PostToolUse disparado: {'sí' if hook_log else 'no'}")
     print(f"Forma obtenida de: {source}")
-    called_any = any(stream_summary(stream_log, label)["tool_called"] for label in runs)
+    # The stream does not always expose the WebSearch block; a hook capture proves the call.
+    called_any = bool(hook_log) or any(
+        stream_summary(stream_log, label)["tool_called"] for label in runs
+    )
     if not called_any:
         print("FALLO: el modelo no llamó a WebSearch.")
     if not ok:

@@ -96,7 +96,25 @@ Lo que el diseño y las decisiones vigentes ya resolvían, y por eso no se pregu
 
 - Las capturas se hicieron con `notificationLevel: NONE`. Sin invitados no cambia nada; con invitados (propuesta, D-052) se deja el valor por defecto para que les llegue la invitación.
 
-**Pendiente de capturar** (feature 1): la respuesta real de `WebSearch` dentro del SDK.
+### 1.3 bis · Forma real de `WebSearch` en el SDK (capturada el 2026-12-22 con `tools/spikes/brain/websearch_probe.py`)
+
+- **Es diferida:** el modelo la carga primero con `ToolSearch` (`select:WebSearch`). En el lote exacto lo cubre D-061, y el filtro debe permitir esa carga en el contexto `noticias`.
+- El hook `PostToolUse` (matcher `WebSearch`) se dispara y recibe la respuesta completa.
+- **`tool_input`:** `{"query": str, "allowed_domains": [str], "mode": "standard"}`. `allowed_domains` es opcional y se respeta, subdominios incluidos (10 de 10 resultados del dominio pedido).
+- **`tool_response`:**
+
+```json
+{"query": "...", "durationSeconds": 1.2, "searchCount": 1,
+ "results": [
+   {"tool_use_id": "srvtoolu_...", "content": [{"title": "...", "url": "https://..."}, ...]},
+   "<texto de resumen generado>"
+ ]}
+```
+
+- Los resultados estructurados están en los elementos `dict` de `results`, en `content`, y son pares `{title, url}`: de 10 a 19 por búsqueda, todos `https` en la captura.
+- **No traen fecha ni medio:** el medio (`source`) sale del hostname de la URL (sin `www.`). La fecha no existe, así que el panel no la muestra.
+- **El elemento `str` de `results` es un resumen generado y se descarta siempre** (D-069: nada del texto que escribe el modelo).
+- **D-069 queda confirmada** sin cambios.
 
 Los eventos de prueba del 2026-12-19 y del 2026-12-22 ya se borraron, y "Jarvis Test" quedó vacío.
 
@@ -252,8 +270,9 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 2. **Refresh de Noticias:** lote exacto en contexto `noticias` (D-042), con un `WebSearch` por tema.
    - La consulta lleva el tema y "latest news" con el mes y el año actuales, para priorizar lo reciente.
    - Ninguna herramienta de conector puede correr en ese lote.
-3. **Lector `web_search_results`** según la captura de la feature 1:
-   - extrae `title`, `url` y el dominio (`source`), y la fecha si viene;
+3. **Lector `web_search_results`** según la captura de la feature 1 (§ 1.3 bis):
+   - recorre solo los elementos `dict` de `tool_response.results`, y de cada uno su `content`; ignora los elementos `str` (resumen generado);
+   - extrae `title`, `url` y el dominio (`source`, hostname sin `www.`); no hay fecha;
    - descarta URLs que no sean `http(s)` y duplicados por URL;
    - corta en `max_headlines`;
    - recorta los títulos a 200 caracteres y nunca interpreta su contenido.
@@ -305,7 +324,7 @@ Un Coder a la vez y en orden, porque las features 2, 3 y 4 tocan `api/app.py`, `
 
 ## 9. Riesgos de esta fase
 
-- **Forma de `WebSearch` en el SDK:** puede venir como texto y no como lista estructurada. La feature 1 lo confirma antes de construir el lector (D-069).
+- ~~**Forma de `WebSearch` en el SDK:** puede venir como texto y no como lista estructurada.~~ Resuelto el 2026-12-22: viene estructurada (§ 1.3 bis), y D-069 se mantiene.
 - **Eventos recurrentes:** editar una instancia o la serie. En la v1, editar afecta solo a la instancia que devuelve `list_events`. Se confirma con la captura.
 - **Zonas horarias:** al crear, la respuesta viene en UTC y `list_events` viene con desfase. El lector normaliza todo a la zona del principal, y los tests cubren las dos formas y los eventos de todo el día (`end.date` exclusivo).
 - **Cuota:** un Refresh de Noticias con 8 temas hace 8 búsquedas. Como solo corre con una orden o con el Refresh (D-057), el gasto lo controla el usuario.
