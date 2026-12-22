@@ -632,6 +632,18 @@ def gmail_message(response: Any) -> MailMessage | None:
     return _mail_message(response)
 
 
+def gmail_message_metadata(response: Any) -> MailMessage | None:
+    """The message of a ``get_message`` answer in ``METADATA_ONLY`` format (plan phase 4, § 1.3):
+    the same object without ``subject`` and ``snippet``, which read as empty. None when a required
+    field is missing or malformed."""
+    if not isinstance(response, Mapping):
+        return None
+    raw = dict(response)
+    raw.setdefault("subject", "")
+    raw.setdefault("snippet", "")
+    return _mail_message(raw)
+
+
 def gmail_next_page(response: Any) -> str | None:
     """The token of the next page of a ``search_threads`` answer, or None on the last page."""
     if not isinstance(response, Mapping):

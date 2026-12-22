@@ -67,6 +67,8 @@ Procedencia (`Provenance.observe`, solo en `staging`):
 
 Los tags del `ancestor-path` traen `url` (captura real), también autocerrados con `title`, como `<parent-page url="…" title="…"/>`. Si un tag no trae `url`, esa entrada no cuenta y la procedencia falla cerrado.
 
+Herramienta local de correo (D-084, D-087): `mcp__jarvis__mail_rule_propose` (`list`, `sender`/`subject`, `label` solo en `labels`). Es una lectura de la capacidad `system`: solo registra una propuesta de regla y nunca escribe el archivo. El filtro la admite únicamente en el contexto `chat`; `mail`, `news` y `exact` la rechazan (`_check_context`), así que un correo no puede llegar a ella.
+
 ## Cómo agregar una herramienta
 
 No se agrega sin plan o decisión previa (D-041): la herramienta, su capacidad, su tipo, cómo se extrae su destino y sus reglas tienen que estar en el plan de la fase y, si cambian reglas, en `DECISIONS.md`.

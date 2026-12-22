@@ -58,6 +58,14 @@ class MailTriageIn(BaseModel):
     days: int | None = Field(default=None, ge=1, le=60)
 
 
+class AnswerIn(BaseModel):
+    """The answer to a doubtful message (D-082): the three answers of the question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: Literal["important", "informational", "junk"]
+
+
 class AcceptedOut(BaseModel):
     command_id: str
     position: int
@@ -81,6 +89,12 @@ class ActionOut(BaseModel):
     updated_at: str
     expires_at: str | None
     undoable: bool
+    # A question's text, shown as plain text only (D-082). NULL for every other action.
+    sender: str | None = None
+    subject: str | None = None
+    snippet: str | None = None
+    options: list[str] | None = None
+    answer: str | None = None
 
 
 def _accepted(enqueue: Callable[[], Accepted]) -> AcceptedOut:
@@ -103,6 +117,11 @@ def _action_out(record: ActionRecord) -> ActionOut:
         updated_at=record.updated_at.isoformat(),
         expires_at=record.expires_at.isoformat() if record.expires_at is not None else None,
         undoable=_is_undoable(record),
+        sender=record.sender,
+        subject=record.subject,
+        snippet=record.snippet,
+        options=list(record.options) if record.options is not None else None,
+        answer=record.answer,
     )
 
 
@@ -122,6 +141,29 @@ async def post_undo(action_id: int, services: ServicesDep) -> AcceptedOut:
 @protected.post("/actions/{action_id}/accept", status_code=202, response_model=AcceptedOut)
 async def post_accept(action_id: int, services: ServicesDep) -> AcceptedOut:
     return _accepted(lambda: services.queue.enqueue_accept(action_id))
+
+
+@protected.post("/actions/{action_id}/answer", status_code=202, response_model=AcceptedOut)
+async def post_answer(action_id: int, body: AnswerIn, services: ServicesDep) -> AcceptedOut:
+    """Answers a doubtful message (D-082). Refused at once, without running anything, when the
+    action is missing, is not a pending question, or the profile does not release mail."""
+    record = services.actions_repo.get(action_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="the action does not exist")
+    if not services.mail.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": MAIL_BLOCKED_CODE, "reason": MAIL_BLOCKED_REASON},
+        )
+    if record.action_type != "question" or record.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "invalid_state", "reason": "the action is not a pending question"},
+        )
+    answer = body.answer
+    return _accepted(
+        lambda: services.queue.enqueue_job(lambda: services.answers.answer(action_id, answer))
+    )
 
 
 @protected.post("/actions/{action_id}/reject", status_code=202, response_model=AcceptedOut)

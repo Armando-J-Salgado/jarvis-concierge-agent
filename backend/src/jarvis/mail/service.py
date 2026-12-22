@@ -110,6 +110,21 @@ class MailTriageService:
     def enabled(self) -> bool:
         return self._enabled
 
+    @property
+    def rules(self) -> MailRules:
+        """The rules in use now (reglas-correo.yaml as last loaded or changed, D-087)."""
+        return self._rules
+
+    @property
+    def rule_labels(self) -> tuple[str, ...]:
+        """The own-label names the rules use: the labels a pass resolves (D-079)."""
+        return self._rule_labels
+
+    def set_rules(self, rules: MailRules) -> None:
+        """Use ``rules`` from the next pass on. An accepted proposal reloads them (D-087)."""
+        self._rules = rules
+        self._rule_labels = tuple(sorted({rule.label for rule in rules.labels}))
+
     # ---- reads -------------------------------------------------------------
 
     def panel_data(self) -> dict[str, Any]:
@@ -208,6 +223,7 @@ class MailTriageService:
             for plan in plans
         ]
         self._store.record_results(pass_id, rows, self._now())
+        self._ask(decisions)
 
         counts = dict(NO_COUNTS)
         counts["read"] = executed.kinds["read"]
@@ -297,6 +313,29 @@ class MailTriageService:
             if write.label is not None:
                 result.labels[message_id] = (*result.labels.get(message_id, ()), write.label)
         return result
+
+    def _ask(self, decisions: Sequence[Decision]) -> None:
+        """One question per doubtful message, unless a pending question already asks about it
+        (D-082). The question holds the sender, the subject and the snippet as plain text; an
+        email never creates a rule here (D-087). A failure is logged by name; the pass goes on."""
+        for decision in decisions:
+            if decision.klass != "doubtful":
+                continue
+            message = decision.message
+            try:
+                if self._registry.pending_question_for(message.id) is not None:
+                    continue
+                self._registry.ask(
+                    message_id=message.id,
+                    sender=message.sender,
+                    subject=message.subject,
+                    snippet=message.snippet,
+                )
+            except Exception as exc:
+                self._logger.error(
+                    "could not ask about a doubtful message",
+                    extra={"event": "mail", "reason": type(exc).__name__},
+                )
 
     def _query(self, clause: str) -> str:
         parts = ["in:inbox", "is:unread", clause]

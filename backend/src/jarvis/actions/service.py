@@ -15,7 +15,7 @@ import inspect
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from jarvis.actions.changes import ActionChange
 from jarvis.actions.registry import (
@@ -30,6 +30,8 @@ from jarvis.actions.registry import (
 from jarvis.brain.base import Brain, BrainRequest, Error, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.tools.model import Context, ToolCall
+
+QUESTION_TYPE = "question"
 
 # Undo is allowed from these statuses (D-049; undo_failed may retry).
 _UNDOABLE: frozenset[ActionStatus] = frozenset({"done", "accepted", "undo_failed"})
@@ -58,6 +60,29 @@ BrainSource = Brain | Callable[[], Brain]
 Clock = Callable[[], Any]
 
 
+class RuleChangeError(Exception):
+    """A rule change that cannot be applied or undone; ``code`` is the reason (no content)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class RuleChanges(Protocol):
+    """Accept and undo of a proposal that changes reglas-correo.yaml (D-087). Not a batch in the
+    exact context: it writes the file, so the brain never runs for it."""
+
+    def is_change(self, record: ActionRecord) -> bool: ...
+
+    def apply(self, record: ActionRecord) -> str:
+        """Apply the change; returns the inverse to store. Raises ``RuleChangeError``."""
+        ...
+
+    def revert(self, record: ActionRecord) -> None:
+        """Undo the change. Raises ``RuleChangeError``."""
+        ...
+
+
 class ActionsService:
     def __init__(
         self,
@@ -67,6 +92,7 @@ class ActionsService:
         *,
         clock: Clock,
         settled: Settled | None = None,
+        rule_changes: RuleChanges | None = None,
     ) -> None:
         self._registry = registry
         self._brain_source = brain
@@ -74,6 +100,7 @@ class ActionsService:
         self._publish = publish
         self._clock = clock
         self._settled = settled
+        self._rule_changes = rule_changes
         self._lock = asyncio.Lock()
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -113,6 +140,9 @@ class ActionsService:
             return ActionOutcome(ok=False, status=None, reason="not_found")
         if not _undoable(record):
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
+        changes = self._rule_changes
+        if changes is not None and changes.is_change(record):
+            return await self._undo_rule_change(record, changes)
         inverses = _parse_or_none(record.inverse_json)
         if inverses is None:
             return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
@@ -129,10 +159,13 @@ class ActionsService:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status != "pending":
+        if record.status != "pending" or record.action_type == QUESTION_TYPE:
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
         if self._registry.is_expired(record):
             return await self._move(record, "expired", "expired", ok=False)
+        changes = self._rule_changes
+        if changes is not None and changes.is_change(record):
+            return await self._accept_rule_change(record, changes)
 
         calls = _parse_or_none(record.call_json)
         if calls is None:
@@ -166,9 +199,30 @@ class ActionsService:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status != "pending":
+        if record.status != "pending" or record.action_type == QUESTION_TYPE:
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
         return await self._move(record, "rejected", None, ok=True)
+
+    async def _accept_rule_change(
+        self, record: ActionRecord, changes: RuleChanges
+    ) -> ActionOutcome:
+        """Write the rule (D-087). The file is written before the status moves: if the move
+        loses a race, the rule is in the file and the action stays pending (lock: one at a time)."""
+        try:
+            inverse = changes.apply(record)
+        except RuleChangeError as exc:
+            return await self._move(record, "failed", exc.code, ok=False)
+        outcome = await self._move(record, "accepted", None, ok=True)
+        if outcome.ok:
+            self._registry.set_inverse(record.id, inverse)
+        return outcome
+
+    async def _undo_rule_change(self, record: ActionRecord, changes: RuleChanges) -> ActionOutcome:
+        try:
+            changes.revert(record)
+        except RuleChangeError as exc:
+            return await self._move(record, "undo_failed", exc.code, ok=False)
+        return await self._move(record, "undone", None, ok=True)
 
     # ---- helpers ----------------------------------------------------------------
 

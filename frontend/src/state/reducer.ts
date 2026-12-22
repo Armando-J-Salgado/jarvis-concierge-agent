@@ -214,10 +214,14 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       return { ...state, queued, commandErrors, error: event.payload.message };
     }
     case "action": {
-      const reasons =
-        event.payload.reason === null
-          ? state.actionReasons
-          : { ...state.actionReasons, [event.payload.action_id]: event.payload.reason };
+      // The reason is the one of the last change: a change without one forgets the old reason.
+      const others = Object.entries(state.actionReasons).filter(
+        ([id]) => Number(id) !== event.payload.action_id,
+      );
+      const reasons: Record<number, string> = Object.fromEntries(others.map(([id, r]) => [Number(id), r]));
+      if (event.payload.reason !== null) {
+        reasons[event.payload.action_id] = event.payload.reason;
+      }
       return {
         ...state,
         actionsVersion: state.actionsVersion + 1,

@@ -194,6 +194,50 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX mail_triage_pass ON mail_triage (pass_id)",
         ),
     ),
+    (
+        8,
+        # Doubtful mail as questions (plan phase 4, D-082, D-087): the ``question`` type, two new
+        # statuses (answered, dismissed) and the columns of a question. SQLite cannot change a
+        # CHECK constraint in place, so the table is rebuilt; the rows keep their ids. The sender,
+        # subject and snippet are stored only to show them as plain text, never in logs.
+        (
+            """
+            CREATE TABLE actions_new (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                type         TEXT NOT NULL CHECK (type IN ('executed', 'proposed', 'question')),
+                capability   TEXT NOT NULL,
+                description  TEXT NOT NULL,
+                call_json    TEXT NOT NULL,
+                inverse_json TEXT,
+                status       TEXT NOT NULL CHECK (status IN (
+                    'pending', 'done', 'undone', 'undo_failed', 'accepted', 'rejected',
+                    'expired', 'failed', 'answered', 'dismissed'
+                )),
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL,
+                expires_at   TEXT,
+                reason       TEXT NULL,
+                calendar_id  TEXT NULL,
+                event_id     TEXT NULL,
+                message_id   TEXT NULL,
+                sender       TEXT NULL,
+                subject      TEXT NULL,
+                snippet      TEXT NULL,
+                options_json TEXT NULL,
+                answer       TEXT NULL
+            )
+            """,
+            """
+            INSERT INTO actions_new (id, type, capability, description, call_json, inverse_json,
+                status, created_at, updated_at, expires_at, reason, calendar_id, event_id)
+                SELECT id, type, capability, description, call_json, inverse_json, status,
+                    created_at, updated_at, expires_at, reason, calendar_id, event_id
+                FROM actions
+            """,
+            "DROP TABLE actions",
+            "ALTER TABLE actions_new RENAME TO actions",
+        ),
+    ),
 )
 
 

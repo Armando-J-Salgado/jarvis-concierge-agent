@@ -14,6 +14,7 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     undoAction: vi.fn(async () => ({ command_id: "c2", position: 1 })),
     acceptAction: vi.fn(async () => ({ command_id: "c3", position: 1 })),
     rejectAction: vi.fn(async () => ({ command_id: "c4", position: 1 })),
+    answerAction: vi.fn(async () => ({ command_id: "c5", position: 1 })),
     refreshTodos: vi.fn(async () => ({ command_id: "c5", position: 1 })),
     getTodos: vi.fn(async () => parseTodosData({})),
     setTodoStatus: vi.fn(async () => undefined),

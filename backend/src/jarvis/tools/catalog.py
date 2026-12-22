@@ -47,6 +47,7 @@ from jarvis.tools.names import (
     GMAIL_UPDATE_MESSAGE_LABELS,
     MAIL_CLASSES,
     MAIL_READ,
+    MAIL_RULE_PROPOSE,
     MAIL_TRIAGE,
     NEWS_READ,
     NEWS_REFRESH,
@@ -339,6 +340,8 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
         ToolSpec(MAIL_CLASSES, Capability.SYSTEM, Kind.READ),
         ToolSpec(MAIL_READ, Capability.SYSTEM, Kind.READ),
         ToolSpec(MAIL_TRIAGE, Capability.SYSTEM, Kind.READ),
+        # A rule order (D-084, D-087): it writes a proposal only, never the file; chat only.
+        ToolSpec(MAIL_RULE_PROPOSE, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),

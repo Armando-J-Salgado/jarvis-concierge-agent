@@ -44,15 +44,22 @@ from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
-from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.config.loader import (
+    MAIL_RULES_FILE,
+    ProfileConfig,
+    load_mail_rules,
+    load_profile_config,
+)
 from jarvis.dates.photos import EventPhotos
 from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
 from jarvis.mail.handlers import mail_handlers
 from jarvis.mail.passes import MailPasses
+from jarvis.mail.rule_proposals import RuleProposals, mail_rule_handlers
 from jarvis.mail.service import MailTriageService
 from jarvis.news.handlers import news_handlers
 from jarvis.news.service import NewsService
@@ -252,7 +259,6 @@ def _build(
 
     # Mail is read in staging, and in production once the user releases it (D-028).
     mail_enabled = settings.env == "staging" or profile.releases.capabilities.mail.released
-    mail_rule_labels = tuple(rule.label for rule in profile.mail_rules.labels)
     classifier = BatchClassifier()
 
     async def run_mail_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
@@ -283,6 +289,27 @@ def _build(
         enabled=mail_enabled,
     )
 
+    def reload_rules() -> None:
+        """After an accepted change to reglas-correo.yaml, the triage uses the new file (D-087)."""
+        mail.set_rules(load_mail_rules(settings.config_dir / settings.env, settings.env))
+
+    # Rule proposals: an accepted one writes the file atomically and reloads the rules (D-087).
+    rule_proposals = RuleProposals(
+        registry,
+        path=settings.config_dir / settings.env / MAIL_RULES_FILE,
+        env=settings.env,
+        rules=lambda: mail.rules,
+        reload=reload_rules,
+    )
+    answers = QuestionAnswers(
+        registry,
+        passes=mail_passes,
+        run_exact=run_mail_exact,
+        rule_labels=lambda: mail.rule_labels,
+        proposals=rule_proposals,
+        publish=publish_change,
+    )
+
     @contextmanager
     def chat_order_pass() -> Iterator[None]:
         """Each chat order opens a mail pass while it runs, so what it reads is observed and
@@ -290,7 +317,7 @@ def _build(
         if not mail_enabled:
             yield
             return
-        mail_passes.open(mail_rule_labels)
+        mail_passes.open(mail.rule_labels)
         try:
             yield
         finally:
@@ -330,6 +357,7 @@ def _build(
         **project_handlers(projects, schedule_job),
         **news_handlers(news, schedule_job),
         **mail_handlers(mail, classifier, schedule_job),
+        **mail_rule_handlers(rule_proposals),
         **event_handlers(registry),
     }
 
@@ -350,7 +378,14 @@ def _build(
         local_handlers,
         brain_factory,
     )
-    actions = ActionsService(registry, brain, publish_change, clock=now, settled=after_settled)
+    actions = ActionsService(
+        registry,
+        brain,
+        publish_change,
+        clock=now,
+        settled=after_settled,
+        rule_changes=rule_proposals,
+    )
     queue = CommandQueue(
         bus,
         brain,
@@ -372,6 +407,7 @@ def _build(
         dates=dates,
         news=news,
         mail=mail,
+        answers=answers,
     )
     return services, brain
 

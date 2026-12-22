@@ -28,6 +28,17 @@ describe("createApiClient", () => {
     expect(accepted).toEqual({ command_id: "c1", position: 1 });
   });
 
+  it("answers a doubtful mail with the chosen answer (D-082)", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c5", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const accepted = await api.answerAction(10, "junk");
+
+    expect(accepted).toEqual({ command_id: "c5", position: 1 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/actions/10/answer");
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ answer: "junk" }));
+  });
+
   it("calls the undo, accept and reject routes of an action", async () => {
     const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c2", position: 1 }));
     const api = createApiClient({ token: "tok", fetch: fetchMock });

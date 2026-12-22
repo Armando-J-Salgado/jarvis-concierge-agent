@@ -88,6 +88,15 @@ def _check_production_labels(config_dir: Path, rules: MailRules) -> None:
             )
 
 
+def load_mail_rules(config_dir: Path, env: Literal["staging", "production"]) -> MailRules:
+    """The rules of reglas-correo.yaml alone, read again after an accepted change (D-087). The
+    same checks as the profile load: the schema, and no sandbox label in production."""
+    rules = _load_model(config_dir, MAIL_RULES_FILE, MailRules)
+    if env == "production":
+        _check_production_labels(config_dir, rules)
+    return rules
+
+
 def load_profile_config(config_dir: Path, env: Literal["staging", "production"]) -> ProfileConfig:
     """Load the profile in ``config_dir``. ``sandbox.yaml`` is read only for staging."""
     mail_rules = _load_model(config_dir, MAIL_RULES_FILE, MailRules)

@@ -519,3 +519,12 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Órdenes del chat:** cada orden que puede tocar correo abre su propia pasada mientras dura, y lo que lee en esa orden queda observado. Una escritura sobre un mensaje que la orden no leyó se rechaza.
   - **Staging:** la observación de `label:jarvis-test` guarda también los `labelIds` como foto, así que una papelera del chat en el sandbox es deshacible.
 - Nota a D-081: el conector de Gmail no muestra el contenido de Spam (lo omite por seguridad, captura del 2026-12-22), así que la única segunda señal real es Promociones. El triage nunca lee ni toca Spam.
+
+### D-087 · Las reglas aceptadas se insertan en el YAML sin reescribirlo, y responder una duda vuelve a leer el correo
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: Feature 3 de la fase 4 (D-082). Reescribir `reglas-correo.yaml` con un volcado de YAML borraría los comentarios del usuario. Responder una duda escribe en Gmail, y en production eso exige una pasada (D-079).
+- Decisión:
+  - **Insertar una regla aceptada:** se agrega como líneas al final de su lista (`always_important`, `informational_only`, `junk` o `labels`). Si la lista está escrita como `[]`, esa línea pasa a la forma en bloque. El resultado se valida cargándolo con el esquema antes de reemplazar el archivo de forma atómica. Si la estructura no es la esperada, la aceptación falla con un mensaje claro y el archivo queda igual. El deshacer restaura los bytes anteriores exactos. Las reglas se recargan sin reiniciar.
+  - **Datos de la pregunta:** guarda remitente, asunto y fragmento en la base local, solo para mostrarlos como texto plano. No se registran en los logs.
+  - **Responder una duda:** abre una pasada, vuelve a leer el mensaje con `get_message` (lote exacto de lectura) y después escribe en otro lote exacto.
+  - **Propuesta por remitente o por dominio:** es por dominio salvo en los dominios de correo genérico (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, proton.me y similares, en una lista fija), que van por dirección exacta.

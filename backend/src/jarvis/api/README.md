@@ -59,6 +59,7 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `GET /news` | sí | Panel de Noticias desde la caché: `{updated_at, topics: [{name, error, headlines: [{title, url, source}]}]}`; nunca busca en la web (contrato en `jarvis/news/README.md`) |
 | `POST /news/refresh` | sí | Encola la búsqueda de los temas (Refresh, un lote de `WebSearch`) → `202 {command_id, position}` |
 | `GET /mail` | sí | Estado de la última pasada de correo: `{updated_at, status, counts, more, missing_labels}`; nunca lee Gmail (contrato en `jarvis/mail/README.md`) |
+| `POST /actions/{id}/answer` `{answer: important\|informational\|junk}` | sí | Responde una pregunta de correo (D-082, D-087) → `202 {command_id, position}`. `404` si la acción no existe; `409` con `invalid_state` si no es una pregunta `pending`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro. La respuesta corre en la cola (`mail/answers.py`) |
 | `POST /mail/triage` | sí | Encola una pasada de correo (`{days?: 1..60}`, `days` solo sin marca) → `202 {command_id, position}`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro |
 | `POST /todos/sync` | sí | Encola la sincronización de la cola → `202`; `403` si las escrituras no están liberadas |
 | `POST /todos/{id}/status` `{status}` | sí | Cambia el estado en la cola local y devuelve el TO-DO (`200`); no llama a Notion. `404` si no está en la caché, `422` si el estado no es válido, `403` si las escrituras no están liberadas |
@@ -101,3 +102,7 @@ uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, ma
 - WebSocket y el resto de la prueba de extremo a extremo con `starlette.testclient.TestClient` (app y worker en el mismo bucle).
 - El cerebro es el `FakeBrain` con cassettes en `tmp_path` (`tests/support_api.py`). Ninguna prueba toca conectores ni la cuenta.
 - Las esperas usan `asyncio.wait_for` con timeout corto, no `sleep`.
+
+## Preguntas de correo (fase 4, feature 3)
+
+`GET /actions` devuelve, además de los campos de siempre, `sender`, `subject`, `snippet`, `options` y `answer` (solo para las preguntas; `null` en el resto). Son datos del correo: el panel los muestra como texto plano. Nunca se devuelven la llamada ni su inversa.

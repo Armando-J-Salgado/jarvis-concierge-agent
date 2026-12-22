@@ -12,6 +12,8 @@ Triage de correo (fase 4, D-079 a D-086). Clasifica el correo nuevo de Gmail en 
 - `store.py`: estado en SQLite (migración 7): `mail_state` (una fila: marca, IDs vistos, conteos, `more`, etiquetas que faltan) y `mail_triage` (una fila por mensaje decidido: id, clase, origen `rule|model|fallback`, etiquetas aplicadas, estado `done|failed|unclassified`). No guarda remitente ni asunto: para mostrar un dudoso después se vuelve a leer por id (minimización).
 - `service.py`: `MailTriageService`, la pasada completa (ver "Flujo").
 - `handlers.py`: las herramientas locales `mail_read`, `mail_triage` y `mail_classes` (`mcp__jarvis__*`).
+- `answers.py` (`QuestionAnswers`, D-082, D-087): responder una pregunta. Ver "Preguntas y respuestas".
+- `rule_proposals.py` (`RuleProposals`, D-087): propuestas de cambio a `reglas-correo.yaml`; aceptar, deshacer y rechazar; la herramienta local `mail_rule_propose` (`mail_rule_handlers`). Ver "Reglas propuestas".
 - Lectores de Gmail: `tools/responses.py` (`gmail_messages_read`, `gmail_labels`, `gmail_next_page`, ...).
 
 ## Flujo de una pasada (`MailTriageService.refresh(days=None)`)
@@ -40,6 +42,27 @@ Resumen (`summary` de `mail_read`, en inglés): `Marked N as read, moved M to tr
 - `mail_read` (local): el cuerpo de `GET /mail` más `summary`. Nunca lee Gmail.
 - `mail_triage` (local, `{"days"?}`): agenda la pasada después de la orden (D-048). Error claro si el perfil no libera `mail`.
 - `mail_classes` (local, solo en el contexto `mail`): `{"classes":[{"id","class"}]}` con `class` en `important|informational|junk|doubtful`. Responde `{"accepted", "ignored": {"unknown", "repeated", "invalid"}}`. No escribe nada en Gmail.
+
+## Preguntas y respuestas (feature 3, D-082, D-087)
+
+- Cada `doubtful` de una pasada (y que no tenga ya una pregunta `pending`) crea una acción `question` en `actions` con remitente, asunto y fragmento, solo para mostrarlos como texto plano. El triage nunca crea una regla por el contenido de un correo.
+- `QuestionAnswers.answer(action_id, answer)` (`important | informational | junk`), desde la cola (`POST /actions/{id}/answer`):
+  1. abre una pasada (si ya hay una abierta, la pregunta sigue `pending` con `pass_busy`);
+  2. lee el mensaje con `get_message` en `METADATA_ONLY` en un lote exacto de lectura (ese lector observa el mensaje en la pasada, `responses.gmail_message_metadata`);
+  3. si el mensaje ya no está (error del conector o respuesta vacía), la pregunta pasa a `dismissed` con `message_gone` y no escribe nada; si el cerebro no ejecutó la lectura, sigue `pending` con `read_failed`;
+  4. escribe en otro lote exacto: `junk` → `trash_message`; `informational` → quita `UNREAD` solo si lo tiene; `important` no escribe;
+  5. cada escritura que corrió se registra como acción `done` con su inversa (la papelera vuelve a `INBOX`, D-085); si alguna falló, la pregunta sigue `pending` con `write_failed`;
+  6. la pregunta pasa a `answered` con su respuesta y se propone una regla por remitente: por dominio, o por dirección si el dominio es genérico (gmail.com, outlook.com…). No se propone si la regla ya existe.
+- Responder dos veces es `invalid_state`; la pasada se cierra siempre.
+
+## Reglas propuestas (D-087)
+
+- Una propuesta es una acción `proposed` cuya llamada es el cambio: `{"rule_change": {"list", "rule"}}`. Su descripción es el cambio en inglés, por ejemplo `Add to junk: sender "@shop.example.net"`. Crear la propuesta no escribe nada.
+- Aceptar: `RuleProposals.apply` llama a `config/rules_writer.apply_rule_change` (inserta, valida, reemplazo atómico), guarda la inversa (los bytes anteriores, en base64, y el hash de lo que Jarvis escribió) y recarga las reglas del servicio de triage (`MailTriageService.set_rules`). El siguiente triage aplica la regla sin el modelo.
+- Deshacer: `restore_rule_file` devuelve los bytes exactos; si el archivo cambió desde entonces, falla con `file_changed` y no toca nada.
+- Rechazar: solo cambia el estado.
+- `mail_rule_propose` (herramienta local, solo en `chat`, D-084): `{"list": "always_important|informational_only|junk|labels", "sender"?, "subject"?, "label"?}`. Valida con el esquema, crea la propuesta y responde un texto corto. Nunca escribe el archivo.
+- `actions/service.py` despacha la aceptación y el deshacer de una propuesta de regla al `RuleChanges` (`RuleProposals`); el cerebro no corre para ellas.
 
 ## La pasada de correo (D-079, D-086)
 
@@ -70,6 +93,7 @@ Solo lo que `tools/mail_production.py` admite: `trash_message`, `untrash_message
 Desde `backend/`:
 
 ```powershell
+uv run pytest tests/test_mail_questions.py tests/test_mail_answers.py tests/test_mail_rule_proposals.py tests/test_mail_metadata_read.py tests/test_tools_mail_rule_propose.py tests/test_config_rules_writer.py tests/test_api_questions.py
 uv run pytest tests/test_mail_responses.py tests/test_mail_rules.py tests/test_mail_passes.py
 uv run pytest tests/test_mail_observation.py tests/test_mail_production.py tests/test_mail_injection.py tests/test_mail_undo.py tests/test_mail_undo_outside_pass.py
 uv run pytest tests/test_mail_service.py tests/test_mail_plan.py tests/test_mail_classify.py tests/test_mail_handlers.py tests/test_mail_order_pass.py tests/test_api_mail.py tests/test_tools_mail_context.py

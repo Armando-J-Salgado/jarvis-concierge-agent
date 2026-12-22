@@ -7,6 +7,8 @@ export const STATUS_LABELS: Record<string, string> = {
   rejected: "Rejected",
   expired: "Expired",
   failed: "Failed",
+  answered: "Answered",
+  dismissed: "Dismissed",
 };
 
 export function statusLabel(status: string): string {
