@@ -62,6 +62,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests de los paneles de Fechas y Noticias (frontend) | desde `frontend/`: `npx vitest run src/dates src/news src/links src/refresh src/components/DatesPanel.test.tsx src/components/NewsPanel.test.tsx` |
 | Tests del panel de TO-DOs (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/TodosPanel.test.tsx` |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` (`--data-dir <carpeta>` si el servidor usa otro `JARVIS_DATA_DIR`) |
+| Flujo de calendario en production sin Refresh previo (FakeBrain) | desde `backend/`: `uv run pytest -m integration tests/integration/test_calendar_primary_e2e.py` |
 | Tests de propuestas de eventos con invitados (D-052) | desde `backend/`: `uv run pytest tests/test_dates_proposals.py tests/test_actions_proposals.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_event_proposal_e2e.py`) |
 | Prueba de integración de punta a punta (FakeBrain) | desde `backend/`: `uv run pytest -m integration` |
 | Tests de los TO-DOs (backend) | desde `backend/`: `uv run pytest tests/test_todos_*.py tests/test_api_todos.py tests/test_actions_todos.py` |
