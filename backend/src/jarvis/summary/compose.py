@@ -62,10 +62,28 @@ class Briefing:
     fallback: bool
 
 
+def _for_model(name: str, section: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The section as the model reads it. A headline's url is for the detail view only (the
+    summary's contract), so it is left out of the data: the model sees the title and the source."""
+    if name != "news":
+        return section
+    topics = [
+        {
+            **topic,
+            "headlines": [
+                {"title": headline["title"], "source": headline["source"]}
+                for headline in topic.get("headlines", [])
+            ],
+        }
+        for topic in section.get("topics", [])
+    ]
+    return {**section, "topics": topics}
+
+
 def build_prompt(sections: Mapping[str, Mapping[str, Any]]) -> str:
     """The instruction and the escaped data. Every ``<``, ``>`` and ``&`` is written as an escape,
     so no value can close the data block (the same rule as the mail classification, D-080)."""
-    payload = {name: sections[name] for name in SECTION_ORDER}
+    payload = {name: _for_model(name, sections[name]) for name in SECTION_ORDER}
     data = json.dumps(payload, ensure_ascii=False, sort_keys=False)
     escaped = data.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     return f"{INSTRUCTION}\n\n<data>\n{escaped}\n</data>"

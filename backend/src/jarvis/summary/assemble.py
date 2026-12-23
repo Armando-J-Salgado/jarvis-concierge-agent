@@ -17,6 +17,7 @@ MAX_EVENTS = 10
 MAX_MAIL = 8
 MAX_TODOS = 15
 MAX_HEADLINES = 3
+MAX_INFORMATIONAL = 50
 ALL_DAY = "all day"
 
 
@@ -90,12 +91,16 @@ def cleanup_section(counts: Mapping[str, int], questions: int) -> dict[str, Any]
 
 
 def news_section(panel: Mapping[str, Any]) -> dict[str, Any]:
-    """The headlines of each topic, at most three each: title and source. A topic whose search
+    """The headlines of each topic, at most three each: title, url and source. A topic whose search
     failed keeps its name and an empty list."""
     topics = []
     for topic in panel.get("topics", []):
         headlines = [
-            {"title": str(item["title"]), "source": str(item["source"])}
+            {
+                "title": str(item["title"]),
+                "url": str(item.get("url", "")),
+                "source": str(item["source"]),
+            }
             for item in topic.get("headlines", [])[:MAX_HEADLINES]
         ]
         topics.append(
@@ -118,3 +123,16 @@ def mark_stale(
             "stale_reason": reason,
         }
     return marked
+
+
+def informational_section(messages: Sequence[SeenMessage]) -> list[dict[str, str]]:
+    """Today's informational mail (D-096): sender, subject and date, capped. It is shown to the
+    user only; the model never gets it (its wording sees the cleanup counts)."""
+    return [
+        {
+            "sender": message.sender_name,
+            "subject": message.subject,
+            "date": message.date.isoformat(),
+        }
+        for message in messages[:MAX_INFORMATIONAL]
+    ]

@@ -7,10 +7,12 @@ from jarvis.mail.seen import SeenMessage
 from jarvis.summary.assemble import (
     MAX_EVENTS,
     MAX_HEADLINES,
+    MAX_INFORMATIONAL,
     MAX_MAIL,
     MAX_TODOS,
     SECTION_ORDER,
     assemble,
+    informational_section,
     mark_stale,
 )
 
@@ -139,7 +141,7 @@ def test_news_keeps_three_headlines_per_topic_and_the_failed_topics() -> None:
 
     assert len(topics) == 2
     assert len(topics[0]["headlines"]) == MAX_HEADLINES == 3
-    assert topics[0]["headlines"][0] == {"title": "T0", "source": "a.com"}
+    assert topics[0]["headlines"][0] == {"title": "T0", "url": "https://x", "source": "a.com"}
     assert topics[1] == {"name": "Games", "error": "read_failed", "headlines": []}
 
 
@@ -153,3 +155,51 @@ def test_mark_stale_adds_the_flag_and_reason_to_each_section() -> None:
     assert marked["mail"]["stale"] is False
     assert marked["mail"]["stale_reason"] is None
     assert "stale" not in sections["dates"]  # the input is not changed
+
+
+def test_news_headlines_keep_their_url_for_the_detail_view() -> None:
+    news = {
+        "topics": [
+            {
+                "name": "Tennis",
+                "error": None,
+                "headlines": [
+                    {"title": "Final", "url": "https://example.com/a", "source": "a.com"}
+                ],
+            }
+        ]
+    }
+
+    topics = _assemble(news=news)["news"]["topics"]
+
+    assert topics[0]["headlines"] == [
+        {"title": "Final", "url": "https://example.com/a", "source": "a.com"}
+    ]
+
+
+def test_informational_mail_lists_sender_subject_and_date_capped_at_fifty() -> None:
+    messages = [
+        SeenMessage(
+            message_id=f"i{index}",
+            klass="informational",
+            sender_name=f"Shop {index}",
+            sender=f"s{index}@example.com",
+            subject=f"Offer {index}",
+            snippet="x",
+            date=datetime(2026, 12, 23, 9, 30, tzinfo=UTC),
+        )
+        for index in range(60)
+    ]
+
+    items = informational_section(messages)
+
+    assert len(items) == MAX_INFORMATIONAL == 50
+    assert items[0] == {
+        "sender": "Shop 0",
+        "subject": "Offer 0",
+        "date": "2026-12-23T09:30:00+00:00",
+    }
+
+
+def test_informational_mail_is_empty_when_there_is_none() -> None:
+    assert informational_section([]) == []

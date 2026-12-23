@@ -23,7 +23,7 @@ from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload
 from jarvis.mail.seen import SeenStore
 from jarvis.mail.service import MailTriageService
 from jarvis.news.service import NewsService
-from jarvis.summary.assemble import SECTION_ORDER, assemble, mark_stale
+from jarvis.summary.assemble import SECTION_ORDER, assemble, informational_section, mark_stale
 from jarvis.summary.compose import Writer, compose
 from jarvis.summary.store import SummaryStore
 from jarvis.todos.service import NOT_CONFIGURED, TodosService
@@ -142,6 +142,9 @@ class SummaryService:
                     if name in stale
                 ],
                 fallback=briefing.fallback,
+                informational=informational_section(
+                    self._seen.informational_since(now - MAIL_WINDOW)
+                ),
                 quota_after=self._quota(),
             )
             self._logger.info(

@@ -9,7 +9,7 @@ El resumen diario (fase 5, plan § 4 · D-092 a D-097). Con una orden o con `POS
    2. Refresh de TO-DOs (`TodosService.refresh()`). Siempre. Después, si `mail` está liberado en el perfil, la pasada de correo (`MailTriageService.refresh()`). Si responde `no_baseline`, otra pasada con `days=1` (D-083).
    3. Refresh de Noticias (`NewsService.refresh()`), solo si `updated_at` es nulo o tiene más de 3 h.
    Una lectura que falla no corta el resumen: su sección usa la caché y queda `stale` con el motivo.
-2. **Armado** (`assemble.py`, puro). Cinco secciones en el orden fijo `dates`, `mail`, `todos`, `cleanup`, `news`, con sus topes: 10 eventos de hoy, 8 correos importantes de las últimas 24 h, 15 TO-DOs de hoy y atrasados, los conteos del último triage y las preguntas pendientes, y 3 titulares por tema.
+2. **Armado** (`assemble.py`, puro). Cinco secciones (más la lista `informational`, D-096, hasta 50) en el orden fijo `dates`, `mail`, `todos`, `cleanup`, `news`, con sus topes: 10 eventos de hoy, 8 correos importantes de las últimas 24 h, 15 TO-DOs de hoy y atrasados, los conteos del último triage y las preguntas pendientes, y 3 titulares por tema.
 3. **Redacción** (`compose.py`). Una petición `BrainRequest(context=SUMMARY, model="sonnet")` sin herramientas. Los datos van como JSON escapado (`<`, `>`, `&` como `\u003c` y similares) entre `<data>` y `</data>`. La respuesta debe traer las cinco marcas `[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]` una sola vez y en ese orden, sin texto antes de la primera, y entre 300 y 450 palabras fuera de las marcas.
    - Si no cumple: **un** reintento con la instrucción "Rewrite to fit".
    - Si el reintento tampoco cumple: `template.py`, determinista, en inglés, en el mismo orden y recortado a 450 palabras. Queda `fallback: true`.
@@ -40,10 +40,11 @@ Si algo lanza una excepción, el resumen queda `failed` con el motivo `error`, e
    "mail":    {"items": [{"sender": "Bank", "subject": "...", "snippet": "..."}], "total": 1, "stale": true, "stale_reason": "failed"},
    "todos":   {"items": [{"name": "...", "project": "Work", "status": "pending"}], "total": 1, "stale": false, "stale_reason": null},
    "cleanup": {"read": 2, "trashed": 1, "labeled": 0, "doubtful": 3, "questions": 1, "stale": false, "stale_reason": null},
-   "news":    {"topics": [{"name": "Tennis", "error": null, "headlines": [{"title": "...", "source": "example.com"}]}], "stale": false, "stale_reason": null}},
+   "news":    {"topics": [{"name": "Tennis", "error": null, "headlines": [{"title": "...", "url": "https://example.com/...", "source": "example.com"}]}], "stale": false, "stale_reason": null}},
  "fallback": false,
  "quota_before": {"five_hour_pct": 16.0, "seven_day_pct": 4.0},
  "quota_after": {"five_hour_pct": 18.5, "seven_day_pct": 4.1},
+ "informational": [{"sender": "Shop", "subject": "...", "date": "2026-12-23T09:30:00+00:00"}],
  "stale_sections": [{"section": "mail", "reason": "failed"}],
  "reason": null}
 ```
@@ -51,7 +52,9 @@ Si algo lanza una excepción, el resumen queda `failed` con el motivo `error`, e
 - Antes del primer resumen: `{"id": null, "status": "none", ...}` con los demás campos en `null` o `[]`.
 - `status`: `running` (en curso), `done` o `failed` (con `reason`).
 - `sections` sale en el orden fijo. `stale_sections` lista solo las secciones con lectura fallida, con su motivo (`read_failed`, `unreadable`, `failed`, `error`, o el de Fechas).
-- Los textos de correos, eventos, TO-DOs y titulares son texto plano: el cliente los muestra como texto, nunca como HTML.
+- `informational`: el correo informativo de hoy (D-096), hasta 50 entradas, con remitente, asunto y fecha. Es solo para mostrar: nunca va al modelo.
+- `news.headlines[].url`: el enlace del titular, solo para la vista de detalle. El modelo recibe título y fuente, nunca el enlace (los datos que van a Sonnet se arman sin `url`).
+- Los textos de correos, eventos, TO-DOs y titulares son texto plano: el cliente los muestra como texto, nunca como HTML. Solo los enlaces de titulares se abren, y solo si son http(s).
 
 ## Reglas de seguridad
 
