@@ -86,7 +86,7 @@ describe("jarvisDevPlugin", () => {
   it("proxies the API routes and /ws to the backend, with the Host rewritten", () => {
     const proxy = buildProxy("http://127.0.0.1:8765");
 
-    for (const route of ["/command", "/actions", "/quota", "/todos", "/health"]) {
+    for (const route of ["/command", "/actions", "/quota", "/todos", "/health", "/voice"]) {
       expect(proxy[route]).toMatchObject({ target: "http://127.0.0.1:8765", changeOrigin: true });
     }
     expect(proxy["/ws"]).toMatchObject({
