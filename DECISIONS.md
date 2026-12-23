@@ -569,7 +569,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: Una frase por correo importante, "remitente: de qué trata", escrita con el asunto y el fragmento. Nunca se usa el cuerpo completo.
 
 ### D-094 · La limpieza del rezago va después de la fase 5
-2026-12-23 · Decidió: usuario · Estado: vigente
+2026-12-23 · Decidió: usuario · Estado: reemplazada por D-099
 - Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
 
 ### D-095 · El resumen se arma en código y el modelo solo redacta
@@ -601,3 +601,57 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Resumen con las noticias reusadas** (D-092): menos de 1 punto de la ventana de 5 h (15 % → 15 %). Tardó 45 s, con 339 palabras y sin respaldo.
   - **En staging:** 436 palabras en 95 s, sin respaldo.
 - Consecuencia: un resumen al día cuesta poco frente a la ventana de 5 h. Por ahora no hace falta cambiar D-092.
+
+### D-099 · La limpieza del rezago va después de la fase 7
+2026-12-23 · Decidió: usuario · Estado: vigente · Reemplaza a D-094
+- Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 7, antes de lo avanzado (fase 8), por categoría y con la aprobación de cada simulacro.
+
+### D-100 · Jarvis habla siempre y lee el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Toda respuesta de Jarvis se dice en voz alta, también las de órdenes escritas. Un botón de silencio corta el audio y se recuerda. El resumen diario se lee en voz alta al terminar; se puede detener, y el subtítulo avanza con la voz.
+
+### D-101 · Referencias visuales de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: La esfera toma ideas de cuatro referencias del usuario:
+  - **`jarvis-ai-orb-web-animation`** (la principal): partículas sobre una esfera de Fibonacci, núcleo con efecto Fresnel, anillos, filamentos, brillo aditivo y estados con transición suave;
+  - **"Particle Orb" de CodePen:** partículas en órbita;
+  - **"Particle Sphere Repel" de Scrollhaus:** partículas que se apartan del cursor;
+  - **"AI Voice Command Ripple" de CodeShack:** ondas que se expanden al escuchar; además, la esfera se expande con el volumen.
+- La esfera es original: código propio, sin copiar código y sin la representación de J.A.R.V.I.S. de Marvel.
+
+### D-102 · Colores de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Por defecto, verde neón con aqua. Se configuran desde un selector en el dashboard con dos colores y presets; se guardan en la PC y se aplican al instante.
+
+### D-103 · La esfera reacciona al cursor de forma sutil
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Las partículas se apartan un poco al pasar el cursor. El clic al centro sigue siendo el micrófono.
+
+### D-104 · Ruta de la voz
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Oír:**
+    - el navegador graba en mono a 16 kHz, con un tope de 30 s, y manda el WAV a `POST /voice/transcribe`;
+    - Whisper transcribe en un hilo aparte;
+    - el texto entra por la misma ruta y los mismos filtros que una orden escrita.
+  - **Hablar:**
+    - la respuesta final se parte en frases y el navegador pide cada una a `POST /voice/speak` (Kokoro → WAV);
+    - las reproduce en orden; un `AnalyserNode` mueve la esfera y el subtítulo sigue la frase que suena.
+  - **Privacidad:** el audio nunca se guarda, y ni el audio ni el texto van a los logs.
+  - **Modelos:** se cargan una vez en segundo plano. Sin modelos, Jarvis sigue en texto.
+  - **Configuración y pruebas:** la configuración va en `voz.yaml`. Las pruebas usan motores falsos. `small.en` se adopta solo si transcribe igual o mejor y más rápido.
+
+### D-105 · La esfera 3D
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Tecnología:** `three` con `@react-three/fiber`.
+  - **Elementos:** partículas sobre una esfera de Fibonacci (unas 2 500, o 1 000 en calidad baja), núcleo con efecto Fresnel, anillos punteados, partículas en órbita y filamentos, con brillo aditivo.
+  - **Estados**, con transición suave:
+    - reposo: giro lento;
+    - escuchando: se expande con el volumen y nacen ondas desde el borde;
+    - pensando: gira más rápido y pulsa;
+    - hablando: vibra y brilla con la amplitud del audio.
+  - **Cursor:** apartamiento sutil.
+  - **Paleta:** sale de dos colores, guardada en `localStorage`.
+  - **Respaldos:** con reduced-motion, la esfera queda casi quieta; sin WebGL, se usa la esfera 2D.
+  - **Rendimiento:** pausa en segundo plano, tope de 60 fps y DPR ≤ 2.
