@@ -82,3 +82,31 @@ export function SpeakerIcon({ muted = false }: { muted?: boolean }) {
     </StrokeIcon>
   );
 }
+
+/** A check mark: finish a TO-DO (the swipe to the right shows it). */
+export function CheckIcon({ size = 14 }: { size?: number }) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M3 8.5l3 3 7-7" />
+    </StrokeIcon>
+  );
+}
+
+/** A play triangle: start a TO-DO. */
+export function PlayIcon({ size = 14 }: { size?: number }) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M5 3.5v9l7-4.5z" />
+    </StrokeIcon>
+  );
+}
+
+/** Two bars: pause a TO-DO. */
+export function PauseIcon({ size = 14 }: { size?: number }) {
+  return (
+    <StrokeIcon size={size}>
+      <path d="M5.5 3.5v9" />
+      <path d="M10.5 3.5v9" />
+    </StrokeIcon>
+  );
+}
