@@ -110,6 +110,35 @@ export interface ApiClient {
   getSummary(): Promise<SummaryData>;
   /** POST /summary: schedules a daily summary; 409 `summary_running` while one runs (D-097). */
   runSummary(): Promise<AcceptedOut>;
+  /** GET /voice: whether the voice can hear and speak (plan phase 6). Never loads anything. */
+  getVoice(): Promise<VoiceStatus>;
+  /** POST /voice/transcribe: a WAV recording in, the words out. */
+  transcribe(wav: ArrayBuffer, signal?: AbortSignal): Promise<string>;
+  /** POST /voice/speak: a text in, a WAV recording out (PCM16, 24 kHz). */
+  speak(text: string, signal?: AbortSignal): Promise<ArrayBuffer>;
+}
+
+export type VoiceStatusValue = "loading" | "ready" | "unavailable";
+
+/** The voice's state. `reason` is a short fixed word (models_missing, load_failed) or null. */
+export interface VoiceStatus {
+  status: VoiceStatusValue;
+  reason: string | null;
+}
+
+const VOICE_STATUSES: readonly VoiceStatusValue[] = ["loading", "ready", "unavailable"];
+
+/** Reads the voice status; anything unknown counts as unavailable, never as a crash. */
+export function parseVoiceStatus(body: unknown): VoiceStatus {
+  if (typeof body !== "object" || body === null) {
+    return { status: "unavailable", reason: null };
+  }
+  const { status, reason } = body as { status?: unknown; reason?: unknown };
+  const known = VOICE_STATUSES.find((value) => value === status);
+  if (known === undefined) {
+    return { status: "unavailable", reason: null };
+  }
+  return { status: known, reason: typeof reason === "string" ? reason : null };
 }
 
 /** The code of a refusal that has one (e.g. `todos_writes_blocked`, D-028). */
@@ -152,8 +181,12 @@ async function refusal(response: Response): Promise<Refusal> {
       }
       if (typeof detail === "object" && detail !== null) {
         const { code, reason } = detail as { code?: unknown; reason?: unknown };
+        const codeText = typeof code === "string" ? code : null;
         if (typeof reason === "string") {
-          return { message: reason, code: typeof code === "string" ? code : null };
+          return { message: reason, code: codeText };
+        }
+        if (codeText !== null) {
+          return { message: `HTTP ${response.status}`, code: codeText };
         }
       }
     }
@@ -247,7 +280,42 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return parseSummaryData(await request<unknown>("GET", "/summary"));
     },
     runSummary: () => request<AcceptedOut>("POST", "/summary"),
+    async getVoice() {
+      return parseVoiceStatus(await request<unknown>("GET", "/voice"));
+    },
+    async transcribe(wav, signal) {
+      const body = await sendRaw("POST", "/voice/transcribe", wav, "audio/wav", signal);
+      const parsed: unknown = await body.json();
+      const text = typeof parsed === "object" && parsed !== null ? (parsed as { text?: unknown }).text : undefined;
+      return typeof text === "string" ? text : "";
+    },
+    async speak(text, signal) {
+      const response = await sendRaw("POST", "/voice/speak", JSON.stringify({ text }), "application/json", signal);
+      return response.arrayBuffer();
+    },
   };
+
+  /** A request with a body that is not JSON-encoded here (the WAV bytes), or JSON already encoded. */
+  async function sendRaw(
+    method: "POST",
+    path: string,
+    body: ArrayBuffer | string,
+    contentType: string,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const init: RequestInit = {
+      method,
+      headers: { [TOKEN_HEADER]: options.token, "Content-Type": contentType },
+      body,
+      ...(signal !== undefined ? { signal } : {}),
+    };
+    const response = await doFetch(path, init);
+    if (!response.ok) {
+      const failed = await refusal(response);
+      throw new ApiError(response.status, failed.message, failed.code);
+    }
+    return response;
+  }
 }
 
 /** A sentence for the user when a request fails. Never the request itself (D-050). */
