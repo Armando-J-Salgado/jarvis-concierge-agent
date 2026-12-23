@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { VoiceAudio } from "../voice/audio";
+import { availabilityMessage, useVoice } from "../voice/useVoice";
 import { ApiError, describeError } from "../api/client";
 import { reloadPage } from "../config/page";
 import { useApi, useDashboard } from "../state/contexts";
@@ -12,7 +14,10 @@ import { Orb } from "../orb/Orb";
 import { OrbColors } from "../orb/OrbColors";
 import { usePalette } from "../orb/palette";
 import { orbStateFromStatus } from "../orb/states";
+import { MicButton } from "./MicButton";
 import { NewsPanel } from "./NewsPanel";
+import { ReplyCaption } from "./ReplyCaption";
+import { VoiceToggle } from "./VoiceToggle";
 import { QuotaBar } from "./QuotaBar";
 import { SummaryView } from "./SummaryView";
 import { TodosPanel } from "./TodosPanel";
@@ -25,11 +30,25 @@ const CONNECTION_TEXT: Record<ConnectionState, string | null> = {
   "no-token": "No session token in this page. Open the dashboard from the Jarvis server.",
 };
 
-export function Dashboard() {
+export interface DashboardProps {
+  /** Tests inject a fake sound; the page uses the browser's audio. */
+  audio?: VoiceAudio;
+}
+
+export function Dashboard({ audio }: DashboardProps = {}) {
   const api = useApi();
   const { state, dispatch } = useDashboard();
   const connectionText = CONNECTION_TEXT[state.connection];
-  const orbState = orbStateFromStatus(state.status.state);
+  const voice = useVoice({ audio });
+  // The orb follows the microphone and the voice first, then the order status (D-107).
+  const orbState =
+    voice.phase === "listening"
+      ? "listening"
+      : voice.phase === "transcribing"
+        ? "thinking"
+        : voice.sentence !== null
+          ? "speaking"
+          : orbStateFromStatus(state.status.state);
   const { palette, setPalette } = usePalette();
   // The inbox cleanup is a view of its own, not one of the four panels (plan phase 4, § 7).
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -142,18 +161,25 @@ export function Dashboard() {
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,color-mix(in_oklab,var(--jv-accent)_6%,transparent),transparent_60%)]"
           />
-          <Orb state={orbState} palette={palette} className="flex-1" />
+          <Orb
+            state={orbState}
+            palette={palette}
+            getLevel={voice.getLevel}
+            center={<MicButton voice={voice} />}
+            className="flex-1"
+          />
+          <VoiceToggle muted={voice.muted} onToggle={voice.toggleMuted} />
           <OrbColors palette={palette} onChange={setPalette} />
-          <div className="min-h-16 max-w-xl self-center text-center">
-            <p aria-live="polite" className="text-lg text-slate-100">
-              {state.reply}
-            </p>
-            {state.error !== null && (
-              <p role="alert" className="text-sm text-rose-300">
-                {state.error}
-              </p>
-            )}
-          </div>
+          <ReplyCaption
+            phase={voice.phase}
+            seconds={voice.seconds}
+            sentence={voice.sentence}
+            notice={voice.notice}
+            unavailable={availabilityMessage(voice.available)}
+            reply={state.reply}
+            spokenOrder={state.spokenOrder}
+            error={state.error}
+          />
         </section>
 
         <div className="flex min-h-0 flex-col gap-3.5">

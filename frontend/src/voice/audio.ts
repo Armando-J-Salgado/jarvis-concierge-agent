@@ -99,7 +99,13 @@ export function createVoiceAudio(): VoiceAudio {
 
   return {
     async unlock(): Promise<boolean> {
-      const ctx = getContext();
+      let ctx: AudioContext;
+      try {
+        ctx = getContext();
+      } catch {
+        // No Web Audio in this browser: the answers stay as text.
+        return false;
+      }
       if (ctx.state === "running") {
         return true;
       }

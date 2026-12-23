@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardEvent } from "../events/schema";
 import { ApiError } from "../api/client";
@@ -163,5 +163,34 @@ describe("Dashboard: the daily summary", () => {
 
     await screen.findByRole("button", { name: "Daily summary" });
     expect(screen.queryByRole("button", { name: "View summary" })).toBeNull();
+  });
+});
+
+describe("Dashboard: the voice", () => {
+  it("offers the microphone at the centre and the mute control, and sends a spoken order", async () => {
+    const api = fakeApi();
+    const audio = {
+      unlock: vi.fn(async () => true),
+      startCapture: vi.fn(async () => ({
+        stop: async () => new Float32Array(1600),
+        cancel: () => undefined,
+      })),
+      play: vi.fn(async () => undefined),
+      level: () => 0,
+    };
+    render(
+      <Harness api={api}>
+        <Dashboard audio={audio} />
+      </Harness>,
+    );
+
+    // The button is off until GET /voice says ready.
+    await waitFor(() => expect((screen.getByRole("button", { name: "Talk to Jarvis" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send order" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Send order" }));
+
+    await waitFor(() => expect(api.postCommand).toHaveBeenCalledWith("open my mail"));
+    expect(screen.getByRole("button", { name: "Mute voice" })).toBeTruthy();
   });
 });

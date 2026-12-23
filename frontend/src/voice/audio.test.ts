@@ -93,6 +93,12 @@ describe("createVoiceAudio", () => {
     expect(FakeAudioContext.created).toBe(1);
   });
 
+  it("says false, and does not throw, where the browser has no Web Audio", async () => {
+    vi.stubGlobal("AudioContext", undefined);
+
+    await expect(createVoiceAudio().unlock()).resolves.toBe(false);
+  });
+
   it("reads the level as 0 when nothing records or sounds", () => {
     expect(createVoiceAudio().level()).toBe(0);
   });

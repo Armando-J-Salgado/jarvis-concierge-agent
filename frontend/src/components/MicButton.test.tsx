@@ -1,0 +1,111 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { UseVoice, VoicePhase } from "../voice/useVoice";
+import { MicButton } from "./MicButton";
+
+function voiceWith(overrides: Partial<UseVoice> = {}): UseVoice {
+  return {
+    phase: "idle" as VoicePhase,
+    sentence: null,
+    notice: null,
+    seconds: 0,
+    muted: false,
+    available: { status: "ready", reason: null },
+    getLevel: () => 0,
+    start: vi.fn(async () => undefined),
+    send: vi.fn(async () => undefined),
+    cancel: vi.fn(),
+    stopSpeaking: vi.fn(),
+    toggleMuted: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("MicButton", () => {
+  it("is 'Talk to Jarvis' at rest, and a click starts the recording", () => {
+    const voice = voiceWith();
+    render(<MicButton voice={voice} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
+
+    expect(voice.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("becomes 'Send order' while recording, and a click sends", () => {
+    const voice = voiceWith({ phase: "listening" });
+    render(<MicButton voice={voice} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send order" }));
+
+    expect(voice.send).toHaveBeenCalledTimes(1);
+    expect(voice.start).not.toHaveBeenCalled();
+  });
+
+  it("is disabled and busy while the microphone starts, and while transcribing", () => {
+    const { rerender } = render(<MicButton voice={voiceWith({ phase: "starting" })} />);
+    const starting = screen.getByRole("button", { name: "Starting the microphone" });
+    expect(starting).toHaveProperty("disabled", true);
+    expect(starting.getAttribute("aria-busy")).toBe("true");
+
+    rerender(<MicButton voice={voiceWith({ phase: "transcribing" })} />);
+    expect(screen.getByRole("button", { name: "Transcribing" })).toHaveProperty("disabled", true);
+  });
+
+  it("is disabled with the reason as its title while the voice is off", () => {
+    render(<MicButton voice={voiceWith({ available: { status: "unavailable", reason: "models_missing" } })} />);
+
+    const mic = screen.getByRole("button", { name: "Talk to Jarvis" });
+    expect(mic).toHaveProperty("disabled", true);
+    expect(mic.getAttribute("title")).toBe("Voice is off: the voice models are not installed. Type your order.");
+  });
+
+  it("shows ⓧ to cancel while starting or recording, and not at rest", () => {
+    const { rerender } = render(<MicButton voice={voiceWith({ phase: "starting" })} />);
+    expect(screen.getByRole("button", { name: "Cancel recording" })).toBeTruthy();
+
+    rerender(<MicButton voice={voiceWith({ phase: "listening" })} />);
+    expect(screen.getByRole("button", { name: "Cancel recording" })).toBeTruthy();
+
+    rerender(<MicButton voice={voiceWith()} />);
+    expect(screen.queryByRole("button", { name: "Cancel recording" })).toBeNull();
+  });
+
+  it("calls cancel from ⓧ while recording", () => {
+    const voice = voiceWith({ phase: "listening" });
+    render(<MicButton voice={voice} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
+
+    expect(voice.cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("while it speaks, a click cuts the voice and starts recording, and ⓧ stops speaking", () => {
+    const voice = voiceWith({ sentence: "Hello." });
+    render(<MicButton voice={voice} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
+    expect(voice.stopSpeaking).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
+    expect(voice.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the focus back to the microphone when ⓧ goes away with it", () => {
+    const { rerender } = render(<MicButton voice={voiceWith({ phase: "listening" })} />);
+    const close = screen.getByRole("button", { name: "Cancel recording" });
+    close.focus();
+
+    rerender(<MicButton voice={voiceWith({ phase: "idle" })} />);
+
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Talk to Jarvis" }));
+  });
+
+  it("keeps the same microphone element while the phase changes", () => {
+    const { rerender } = render(<MicButton voice={voiceWith()} />);
+    const before = screen.getByRole("button", { name: "Talk to Jarvis" });
+
+    rerender(<MicButton voice={voiceWith({ phase: "listening" })} />);
+
+    expect(screen.getByRole("button", { name: "Send order" })).toBe(before);
+  });
+});
