@@ -33,6 +33,17 @@ class SeenMessage:
     date: datetime
 
 
+_SINCE_QUERY = (
+    "SELECT message_id, klass, sender_name, sender, subject, snippet, date_epoch "
+    "FROM mail_seen WHERE klass = ? AND date_epoch >= ? ORDER BY date_epoch DESC"
+)
+_SINCE_UNREAD_QUERY = (
+    "SELECT message_id, klass, sender_name, sender, subject, snippet, date_epoch "
+    "FROM mail_seen WHERE klass = ? AND date_epoch >= ? AND read_at IS NULL "
+    "ORDER BY date_epoch DESC"
+)
+
+
 class SeenStore:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -75,19 +86,16 @@ class SeenStore:
 
     def important_since(self, since: datetime) -> list[SeenMessage]:
         """Important mail dated at or after ``since`` and not read by Jarvis, newest first."""
-        return self._since("important", since)
+        return self._since("important", since, unread_only=True)
 
     def informational_since(self, since: datetime) -> list[SeenMessage]:
-        """Informational mail dated at or after ``since`` and not read by Jarvis, newest first."""
-        return self._since("informational", since)
+        """Informational mail dated at or after ``since``, newest first, including the mail Jarvis
+        marked read: the list shows what Jarvis read for the user."""
+        return self._since("informational", since, unread_only=False)
 
-    def _since(self, klass: str, since: datetime) -> list[SeenMessage]:
-        rows = self._conn.execute(
-            "SELECT message_id, klass, sender_name, sender, subject, snippet, date_epoch "
-            "FROM mail_seen WHERE klass = ? AND date_epoch >= ? AND read_at IS NULL "
-            "ORDER BY date_epoch DESC",
-            (klass, int(since.timestamp())),
-        ).fetchall()
+    def _since(self, klass: str, since: datetime, *, unread_only: bool) -> list[SeenMessage]:
+        query = _SINCE_UNREAD_QUERY if unread_only else _SINCE_QUERY
+        rows = self._conn.execute(query, (klass, int(since.timestamp()))).fetchall()
         return [
             SeenMessage(
                 message_id=str(row["message_id"]),

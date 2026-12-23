@@ -427,7 +427,7 @@ async def test_a_pass_keeps_the_important_and_informational_mail_locally(
     conn: sqlite3.Connection,
 ) -> None:
     """D-096: the important and informational mail keep sender, subject and snippet; Jarvis's own
-    read mark takes an informational message out of today."""
+    read mark takes an important message out of today, but the informational list keeps it."""
     gmail = Gmail([raw(1, "Contrato para firmar"), raw(2, "Boletin semanal")])
     model = Model({"msg0001": "important", "msg0002": "informational"})
     service, _, now = make_service(conn, gmail, model)
@@ -438,10 +438,11 @@ async def test_a_pass_keeps_the_important_and_informational_mail_locally(
     important = service_seen.important_since(now() - timedelta(hours=24))
     assert [(m.message_id, m.subject) for m in important] == [("msg0001", "Contrato para firmar")]
     assert important[0].sender == "sender1@example.org"
-    assert service_seen.informational_since(now() - timedelta(hours=24)) == []
+    informational = service_seen.informational_since(now() - timedelta(hours=24))
+    assert [m.subject for m in informational] == ["Boletin semanal"]
 
 
-async def test_a_message_marked_read_by_the_pass_is_not_kept_as_seen(
+async def test_informational_mail_read_by_the_pass_stays_in_the_list(
     conn: sqlite3.Connection,
 ) -> None:
     gmail = Gmail([raw(2, "Boletin semanal")])
@@ -450,4 +451,5 @@ async def test_a_message_marked_read_by_the_pass_is_not_kept_as_seen(
 
     await service.refresh(days=7)
 
-    assert SeenStore(conn).informational_since(now() - timedelta(hours=24)) == []
+    listed = SeenStore(conn).informational_since(now() - timedelta(hours=24))
+    assert [m.message_id for m in listed] == ["msg0002"]

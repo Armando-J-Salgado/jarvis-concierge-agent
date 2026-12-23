@@ -1,6 +1,6 @@
 # jarvis.summary
 
-El resumen diario (fase 5, plan § 4 · D-092 a D-097). Con una orden o con `POST /summary`, Jarvis relee lo que corresponde, llena los cuatro paneles, arma cinco secciones en orden fijo y pide a Sonnet el texto de 300 a 450 palabras, en inglés. Si la redacción no cumple, sale una plantilla determinista. El resultado se guarda con la cuota antes y después.
+El resumen diario (fase 5, plan § 4 · D-092 a D-097). Con una orden o con `POST /summary`, Jarvis relee lo que corresponde, llena los cuatro paneles, arma cinco secciones en orden fijo y pide a Sonnet un texto de unas 380 palabras (válido de 300 a 450), en inglés. Si la redacción no cumple, sale una plantilla determinista. El resultado se guarda con la cuota antes y después.
 
 ## Flujo de un resumen (`SummaryService.run()`)
 
