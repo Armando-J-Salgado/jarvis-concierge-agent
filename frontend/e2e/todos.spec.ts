@@ -93,7 +93,7 @@ test("an order from the bar is answered under the sphere", async ({ page }) => {
   await openDashboard(page);
 
   await page.getByLabel("Order for Jarvis").fill("hola");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(page.getByText("Hola, te escucho.", { exact: true })).toBeVisible({
     timeout: READ_TIMEOUT,
