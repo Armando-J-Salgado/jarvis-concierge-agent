@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The accent of the orb palette (D-102, D-106): src/orb/palette.ts sets --jv-accent on the page. */
+@theme inline {
+  --color-accent: var(--jv-accent);
+}
+
 :root {
   color-scheme: dark;
   /* The orb palette (D-102, D-106). Set from the saved palette at start by src/orb/palette.ts. */
@@ -12,4 +17,20 @@ body {
   margin: 0;
   background: #020617;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Thin scrollbars with a white thumb and a transparent track (D-106). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+}
+
+/* The scrolling lists keep their gutter, so the cards do not jump when a scrollbar appears. */
+.jv-list {
+  scrollbar-gutter: stable;
+}
+
+/* Checkboxes take the accent of the orb palette. */
+input[type="checkbox"] {
+  accent-color: var(--jv-accent);
 }

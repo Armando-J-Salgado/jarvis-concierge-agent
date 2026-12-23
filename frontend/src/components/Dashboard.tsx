@@ -3,6 +3,7 @@ import { ApiError, describeError } from "../api/client";
 import { reloadPage } from "../config/page";
 import { useApi, useDashboard } from "../state/contexts";
 import type { ConnectionState } from "../state/reducer";
+import { Button } from "../ui/Button";
 import { ActionsPanel } from "./ActionsPanel";
 import { CleanupView } from "./CleanupView";
 import { CommandBar } from "./CommandBar";
@@ -75,7 +76,7 @@ export function Dashboard() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col gap-4 bg-slate-950 bg-[radial-gradient(ellipse_at_top,_#1e293b,_#020617_70%)] p-4 text-slate-100 lg:h-dvh lg:overflow-hidden">
+    <div className="flex min-h-dvh flex-col gap-3.5 bg-slate-950 bg-[radial-gradient(ellipse_at_top,_#1e293b,_#020617_70%)] p-4 text-slate-100 lg:h-dvh lg:overflow-hidden">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Jarvis</h1>
         <div className="flex items-center gap-3">
@@ -88,40 +89,31 @@ export function Dashboard() {
             <button
               type="button"
               onClick={reloadPage}
-              className="rounded-lg bg-amber-300 px-3 py-1 text-sm font-medium text-slate-950 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
+              className="rounded-lg bg-amber-300 px-3 py-1 text-sm font-medium text-slate-950 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             >
               Reload
             </button>
           )}
-          <button
-            type="button"
+          <Button
             aria-haspopup="dialog"
             aria-expanded={cleanupOpen}
             onClick={() => setCleanupOpen(true)}
-            className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
           >
             Inbox cleanup
-          </button>
+          </Button>
           <div aria-live="polite" className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void startSummary()}
-              disabled={summaryRunning}
-              aria-busy={summaryRunning}
-              className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50"
-            >
+            <Button onClick={() => void startSummary()} disabled={summaryRunning} aria-busy={summaryRunning}>
               {summaryRunning ? "Preparing…" : "Daily summary"}
-            </button>
+            </Button>
             {state.summary?.status === "done" && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 aria-haspopup="dialog"
                 aria-expanded={summaryOpen}
                 onClick={() => setSummaryOpen(true)}
-                className="text-sm text-sky-200 underline underline-offset-2 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
               >
                 View summary
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -137,14 +129,19 @@ export function Dashboard() {
         )}
       </header>
 
-      <main className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
-        {/* Wireframe (docs/Wireframe/Dashboard.drawio.png): the tall panels on top, the short ones below. */}
-        <div className="flex min-h-0 flex-col gap-4">
-          <ActionsPanel className="flex-[3]" />
-          <NewsPanel className="flex-[1]" />
+      <main className="grid min-h-0 flex-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
+        {/* Wireframe (docs/Wireframe/Dashboard.drawio.png): the tall panels on top, the short ones below (3:2, D-106). */}
+        <div className="flex min-h-0 flex-col gap-3.5">
+          <ActionsPanel className="min-h-0 flex-[3]" />
+          <NewsPanel className="min-h-0 flex-[2]" />
         </div>
 
-        <section aria-label="Jarvis" className="relative flex min-h-0 min-w-0 flex-col gap-4">
+        <section aria-label="Jarvis" className="relative flex min-h-0 min-w-0 flex-col gap-3.5">
+          {/* A very faint accent glow behind the orb (D-106, at most 6 %). */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,color-mix(in_oklab,var(--jv-accent)_6%,transparent),transparent_60%)]"
+          />
           <Orb state={orbState} palette={palette} className="flex-1" />
           <OrbColors palette={palette} onChange={setPalette} />
           <div className="min-h-16 max-w-xl self-center text-center">
@@ -159,13 +156,13 @@ export function Dashboard() {
           </div>
         </section>
 
-        <div className="flex min-h-0 flex-col gap-4">
-          <TodosPanel className="flex-[3]" />
-          <DatesPanel className="flex-[1]" />
+        <div className="flex min-h-0 flex-col gap-3.5">
+          <TodosPanel className="min-h-0 flex-[3]" />
+          <DatesPanel className="min-h-0 flex-[2]" />
         </div>
       </main>
 
-      <footer className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-slate-900/60 p-4 backdrop-blur-md">
+      <footer className="flex flex-col gap-2 rounded-2xl border border-white/[0.08] bg-slate-900/50 px-3.5 py-2.5 backdrop-blur-md">
         <CommandBar />
         <QuotaBar quota={state.quota} />
       </footer>

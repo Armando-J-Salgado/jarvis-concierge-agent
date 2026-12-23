@@ -26,6 +26,8 @@ Tras recargar, un TO-DO con cambio pendiente trae `original_status` (solo mientr
 
 Botones **Inbox cleanup** (siempre disponible), **Daily summary** y los **Refresh** de los paneles, que se deshabilitan mientras Jarvis trabaja.
 
+**Aspecto de botones y paneles (D-106, plan fase 6 § 5):** todos los botones salen de `src/ui/Button.tsx` (`primary` solo para Send, Accept, Approve y Execute; `secondary` por defecto; `ghost` para Keep all, Orb colors, View summary y la paginación). Cada panel tiene una sola fila de encabezado: título, un estado breve (`meta`) y sus acciones (`actions`: Refresh, Keep all, Sync). Los colores del acento salen de la paleta de la esfera (`--jv-accent`, expuesto a Tailwind como `accent`); los avisos y errores no cambian. En 1536×674 la columna derecha reparte 3:2 entre TO-DOs y Fechas, y el pie es una tarjeta compacta: el campo con Send, y debajo la cuota con su barra de 4 px. Los textos siguen en inglés.
+
 ## Archivos clave
 
 ```
@@ -39,7 +41,8 @@ src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ign
 src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
 src/state/reducer.ts             estado global (un reducer, sin librerías)
 src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
-src/components/                  Dashboard, Sphere (respaldo 2D de la esfera), CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel
+src/components/                  Dashboard, Sphere (respaldo 2D de la esfera), CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel (encabezado con meta y actions)
+src/ui/                          Button (variantes primary, secondary, ghost), clases comunes de tarjetas, enlaces y encabezados, iconos SVG (README propio)
 src/orb/                         la esfera 3D: Orb (3D o 2D), OrbScene (r3f), rig y shaders, estados, paleta y su selector, ondas, calidad (README propio)
 orb-preview.html, src/orb/preview.tsx  vista previa de la esfera, solo con `npm run dev` (no entra en el build)
 src/todos/model.ts               forma del panel de TO-DOs (GET /todos y evento panel), lectura tolerante, hora "HH:MM"
@@ -57,6 +60,7 @@ e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sinc
 e2e/dates-news.spec.ts           escenarios de plan § 7 (Refresh de Fechas y de Noticias, orden con Meet al instante, deshacer)
 e2e/mail.spec.ts                 escenarios de plan § 7 de la fase 4 (triage, pregunta y regla, deshacer la papelera, limpieza de Promotions)
 e2e/summary.spec.ts              escenarios de plan § 5 de la fase 5 (Preparing y un solo POST, texto en el subtítulo, View summary con sus cinco secciones, Escape)
+e2e/layout.spec.ts               diseño de la fase 6 (D-106): titular y evento completos en 1536×674, pie ≤ 100 px, sin desborde a 1536, 1024 y 400 px, el acento de Send cambia con el preset Violet
 e2e/orb.spec.ts                 escenarios de plan § 5 de la fase 6 (la esfera aparece, una orden la pasa a thinking y vuelve a idle, el color cambia al instante y sobrevive a recargar, presets, Escape, altura y 400 px)
 ```
 
@@ -98,6 +102,8 @@ npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, 
 Tests de las acciones de correo y Keep (desde `frontend/`): `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts`.
 
 Tests de la esfera (desde `frontend/`): `npx vitest run src/orb src/components/Sphere`.
+
+Tests del botón y del encabezado de los paneles (desde `frontend/`): `npx vitest run src/ui src/components/Panel.test.tsx`.
 
 Tests de la limpieza de la bandeja (desde `frontend/`): `npx vitest run src/mail src/components/CleanupView.test.tsx src/components/Dashboard.test.tsx`.
 

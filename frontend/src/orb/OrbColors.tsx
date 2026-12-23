@@ -3,6 +3,7 @@
  * dialog with the two colours and the presets (D-102). Changes apply at once through `onChange`.
  */
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../ui/Button";
 import { PRESETS, type OrbPalette } from "./palette";
 
 export interface OrbColorsProps {
@@ -10,9 +11,6 @@ export interface OrbColorsProps {
   onChange: (palette: OrbPalette) => void;
   className?: string;
 }
-
-const BUTTON_CLASS =
-  "rounded-lg border border-white/20 px-2.5 py-1 text-xs text-slate-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none";
 
 export function OrbColors({ palette, onChange, className = "absolute right-0 top-0 z-10" }: OrbColorsProps) {
   const [open, setOpen] = useState(false);
@@ -46,16 +44,15 @@ export function OrbColors({ palette, onChange, className = "absolute right-0 top
 
   return (
     <div ref={rootRef} className={`${className} flex flex-col items-end`}>
-      <button
+      <Button
         ref={buttonRef}
-        type="button"
+        variant="ghost"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={BUTTON_CLASS}
       >
         Orb colors
-      </button>
+      </Button>
       {open && (
         <div
           role="dialog"
@@ -85,20 +82,20 @@ export function OrbColors({ palette, onChange, className = "absolute right-0 top
             {PRESETS.map((preset) => {
               const active = preset.primary === palette.primary && preset.secondary === palette.secondary;
               return (
-                <button
+                <Button
                   key={preset.name}
-                  type="button"
+                  variant="secondary"
                   aria-pressed={active}
                   onClick={() => onChange({ primary: preset.primary, secondary: preset.secondary })}
-                  className={`${BUTTON_CLASS} flex items-center gap-2 text-left ${active ? "border-white/60" : ""}`}
+                  className={`justify-start gap-1.5 px-2 text-xs ${active ? "border-accent" : ""}`}
                 >
                   <span
                     aria-hidden="true"
-                    className="block h-2.5 w-7 shrink-0 rounded"
+                    className="block h-2.5 w-5 shrink-0 rounded"
                     style={{ background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})` }}
                   />
                   {preset.name}
-                </button>
+                </Button>
               );
             })}
           </div>

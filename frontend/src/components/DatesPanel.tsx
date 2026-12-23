@@ -6,12 +6,10 @@ import { updatedAgo } from "../refresh/updated";
 import { systemClock, useClock } from "../refresh/useClock";
 import { usePanelRefresh } from "../refresh/usePanelRefresh";
 import { useApi, useDashboard } from "../state/contexts";
+import { Button } from "../ui/Button";
+import { CARD, GROUP_HEADING, LINK } from "../ui/classes";
+import { RefreshIcon } from "../ui/icons";
 import { Panel } from "./Panel";
-
-const BUTTON =
-  "rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50";
-const LINK =
-  "text-sm text-sky-200 underline underline-offset-2 break-words hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none";
 
 interface DatesPanelProps {
   className?: string;
@@ -56,20 +54,23 @@ export function DatesPanel({ className = "", clock = systemClock }: DatesPanelPr
   const message = refresh.error ?? loadError;
 
   return (
-    <Panel id="dates-title" title="Dates" className={className}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-400">{updated ?? "Not read yet"}</p>
-        <button
-          type="button"
+    <Panel
+      id="dates-title"
+      title="Dates"
+      className={className}
+      meta={updated ?? "Not read yet"}
+      actions={
+        <Button
           aria-label="Refresh dates"
           aria-busy={refresh.reading}
           onClick={refresh.refresh}
           disabled={busy}
-          className={BUTTON}
+          icon={<RefreshIcon spinning={refresh.reading} />}
         >
           Refresh
-        </button>
-      </div>
+        </Button>
+      }
+    >
       {refresh.reading && <p className="text-sm text-slate-300">Reading…</p>}
       {message !== null && (
         <p role="alert" className="text-sm text-rose-300">
@@ -97,7 +98,7 @@ function DaysList({ dates, now }: { dates: DatesData; now: Date }) {
     return <p className="text-sm text-slate-400">No events in the next 7 days</p>;
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+    <div className="jv-list flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
       {groups.map((group) => (
         <DayView key={group.key} group={group} />
       ))}
@@ -108,8 +109,8 @@ function DaysList({ dates, now }: { dates: DatesData; now: Date }) {
 function DayView({ group }: { group: DayGroup }) {
   return (
     <section aria-label={group.label} className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-slate-400 uppercase">{group.label}</h3>
-      <ul className="flex flex-col gap-2">
+      <h3 className={GROUP_HEADING}>{group.label}</h3>
+      <ul className="flex flex-col gap-1.5">
         {group.entries.map((entry) => (
           <EventRow key={`${group.key}-${entry.event.id}`} entry={entry} />
         ))}
@@ -123,7 +124,7 @@ function EventRow({ entry }: { entry: DayEntry }) {
   return (
     <li
       data-past={past ? "true" : "false"}
-      className={`flex flex-col gap-1 rounded-xl border border-white/10 bg-white/5 p-2 ${past ? "opacity-50" : ""}`}
+      className={`flex flex-col gap-1 ${CARD} ${past ? "opacity-50" : ""}`}
     >
       <div className="flex flex-wrap items-baseline gap-2 text-sm">
         <span className="text-slate-400 tabular-nums">{entry.timeText}</span>
@@ -146,7 +147,7 @@ function EventTitle({ event }: { event: DateEvent }) {
     return <span className="text-slate-100 break-words">{event.title}</span>;
   }
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={`${LINK} text-slate-100`}>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={`${LINK} text-sm text-slate-100`}>
       {event.title}
     </a>
   );
@@ -162,7 +163,7 @@ function MeetLink({ event }: { event: DateEvent }) {
     return <span className="text-amber-200 break-all">{event.meet_url}</span>;
   }
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Meet: ${event.title}`} className={LINK}>
+    <a href={href} target="_blank" rel="noopener noreferrer" aria-label={`Meet: ${event.title}`} className={`${LINK} text-xs text-accent`}>
       Meet
     </a>
   );
