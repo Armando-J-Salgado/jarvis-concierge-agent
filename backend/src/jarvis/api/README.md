@@ -23,7 +23,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService` y `cleanup: CleanupService`, la limpieza de correo por categoría).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, y `summary: SummaryService`, el resumen diario).
 
 ## Flujo de una orden
 
@@ -60,6 +60,8 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `POST /dates/refresh` | sí | Encola una lectura de los calendarios (Refresh) → `202 {command_id, position}` |
 | `GET /news` | sí | Panel de Noticias desde la caché: `{updated_at, topics: [{name, error, headlines: [{title, url, source}]}]}`; nunca busca en la web (contrato en `jarvis/news/README.md`) |
 | `POST /news/refresh` | sí | Encola la búsqueda de los temas (Refresh, un lote de `WebSearch`) → `202 {command_id, position}` |
+| `GET /summary` | sí | El último resumen diario: `{id, created_at, status, text, sections, fallback, quota_before, quota_after, stale_sections, reason}`; `status` es `none`, `running`, `done` o `failed`. Nunca lee una fuente (contrato en `jarvis/summary/README.md`) |
+| `POST /summary` | sí | Agenda el resumen diario después de la orden → `202 {command_id, position}`. `409` con `detail.code` `summary_running` si ya hay uno en cola o en curso (D-097) |
 | `GET /mail` | sí | Estado de la última pasada de correo: `{updated_at, status, counts, more, missing_labels}`; nunca lee Gmail (contrato en `jarvis/mail/README.md`) |
 | `POST /actions/{id}/answer` `{answer: important\|informational\|junk}` | sí | Responde una pregunta de correo (D-082, D-087) → `202 {command_id, position}`. `404` si la acción no existe; `409` con `invalid_state` si no es una pregunta `pending`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro. La respuesta corre en la cola (`mail/answers.py`) |
 | `POST /mail/triage` | sí | Encola una pasada de correo (`{days?: 1..60}`, `days` solo sin marca) → `202 {command_id, position}`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro |
@@ -125,3 +127,11 @@ El evento `action` (`ActionPayload`) lleva los mismos `sender`, `subject` y `mai
 El remitente y el asunto solo viven en la base local y en la UI, como texto plano; nunca en los logs (D-050).
 
 Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py`.
+
+## Resumen diario (fase 5, D-092 a D-097)
+
+- `POST /summary` (202) encola `services.summary.run_claimed`: el slot se toma con `claim()` antes de encolar y se libera al terminar o si la cola rechaza el trabajo. Con el slot tomado, otro `POST /summary` (o `summary_run`) responde `409 {"detail": {"code": "summary_running", ...}}` sin encolar.
+- `GET /summary` devuelve el último resumen desde SQLite; antes del primero, `status: "none"`. El evento `panel` con `panel: "summary"` lleva el mismo cuerpo, al empezar (`running`) y al terminar.
+- El texto final sale también como evento `text` de la orden en curso (el trabajo del resumen), así que el subtítulo lo muestra igual que una respuesta.
+- Al arrancar, `services.summary.recover_interrupted()` marca como `failed` (motivo `restart`) un resumen que quedó `running`.
+- Pruebas: `uv run pytest -m integration tests/integration/test_summary_e2e.py` (FakeBrain, cassette de la redacción, sin conectores) y `uv run pytest tests/test_summary_service.py tests/test_summary_handlers.py tests/test_summary_compose.py tests/test_summary_assemble.py`.

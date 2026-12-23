@@ -17,6 +17,7 @@ from jarvis.mail.service import MailTriageService
 from jarvis.news.service import NewsService
 from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
+from jarvis.summary.service import SummaryService
 from jarvis.todos.service import TodosService
 
 
@@ -36,6 +37,7 @@ class Services:
     mail: MailTriageService
     answers: QuestionAnswers
     cleanup: CleanupService
+    summary: SummaryService
 
 
 def get_services(connection: HTTPConnection) -> Services:
