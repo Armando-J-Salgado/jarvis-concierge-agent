@@ -45,7 +45,7 @@ describe("parseSummaryData", () => {
     expect(data.sections?.mail.items[0]?.subject).toBe("<img onerror>");
     expect(data.sections?.cleanup.doubtful).toBe(3);
     expect(data.sections?.news.topics).toEqual([
-      { name: "Tennis", error: null, headlines: [{ title: "Final", source: "example.com" }] },
+      { name: "Tennis", error: null, headlines: [{ title: "Final", url: null, source: "example.com" }] },
     ]);
   });
 
@@ -96,5 +96,47 @@ describe("staleText", () => {
   it("says the read failed and shows the code in words", () => {
     expect(staleText("read_failed")).toBe("Could not be read (read failed): this shows the last data Jarvis had.");
     expect(staleText(null)).toBe("Could not be read (failed): this shows the last data Jarvis had.");
+  });
+});
+
+describe("parseSummaryData: links and informational mail", () => {
+  it("keeps a headline's url as text, or null when it has none", () => {
+    const data = parseSummaryData({
+      status: "done",
+      sections: {
+        news: {
+          topics: [
+            {
+              name: "Tennis",
+              error: null,
+              headlines: [
+                { title: "With link", url: "https://example.com/a", source: "example.com" },
+                { title: "Without", source: "example.com" },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    expect(data.sections?.news.topics[0]?.headlines).toEqual([
+      { title: "With link", url: "https://example.com/a", source: "example.com" },
+      { title: "Without", url: null, source: "example.com" },
+    ]);
+  });
+
+  it("reads the informational mail list and drops malformed entries", () => {
+    const data = parseSummaryData({
+      status: "done",
+      informational: [{ sender: "Shop", subject: "Sale", date: "2026-12-23T09:30:00+00:00" }, 4],
+    });
+
+    expect(data.informational).toEqual([
+      { sender: "Shop", subject: "Sale", date: "2026-12-23T09:30:00+00:00" },
+    ]);
+  });
+
+  it("reads no informational mail when the summary has none", () => {
+    expect(parseSummaryData({ status: "none" }).informational).toEqual([]);
   });
 });

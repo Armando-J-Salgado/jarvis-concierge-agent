@@ -36,7 +36,16 @@ export interface TodoItem {
 
 export interface Headline {
   title: string;
+  /** The link of the headline, for the detail view only; null when the summary has none. */
+  url: string | null;
   source: string;
+}
+
+export interface InformationalItem {
+  sender: string;
+  subject: string;
+  /** ISO timestamp of the mail. */
+  date: string;
 }
 
 export interface Topic {
@@ -102,6 +111,8 @@ export interface SummaryData {
   quota_before: QuotaSnapshot | null;
   quota_after: QuotaSnapshot | null;
   stale_sections: StaleSection[];
+  /** The informational mail of today (D-096), for the user only: never sent to the model. */
+  informational: InformationalItem[];
   reason: string | null;
 }
 
@@ -169,7 +180,14 @@ function parseHeadline(value: unknown): Headline | null {
   if (!isRecord(value) || typeof value["title"] !== "string") {
     return null;
   }
-  return { title: value["title"], source: text(value["source"]) };
+  return { title: value["title"], url: nullableText(value["url"]), source: text(value["source"]) };
+}
+
+function parseInformational(value: unknown): InformationalItem | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return { sender: text(value["sender"]), subject: text(value["subject"]), date: text(value["date"]) };
 }
 
 function parseTopic(value: unknown): Topic | null {
@@ -253,6 +271,9 @@ export function parseSummaryData(raw: unknown): SummaryData {
     quota_before: parseQuota(data["quota_before"]),
     quota_after: parseQuota(data["quota_after"]),
     stale_sections: parseStale(data["stale_sections"]),
+    informational: list(data["informational"])
+      .map(parseInformational)
+      .filter((item): item is InformationalItem => item !== null),
     reason: nullableText(data["reason"]),
   };
 }

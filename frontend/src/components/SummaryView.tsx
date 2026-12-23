@@ -1,9 +1,11 @@
 import { useEffect, type ReactNode } from "react";
+import { safeHref } from "../links/safeUrl";
 import {
   formatSummaryTime,
   staleText,
   type SectionFlags,
   type SummaryData,
+  type InformationalItem,
   type SummarySections,
 } from "../summary/model";
 
@@ -32,7 +34,13 @@ function Section({ id, title, flags, children }: SectionProps) {
   );
 }
 
-function Sections({ sections }: { sections: SummarySections }) {
+function Sections({
+  sections,
+  informational,
+}: {
+  sections: SummarySections;
+  informational: InformationalItem[];
+}) {
   const { dates, mail, todos, cleanup, news } = sections;
   const moreOf = (total: number, shown: number) =>
     total > shown ? <p className="text-xs text-slate-400">and {total - shown} more</p> : null;
@@ -102,13 +110,38 @@ function Sections({ sections }: { sections: SummarySections }) {
             <ul className="flex flex-col gap-1 text-sm">
               {topic.headlines.map((headline, headlineIndex) => (
                 <li key={`${headline.title}-${headlineIndex}`} className="flex flex-col">
-                  <span className="break-words text-slate-100">{headline.title}</span>
+                  {safeHref(headline.url) !== null ? (
+                    <a
+                      href={safeHref(headline.url) ?? undefined}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="break-words text-slate-100 underline underline-offset-2 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
+                    >
+                      {headline.title}
+                    </a>
+                  ) : (
+                    <span className="break-words text-slate-100">{headline.title}</span>
+                  )}
                   <span className="text-xs text-slate-400">{headline.source}</span>
                 </li>
               ))}
             </ul>
           </div>
         ))}
+      </Section>
+
+      <Section id="summary-informational" title="Informational email" flags={{ stale: false, stale_reason: null }}>
+        {informational.length === 0 && (
+          <p className="text-sm text-slate-400">No informational email today.</p>
+        )}
+        <ul className="flex flex-col gap-1 text-sm">
+          {informational.map((item, index) => (
+            <li key={`${item.sender}-${index}`} className="flex flex-col">
+              <span className="break-all text-slate-200">{item.sender || "(unknown sender)"}</span>
+              <span className="break-all text-slate-400">{item.subject || "(no subject)"}</span>
+            </li>
+          ))}
+        </ul>
       </Section>
     </>
   );
@@ -174,7 +207,7 @@ export function SummaryView({ data, onClose }: SummaryViewProps) {
           {time !== null && <p className="text-sm text-slate-300">Created {time}</p>}
           {data.fallback === true && <p className="text-sm text-amber-200">{FALLBACK_NOTICE}</p>}
           <div className="flex flex-col gap-3">
-            <Sections sections={sections} />
+            <Sections sections={sections} informational={data.informational} />
           </div>
         </>
       )}

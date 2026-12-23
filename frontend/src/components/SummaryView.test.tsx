@@ -30,7 +30,13 @@ const DONE = {
     todos: { items: [{ name: "Pay rent", project: "Home", status: "pending" }], total: 1, stale: false, stale_reason: null },
     cleanup: { read: 2, trashed: 1, labeled: 0, doubtful: 3, questions: 1, stale: false, stale_reason: null },
     news: {
-      topics: [{ name: "Tennis", error: null, headlines: [{ title: "Final result", source: "example.com" }] }],
+      topics: [
+        {
+          name: "Tennis",
+          error: null,
+          headlines: [{ title: "Final result", url: "https://example.com/final", source: "example.com" }],
+        },
+      ],
       stale: false,
       stale_reason: null,
     },
@@ -48,7 +54,14 @@ describe("SummaryView: the sections", () => {
 
     expect(screen.getByRole("dialog", { name: "Summary" })).toBeTruthy();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
-    expect(headings).toEqual(["Today", "Important email", "TO-DOs", "Mail cleanup", "News"]);
+    expect(headings).toEqual([
+      "Today",
+      "Important email",
+      "TO-DOs",
+      "Mail cleanup",
+      "News",
+      "Informational email",
+    ]);
   });
 
   it("shows the time of the summary as local HH:MM", () => {
@@ -91,7 +104,7 @@ describe("SummaryView: the sections", () => {
           ...DONE.sections,
           news: {
             topics: [
-              { name: "Tennis", error: null, headlines: [{ title: "Final result", source: "example.com" }] },
+              { name: "Tennis", error: null, headlines: [{ title: "Final result", url: null, source: "example.com" }] },
               { name: "Games", error: "read_failed", headlines: [] },
             ],
             stale: false,
@@ -105,6 +118,64 @@ describe("SummaryView: the sections", () => {
     expect(within(news).getByText("Final result")).toBeTruthy();
     expect(within(news).getByText("example.com")).toBeTruthy();
     expect(within(news).getByText("Could not read this topic")).toBeTruthy();
+  });
+});
+
+describe("SummaryView: links and informational mail", () => {
+  it("shows a headline with a web address as a safe link that opens in a new tab", () => {
+    renderView(summaryWith(DONE));
+
+    const link = within(screen.getByRole("region", { name: "News" })).getByRole("link", {
+      name: "Final result",
+    });
+    expect(link.getAttribute("href")).toBe("https://example.com/final");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("shows a headline with a javascript address as plain text, never a link", () => {
+    renderView(
+      summaryWith({
+        ...DONE,
+        sections: {
+          ...DONE.sections,
+          news: {
+            topics: [
+              {
+                name: "Tennis",
+                error: null,
+                headlines: [{ title: "Click me", url: "javascript:alert(1)", source: "example.com" }],
+              },
+            ],
+            stale: false,
+            stale_reason: null,
+          },
+        },
+      }),
+    );
+
+    const news = screen.getByRole("region", { name: "News" });
+    expect(within(news).getByText("Click me")).toBeTruthy();
+    expect(within(news).queryByRole("link")).toBeNull();
+  });
+
+  it("lists today's informational mail after the five sections, as plain text", () => {
+    renderView(
+      summaryWith({
+        ...DONE,
+        informational: [{ sender: "Shop", subject: "<b>Winter sale</b>", date: "2026-12-23T09:30:00+00:00" }],
+      }),
+    );
+
+    const informational = screen.getByRole("region", { name: "Informational email" });
+    expect(within(informational).getByText("Shop")).toBeTruthy();
+    expect(within(informational).getByText("<b>Winter sale</b>")).toBeTruthy();
+  });
+
+  it("says there is no informational mail when the list is empty", () => {
+    renderView(summaryWith({ ...DONE, informational: [] }));
+
+    expect(within(screen.getByRole("region", { name: "Informational email" })).getByText("No informational email today.")).toBeTruthy();
   });
 });
 

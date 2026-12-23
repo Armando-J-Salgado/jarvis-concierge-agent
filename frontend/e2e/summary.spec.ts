@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const READ_TIMEOUT = 30_000;
 // The first words of the seeded wording: the subtitle shows the text without its markers.
 const SUBTITLE_START = "Today you have a standup at ten";
-const SECTION_TITLES = ["Today", "Important email", "TO-DOs", "Mail cleanup", "News"];
+const SECTION_TITLES = ["Today", "Important email", "TO-DOs", "Mail cleanup", "News", "Informational email"];
 
 test.describe.configure({ mode: "serial" });
 
@@ -71,6 +71,10 @@ test("View summary opens the five sections in order", async ({ page }) => {
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { level: 3 })).toHaveText(SECTION_TITLES);
   await expect(dialog.getByText("Built from the template: the wording did not fit.")).toHaveCount(0);
+  // The news headlines are links to their pages, and only web addresses become links (D-069).
+  const headline = dialog.getByRole("region", { name: "News", exact: true }).getByRole("link").first();
+  await expect(headline).toHaveAttribute("href", /^https:\/\//);
+  await expect(headline).toHaveAttribute("rel", "noopener noreferrer");
 });
 
 test("Escape closes the summary and gives the focus back to View summary", async ({ page }) => {
