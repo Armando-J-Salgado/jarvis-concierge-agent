@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     cassette_dir: Path = REPO_ROOT / "backend/tests/fixtures/brain"
     frontend_dist: Path = REPO_ROOT / "frontend/dist"
     queue_max: int = 20
+    # The voice engines: "real" loads the models in models_dir (D-025); "fake" uses the test
+    # engines. Tests and the e2e run with "fake" (plan phase 6, feature 1).
+    voice: Literal["fake", "real"] = "real"
+    models_dir: Path = REPO_ROOT / "models"
 
     @field_validator("host")
     @classmethod
