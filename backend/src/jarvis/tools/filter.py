@@ -92,6 +92,9 @@ class ToolFilter:
         if spec is None:
             return deny("tool is not in the catalog", "catalog")
 
+        if context.context is Context.SUMMARY:
+            # D-095: the summary wording runs no tool: no connector, web, local or ToolSearch.
+            return deny("the summary wording allows no tools", "context")
         if context.context is Context.MAIL and call.name == TOOL_SEARCH:
             return _select_tool_search(call, frozenset({MAIL_CLASSES}), "mail tool search")
         if context.context is Context.EXACT or context.exact_budget is not None:

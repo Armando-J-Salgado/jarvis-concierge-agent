@@ -349,6 +349,44 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX actions_batch ON actions (batch_id)",
         ),
     ),
+    (
+        11,
+        # Daily summary (phase 5, D-096, D-097). ``mail_seen`` keeps the sender, subject, snippet
+        # and date of the important and informational messages of each triage pass, as plain text
+        # for the summary and the detail view; ``read_at`` is set when Jarvis itself marks one read.
+        # ``summaries`` keeps every summary with its quota before and after (D-097).
+        (
+            """
+            CREATE TABLE mail_seen (
+                message_id   TEXT PRIMARY KEY,
+                pass_id      TEXT NOT NULL,
+                klass        TEXT NOT NULL CHECK (klass IN ('important', 'informational')),
+                sender_name  TEXT NOT NULL,
+                sender       TEXT NOT NULL,
+                subject      TEXT NOT NULL,
+                snippet      TEXT NOT NULL,
+                date_epoch   INTEGER NOT NULL,
+                date         TEXT NOT NULL,
+                read_at      TEXT NULL
+            )
+            """,
+            "CREATE INDEX mail_seen_date ON mail_seen (date_epoch)",
+            """
+            CREATE TABLE summaries (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at        TEXT NOT NULL,
+                status            TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+                text              TEXT NULL,
+                sections_json     TEXT NULL,
+                stale_json        TEXT NULL,
+                fallback          INTEGER NULL CHECK (fallback IN (0, 1)),
+                reason            TEXT NULL,
+                quota_before_json TEXT NULL,
+                quota_after_json  TEXT NULL
+            )
+            """,
+        ),
+    ),
 )
 
 

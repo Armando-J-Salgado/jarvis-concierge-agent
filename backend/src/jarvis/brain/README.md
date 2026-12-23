@@ -131,3 +131,9 @@ Envía dos órdenes en staging con config vacía: una lectura de calendario y un
 Si el envío se permitiera, es un bloqueo crítico: no seguir y reportarlo.
 
 El lote exacto de la fase 2 tiene su propio smoke manual: `scripts/exact_batch_smoke.py` (ver `scripts/README.md`). Su corrida real usa conectores, así que la hace el Orchestrator o el usuario; `--dry-run` solo imprime el plan.
+
+## Contexto `summary` y resumen diario (fase 5, D-095)
+
+- `sdk.py`: las peticiones de los contextos `MAIL` y `SUMMARY` (`OWN_CLIENT_CONTEXTS`) corren en su propio cliente efímero, nunca en la sesión del chat. La redacción del resumen no lleva conversación.
+- `local_tools.py`: `summary_run` (`mcp__jarvis__summary_run`), sin argumentos, que agenda el resumen después de la orden.
+- `fake.py`: una petición `summary` se elige por su texto como cualquier orden de chat; el cassette de la redacción usa `match: {regex: "You write the daily briefing"}` (ver `tests/integration/test_summary_e2e.py`).

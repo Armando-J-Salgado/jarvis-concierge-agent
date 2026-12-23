@@ -7,13 +7,19 @@ Fase activa: 5 — Resumen diario (plan `docs/Plans/PHASE_5_resumen-diario.md`, 
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Resumen en el backend | en curso | Coder | `feature/resumen-backend` | — | 2026-12-23 | |
+| 1 · Resumen en el backend | en revisión | Coder | `feature/resumen-backend` | — | 2026-12-23 | Smoke real en staging: 436 palabras, 5 secciones en orden, sin respaldo, 95 s; la inyección no aparece entre los importantes; sandbox restaurado. La cuota "antes" sale nula en el primer resumen tras arrancar |
 | 2 · Dashboard y e2e | pendiente | Coder | `feature/resumen-dashboard` | — | 2026-12-23 | |
 | 3 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
 
 Cuota al 2026-12-23 ~00:20: 5 h ~5 % · semanal 17 %.
 
 ## Bloqueos y dudas abiertas
+
+- Resumen (feature 1), límites aceptados por el Orchestrator:
+  - un correo leído directamente en Gmail sigue en "importantes de hoy" hasta 24 h;
+  - la plantilla de respaldo puede quedar por debajo de 300 palabras en un día casi vacío;
+  - el contexto `summary` rechaza las herramientas en el filtro, pero el SDK todavía las lista;
+  - la cuota "antes" es nula en el primer resumen tras arrancar.
 
 - Después de la fase 5 va la limpieza del rezago de correo (D-094). Son 3 857 no leídos, por categoría: Promociones, Social, Actualizaciones y Principal.
 - Los 10 correos de prueba de `jarvis-test` están en la bandeja real, así que el triage de production también los procesa. El usuario puede borrarlos cuando ya no se necesiten.

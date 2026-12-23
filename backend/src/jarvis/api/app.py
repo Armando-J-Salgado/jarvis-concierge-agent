@@ -54,7 +54,7 @@ from jarvis.dates.photos import EventPhotos
 from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
-from jarvis.events.schema import Clock, utc_now
+from jarvis.events.schema import Clock, QuotaEvent, TextEvent, TextPayload, utc_now
 from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
 from jarvis.mail.cleanup import CleanupService
@@ -62,6 +62,7 @@ from jarvis.mail.cleanup_store import CleanupStore
 from jarvis.mail.handlers import mail_handlers
 from jarvis.mail.passes import MailPasses
 from jarvis.mail.rule_proposals import RuleProposals, mail_rule_handlers
+from jarvis.mail.seen import SeenStore
 from jarvis.mail.service import MailTriageService
 from jarvis.news.handlers import news_handlers
 from jarvis.news.service import NewsService
@@ -74,6 +75,9 @@ from jarvis.store.repositories import (
     ObservedResourcesRepository,
     ProductionObservedResourcesRepository,
 )
+from jarvis.summary.compose import brain_writer
+from jarvis.summary.handlers import summary_handlers
+from jarvis.summary.service import SummaryService
 from jarvis.todos.handlers import project_handlers, todo_handlers
 from jarvis.todos.projects import ProjectsService
 from jarvis.todos.service import SHUTDOWN_SYNC_TIMEOUT, TodosService
@@ -147,6 +151,7 @@ def _lifespan(
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
                 services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
+                services.summary.recover_interrupted()  # a summary left running is failed (D-097)
                 if services.todos.writes_allowed and services.todos.has_open_changes():
                     services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield
@@ -364,6 +369,40 @@ def _build(
         registry=registry,
         schedule_refresh=schedule_refresh,
     )
+
+    async def write_summary(prompt: str) -> str | None:
+        """The summary wording: Sonnet in the summary context, no tools (D-095)."""
+        return await brain_writer(brain)(prompt)
+
+    def reply(text: str) -> None:
+        """The summary's text is Jarvis's answer of its job: the subtitle shows it (D-048)."""
+        bus.publish(
+            TextEvent(
+                command_id=current_command_id(),
+                ts=now(),
+                payload=TextPayload(delta=text),
+            )
+        )
+
+    def pending_questions() -> int:
+        return sum(
+            1 for record in repo.list_by_status("pending") if record.action_type == "question"
+        )
+
+    summary = SummaryService(
+        conn,
+        dates=dates,
+        todos=todos,
+        mail=mail,
+        news=news,
+        seen=SeenStore(conn),
+        write=write_summary,
+        reply=reply,
+        publish=bus.publish,
+        clock=now,
+        quota=lambda: _quota_json(bus.last_quota),
+        pending_questions=pending_questions,
+    )
     local_handlers: LocalHandlers = {
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
@@ -371,6 +410,7 @@ def _build(
         **mail_handlers(mail, classifier, schedule_job),
         **mail_rule_handlers(rule_proposals),
         **event_handlers(registry),
+        **summary_handlers(summary, schedule_job),
     }
 
     def on_executed(call: ToolCall, response: Any, ctx: FilterContext) -> None:
@@ -455,8 +495,19 @@ def _build(
         mail=mail,
         answers=answers,
         cleanup=cleanup,
+        summary=summary,
     )
     return services, brain
+
+
+def _quota_json(event: QuotaEvent | None) -> dict[str, Any] | None:
+    """The last quota reading as the summary stores it (D-097), or None when unknown."""
+    if event is None:
+        return None
+    return {
+        "five_hour_pct": event.payload.five_hour_pct,
+        "seven_day_pct": event.payload.seven_day_pct,
+    }
 
 
 def _make_brain(

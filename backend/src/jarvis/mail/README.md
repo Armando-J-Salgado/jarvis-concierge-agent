@@ -155,3 +155,10 @@ uv run pytest -m integration tests/integration/test_mail_triage_e2e.py
 ```
 
 Las pruebas corren contra el FakeBrain y el filtro real, nunca contra Gmail (D-012). La de punta a punta usa la captura `tests/fixtures/gmail/search_threads.json` con un mensaje con instrucciones maliciosas: no hay escrituras no autorizadas, las reglas no cambian y el resto del lote queda bien.
+
+## Correo importante e informativo guardado para el resumen (fase 5, D-096)
+
+- `seen.py` (`SeenStore`): en cada pasada, el triage guarda en `mail_seen` (migración 11) remitente (nombre o dirección), asunto (máx. 200), fragmento (máx. 300) y fecha, solo de los correos `important` e `informational`. Nada más: no hay cuerpo ni otras clases. Nada de eso va a los logs.
+- `important_since(desde)` y `informational_since(desde)`: los guardados desde esa fecha que Jarvis no marcó leídos. El resumen usa "importantes de hoy" = `important_since(ahora - 24 h)`.
+- `read_at`: el triage lo marca cuando su propia escritura marca el correo leído (la pasada, en `service.py`). Límite conocido (D-096): un correo que el usuario lee directamente en Gmail sigue en la lista hasta que una pasada lo vea ya leído, y las pasadas solo leen no leídos.
+- Pruebas: `uv run pytest tests/test_mail_seen.py tests/test_mail_service.py`.

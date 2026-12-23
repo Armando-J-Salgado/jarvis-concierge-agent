@@ -363,6 +363,49 @@ async def get_news(services: ServicesDep) -> dict[str, Any]:
     return services.news.panel_data()
 
 
+NO_SUMMARY: dict[str, Any] = {
+    "id": None,
+    "created_at": None,
+    "status": "none",
+    "text": None,
+    "sections": None,
+    "fallback": None,
+    "quota_before": None,
+    "quota_after": None,
+    "stale_sections": [],
+    "reason": None,
+}
+
+
+@protected.get("/summary")
+async def get_summary(services: ServicesDep) -> dict[str, Any]:
+    """The last daily summary (plan phase 5, D-097): its text, its five sections, the stale ones
+    and the quota before and after. ``status`` is ``none`` before the first one, then ``running``,
+    ``done`` or ``failed``. Nothing here reads a connector."""
+    latest = services.summary.latest()
+    return NO_SUMMARY if latest is None else latest
+
+
+@protected.post("/summary", status_code=202, response_model=AcceptedOut)
+async def post_summary(services: ServicesDep) -> AcceptedOut:
+    """Schedules the daily summary after the queued orders (D-048). A second one while a summary
+    is queued or running is refused with 409 ``summary_running`` (D-097)."""
+    if not services.summary.claim():
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "summary_running", "reason": "a daily summary is already running"},
+        )
+
+    def enqueue() -> Accepted:
+        try:
+            return services.queue.enqueue_job(services.summary.run_claimed)
+        except Exception:
+            services.summary.release()
+            raise
+
+    return _accepted(enqueue)
+
+
 @protected.get("/mail")
 async def get_mail(services: ServicesDep) -> dict[str, Any]:
     """The last mail triage pass (plan phase 4, D-083): counts, whether more mail waits, and the own

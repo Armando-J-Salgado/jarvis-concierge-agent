@@ -966,3 +966,24 @@ async def test_exact_instruction_limits_the_search_to_one_call_when_missing(
     query = harness.clients[0].queries[0]
     assert "once, and only if a tool is missing" in query
     assert "never search in any other way" in query
+
+
+async def test_summary_wording_runs_on_an_ephemeral_client_and_never_on_the_chat(
+    settings: Settings, personal_dir: Path
+) -> None:
+    """D-095: the daily summary wording is its own request, with no conversation of the chat."""
+    harness = Harness([answer(session="main"), answer(session="summary"), answer(session="main")])
+    brain = _brain(settings, build_filter_kit(), harness)
+
+    await _collect(brain, BrainRequest(text="hola"))
+    await _collect(
+        brain,
+        BrainRequest(text="You write the daily briefing", context=Context.SUMMARY, model="sonnet"),
+    )
+    await _collect(brain, BrainRequest(text="sigue"))
+
+    assert len(harness.clients) == 2
+    main, wording = harness.clients
+    assert main.queries == ["hola", "sigue"]
+    assert wording.queries == ["You write the daily briefing"]
+    assert wording.disconnected is True
