@@ -23,7 +23,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService` y `news: NewsService`).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService` y `cleanup: CleanupService`, la limpieza de correo por categoría).
 
 ## Flujo de una orden
 
@@ -49,15 +49,25 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `POST /ws/ticket` | sí | Un ticket de un solo uso para el WebSocket → `200 {ticket, expires_in: 30}` (D-063) |
 | `WS /ws?ticket=` o `WS /ws?token=` | sí (ticket o token) | Envía la última `quota` y el último `status` y luego todos los eventos. El navegador usa el ticket; el token queda para clientes que no son navegador |
 | `GET /quota` | sí | Última cuota (`five_hour_pct`, …) o `{"status": "unknown"}` |
-| `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale` |
+| `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale`. No incluye las acciones de un lote de la limpieza de correo: esas se ven por lote en `GET /mail/cleanup` (plan § 7) |
 | `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
 | `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
 | `GET /todos` | sí | Panel de TO-DOs desde la caché: `{today, tomorrow, updated_at, pending_sync, stale}`; nunca llama a Notion |
-| `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}` |
+| `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}`; si el perfil libera `mail`, encola también la pasada de correo (plan fase 4) |
 | `GET /dates` | sí | Panel de Fechas desde la caché: `{updated_at, timezone, window, calendars, events}`; nunca llama a Google Calendar (contrato en `jarvis/dates/README.md`) |
 | `POST /dates/refresh` | sí | Encola una lectura de los calendarios (Refresh) → `202 {command_id, position}` |
 | `GET /news` | sí | Panel de Noticias desde la caché: `{updated_at, topics: [{name, error, headlines: [{title, url, source}]}]}`; nunca busca en la web (contrato en `jarvis/news/README.md`) |
 | `POST /news/refresh` | sí | Encola la búsqueda de los temas (Refresh, un lote de `WebSearch`) → `202 {command_id, position}` |
+| `GET /mail` | sí | Estado de la última pasada de correo: `{updated_at, status, counts, more, missing_labels}`; nunca lee Gmail (contrato en `jarvis/mail/README.md`) |
+| `POST /actions/{id}/answer` `{answer: important\|informational\|junk}` | sí | Responde una pregunta de correo (D-082, D-087) → `202 {command_id, position}`. `404` si la acción no existe; `409` con `invalid_state` si no es una pregunta `pending`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro. La respuesta corre en la cola (`mail/answers.py`) |
+| `POST /mail/triage` | sí | Encola una pasada de correo (`{days?: 1..60}`, `days` solo sin marca) → `202 {command_id, position}`; en production sin `mail` liberado → `409` con código `mail_not_released`, sin llamar al cerebro |
+| `GET /mail/cleanup` | sí | Limpieza inicial por categoría: `{updated_at, writes_allowed, runs: [{category, status, phase, pause_reason, counts, excluded, approved, results, batches}]}`; nunca lee Gmail (contrato en `jarvis/mail/README.md`) |
+| `GET /mail/cleanup/{category}/messages?action=&offset=&limit=` | sí | Página de mensajes de una tanda: `{total, offset, limit, items: [{id, sender, subject, action, labels, excluded, result}]}`. `category` es `promotions`, `social`, `updates` o `primary` |
+| `POST /mail/cleanup/simulate` `{category}` | sí | Encola o reanuda el simulacro de una categoría → `202 {command_id, position}`; no escribe en Gmail, así que funciona en production sin `mail` liberado. `409` con `invalid_state` si la tanda no admite un simulacro |
+| `POST /mail/cleanup/{category}/exclude` `{ids, excluded}` | sí | Excluye o incluye mensajes de una tanda simulada → `{changed}`. `409` con `invalid_state` si no está `simulated` |
+| `POST /mail/cleanup/{category}/approve` | sí | Congela una tanda simulada con los conteos que el usuario ve → `200` con el panel. `409` con `invalid_state` si no está `simulated` |
+| `POST /mail/cleanup/{category}/execute` | sí | Encola la ejecución de una tanda aprobada (o reanuda una pausada al ejecutar) → `202`. `409` con `mail_not_released` en production sin `mail` liberado, o con `invalid_state` sin aprobación; nada se llama antes |
+| `POST /mail/cleanup/batches/{batch_id}/undo` | sí | Encola el deshacer de un lote de la limpieza → `202`. `404` con `not_found` si no existe; `409` con `invalid_state` si no está `executed` |
 | `POST /todos/sync` | sí | Encola la sincronización de la cola → `202`; `403` si las escrituras no están liberadas |
 | `POST /todos/{id}/status` `{status}` | sí | Cambia el estado en la cola local y devuelve el TO-DO (`200`); no llama a Notion. `404` si no está en la caché, `422` si el estado no es válido, `403` si las escrituras no están liberadas |
 
@@ -99,3 +109,7 @@ uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, ma
 - WebSocket y el resto de la prueba de extremo a extremo con `starlette.testclient.TestClient` (app y worker en el mismo bucle).
 - El cerebro es el `FakeBrain` con cassettes en `tmp_path` (`tests/support_api.py`). Ninguna prueba toca conectores ni la cuenta.
 - Las esperas usan `asyncio.wait_for` con timeout corto, no `sleep`.
+
+## Preguntas de correo (fase 4, feature 3)
+
+`GET /actions` devuelve, además de los campos de siempre, `sender`, `subject`, `snippet`, `options` y `answer` (solo para las preguntas; `null` en el resto). Son datos del correo: el panel los muestra como texto plano. Nunca se devuelven la llamada ni su inversa.

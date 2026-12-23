@@ -70,7 +70,7 @@ test("an order from the bar puts its event in Dates at once, without a reload", 
   });
 
   await page.getByLabel("Order for Jarvis").fill(ORDER);
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   await expect(tomorrow(page).getByText(MEETING)).toBeVisible({ timeout: READ_TIMEOUT });
   await expect(tomorrow(page).getByRole("link", { name: `Meet: ${MEETING}` })).toHaveAttribute(

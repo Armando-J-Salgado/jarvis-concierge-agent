@@ -33,6 +33,8 @@ class Context(StrEnum):
     CHAT = "chat"
     NEWS = "news"
     EXACT = "exact"
+    # Classification of mail metadata (D-080): only the ``mail_classes`` tool passes.
+    MAIL = "mail"
 
 
 TargetKind = Literal[
@@ -74,7 +76,10 @@ class ExactBudget:
     way a quota goes down, and the filter calls it only when its final decision is allow.
     """
 
-    def __init__(self, calls: Iterable[ToolCall]) -> None:
+    def __init__(self, calls: Iterable[ToolCall], *, undo: bool = False) -> None:
+        """``undo``: the batch is the inverse of an action Jarvis executed (D-086). Only the mail
+        gate reads it: a Gmail inverse may run in production outside a triage pass."""
+        self._undo = undo
         self._remaining: dict[str, int] = {}
         self._calls: dict[str, ToolCall] = {}
         self._order: list[str] = []
@@ -86,6 +91,10 @@ class ExactBudget:
                 self._calls[key] = call
                 self._order.append(key)
             self._remaining[key] = self._remaining.get(key, 0) + 1
+
+    @property
+    def undo(self) -> bool:
+        return self._undo
 
     def choose(self, call: ToolCall) -> ToolCall | None:
         """The authorized call that runs in place of ``call`` (D-059), or None.
@@ -104,6 +113,11 @@ class ExactBudget:
     def names(self) -> frozenset[str]:
         """The tool names of every listed call, whatever quota is left (D-061: ToolSearch)."""
         return frozenset(call.name for call in self._calls.values())
+
+    def calls(self) -> tuple[ToolCall, ...]:
+        """Every listed call once, whatever quota is left. The mail gate reads it to check that an
+        INBOX restore is part of an undo (D-085)."""
+        return tuple(self._calls.values())
 
     def has(self, call: ToolCall) -> bool:
         """True if ``call`` still has a quota. Does not consume it."""

@@ -15,13 +15,14 @@ import inspect
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from jarvis.actions.changes import ActionChange
 from jarvis.actions.registry import (
     ACTIONS_LOGGER,
     ActionsRegistry,
     ExactResult,
+    as_calls,
     canonical_call_json,
     canonical_calls_json,
     parse_calls_json,
@@ -29,6 +30,10 @@ from jarvis.actions.registry import (
 from jarvis.brain.base import Brain, BrainRequest, Error, ToolUse
 from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.tools.model import Context, ToolCall
+
+QUESTION_TYPE = "question"
+# Most inverse calls of one undo batch (plan phase 4, § 7): the exact batch limit of the cleanup.
+MAX_GROUP_CALLS = 20
 
 # Undo is allowed from these statuses (D-049; undo_failed may retry).
 _UNDOABLE: frozenset[ActionStatus] = frozenset({"done", "accepted", "undo_failed"})
@@ -57,6 +62,29 @@ BrainSource = Brain | Callable[[], Brain]
 Clock = Callable[[], Any]
 
 
+class RuleChangeError(Exception):
+    """A rule change that cannot be applied or undone; ``code`` is the reason (no content)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class RuleChanges(Protocol):
+    """Accept and undo of a proposal that changes reglas-correo.yaml (D-087). Not a batch in the
+    exact context: it writes the file, so the brain never runs for it."""
+
+    def is_change(self, record: ActionRecord) -> bool: ...
+
+    def apply(self, record: ActionRecord) -> str:
+        """Apply the change; returns the inverse to store. Raises ``RuleChangeError``."""
+        ...
+
+    def revert(self, record: ActionRecord) -> None:
+        """Undo the change. Raises ``RuleChangeError``."""
+        ...
+
+
 class ActionsService:
     def __init__(
         self,
@@ -66,6 +94,7 @@ class ActionsService:
         *,
         clock: Clock,
         settled: Settled | None = None,
+        rule_changes: RuleChanges | None = None,
     ) -> None:
         self._registry = registry
         self._brain_source = brain
@@ -73,6 +102,7 @@ class ActionsService:
         self._publish = publish
         self._clock = clock
         self._settled = settled
+        self._rule_changes = rule_changes
         self._lock = asyncio.Lock()
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
@@ -89,6 +119,18 @@ class ActionsService:
     async def reject(self, action_id: int) -> ActionOutcome:
         async with self._lock:
             return await self._guarded(self._reject, action_id)
+
+    async def undo_batch(self, action_ids: Sequence[int]) -> ActionOutcome:
+        """Undoes the actions of one inbox cleanup batch (plan phase 4, § 7). Their inverses run in
+        exact batches of at most ``MAX_GROUP_CALLS`` calls, in order (D-049, D-055); the undo of a
+        trash is allowed outside a pass (D-086). A batch whose run fails stops there: its actions
+        become ``undo_failed`` and the later ones keep their status."""
+        async with self._lock:
+            try:
+                return await self._undo_batch(action_ids)
+            except Exception as exc:
+                self._log_failure("undo batch", exc)
+                return ActionOutcome(ok=False, status=None, reason="internal_error")
 
     async def expire_stale(self) -> int:
         """Expire every pending proposal past its deadline. Returns how many changed."""
@@ -112,11 +154,14 @@ class ActionsService:
             return ActionOutcome(ok=False, status=None, reason="not_found")
         if not _undoable(record):
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
+        changes = self._rule_changes
+        if changes is not None and changes.is_change(record):
+            return await self._undo_rule_change(record, changes)
         inverses = _parse_or_none(record.inverse_json)
         if inverses is None:
             return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
 
-        run = await self._run_exact(inverses, f"undo action {record.id}")
+        run = await self._run_exact(inverses, f"undo action {record.id}", undo=True)
         if run.ok:
             outcome = await self._move(record, "undone", None, ok=True)
             if outcome.ok:
@@ -124,14 +169,39 @@ class ActionsService:
             return outcome
         return await self._move(record, "undo_failed", run.reason, ok=False)
 
+    async def _undo_batch(self, action_ids: Sequence[int]) -> ActionOutcome:
+        plans: list[tuple[ActionRecord, list[ToolCall]]] = []
+        for action_id in action_ids:
+            record = self._registry.get(action_id)
+            if record is None:
+                return ActionOutcome(ok=False, status=None, reason="not_found")
+            if not _undoable(record):
+                return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
+            inverses = _parse_or_none(record.inverse_json)
+            if inverses is None:
+                return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
+            plans.append((record, inverses))
+        for chunk in _group_by_calls(plans, MAX_GROUP_CALLS):
+            calls = [call for _, inverses in chunk for call in inverses]
+            run = await self._run_exact(calls, "undo batch", undo=True)
+            new_status: ActionStatus = "undone" if run.ok else "undo_failed"
+            for record, _ in chunk:
+                self._registry.transition(record.id, record.status, new_status, run.reason)
+            if not run.ok:
+                return ActionOutcome(ok=False, status=None, reason=run.reason)
+        return ActionOutcome(ok=True, status=None, reason=None)
+
     async def _accept(self, action_id: int) -> ActionOutcome:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status != "pending":
+        if record.status != "pending" or record.action_type == QUESTION_TYPE:
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
         if self._registry.is_expired(record):
             return await self._move(record, "expired", "expired", ok=False)
+        changes = self._rule_changes
+        if changes is not None and changes.is_change(record):
+            return await self._accept_rule_change(record, changes)
 
         calls = _parse_or_none(record.call_json)
         if calls is None:
@@ -143,38 +213,60 @@ class ActionsService:
         if not run.ok:
             return await self._move(record, "failed", run.reason, ok=False)
 
-        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        inverses = self._inverse_batch(run.executed)
         outcome = await self._move(record, "accepted", None, ok=True)
         if outcome.ok:
             self._after_settle(record)
-            built = [inverse for inverse in inverses if inverse is not None]
-            if built and len(built) == len(inverses):
-                self._registry.set_inverse(record.id, canonical_calls_json(built))
+            if inverses:
+                self._registry.set_inverse(record.id, canonical_calls_json(inverses))
         return outcome
 
     async def _settle_partial(self, record: ActionRecord, run: _ExactRun) -> ActionOutcome:
         """A batch that ran only in part: ``failed`` with reason ``partial``, and the inverse of the
         calls that did run, so the user can undo what was changed (plan § 7)."""
-        inverses = [self._inverse(done.call, done.response) for done in run.executed]
+        inverses = self._inverse_batch(run.executed)
         outcome = await self._move(record, "failed", _PARTIAL, ok=False)
-        built = [inverse for inverse in inverses if inverse is not None]
         moved = outcome.reason == _PARTIAL
-        if moved and built and len(built) == len(inverses):
-            self._registry.set_inverse(record.id, canonical_calls_json(built))
+        if moved and inverses:
+            self._registry.set_inverse(record.id, canonical_calls_json(inverses))
         return outcome
 
     async def _reject(self, action_id: int) -> ActionOutcome:
         record = self._registry.get(action_id)
         if record is None:
             return ActionOutcome(ok=False, status=None, reason="not_found")
-        if record.status != "pending":
+        if record.status != "pending" or record.action_type == QUESTION_TYPE:
             return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
         return await self._move(record, "rejected", None, ok=True)
 
+    async def _accept_rule_change(
+        self, record: ActionRecord, changes: RuleChanges
+    ) -> ActionOutcome:
+        """Write the rule (D-087). The file is written before the status moves: if the move
+        loses a race, the rule is in the file and the action stays pending (lock: one at a time)."""
+        try:
+            inverse = changes.apply(record)
+        except RuleChangeError as exc:
+            return await self._move(record, "failed", exc.code, ok=False)
+        outcome = await self._move(record, "accepted", None, ok=True)
+        if outcome.ok:
+            self._registry.set_inverse(record.id, inverse)
+        return outcome
+
+    async def _undo_rule_change(self, record: ActionRecord, changes: RuleChanges) -> ActionOutcome:
+        try:
+            changes.revert(record)
+        except RuleChangeError as exc:
+            return await self._move(record, "undo_failed", exc.code, ok=False)
+        return await self._move(record, "undone", None, ok=True)
+
     # ---- helpers ----------------------------------------------------------------
 
-    async def _run_exact(self, calls: Sequence[ToolCall], text: str) -> _ExactRun:
-        """Run ``calls`` in the exact context and tell whether all of them executed."""
+    async def _run_exact(
+        self, calls: Sequence[ToolCall], text: str, *, undo: bool = False
+    ) -> _ExactRun:
+        """Run ``calls`` in the exact context and tell whether all of them executed. ``undo`` marks
+        the inverse of an executed action (D-086), which the mail gate admits outside a pass."""
         self._registry.start_exact()
         denied_rule: str | None = None
         brain_error = False
@@ -182,7 +274,7 @@ class ActionsService:
         try:
             brain = self._get_brain()
             async for event in brain.run(
-                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls))
+                BrainRequest(text=text, context=Context.EXACT, exact_calls=tuple(calls), undo=undo)
             ):
                 if isinstance(event, ToolUse):
                     tool_uses += 1
@@ -212,12 +304,20 @@ class ActionsService:
             self._brain = source() if callable(source) else source
         return self._brain
 
-    def _inverse(self, call: ToolCall, response: Any) -> ToolCall | None:
-        try:
-            return self._registry.inverse_for(call, response)
-        except Exception as exc:
-            self._log_failure("inverse", exc)
-            return None
+    def _inverse_batch(self, executed: Sequence[ExactResult]) -> list[ToolCall] | None:
+        """The inverse of every executed call, in order, as one batch. None unless every call has an
+        inverse: a partly undoable batch is not undoable (D-049)."""
+        batch: list[ToolCall] = []
+        for done in executed:
+            try:
+                calls = as_calls(self._registry.inverse_for(done.call, done.response))
+            except Exception as exc:
+                self._log_failure("inverse", exc)
+                return None
+            if calls is None:
+                return None
+            batch.extend(calls)
+        return batch
 
     def _after_settle(self, record: ActionRecord) -> None:
         """Tells the owner of a settled action (e.g. the TO-DO refresh, D-057). Never raises."""
@@ -288,6 +388,23 @@ def _same_calls(executed: Sequence[ExactResult], planned: Sequence[ToolCall]) ->
     """True if the executed calls are exactly the planned ones (each once, any order)."""
     done = sorted(canonical_call_json(item.call) for item in executed)
     return done == sorted(canonical_call_json(call) for call in planned)
+
+
+def _group_by_calls(
+    plans: Sequence[tuple[ActionRecord, list[ToolCall]]], limit: int
+) -> list[list[tuple[ActionRecord, list[ToolCall]]]]:
+    """Groups the actions, in order, so that each group has at most ``limit`` inverse calls. An
+    action's own inverses never go to two groups (a trash has two)."""
+    groups: list[list[tuple[ActionRecord, list[ToolCall]]]] = []
+    size = 0
+    for plan in plans:
+        cost = len(plan[1])
+        if not groups or size + cost > limit:
+            groups.append([])
+            size = 0
+        groups[-1].append(plan)
+        size += cost
+    return groups
 
 
 def _parse_or_none(raw: str | None) -> list[ToolCall] | None:

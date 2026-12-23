@@ -159,6 +159,146 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    (
+        7,
+        (
+            # Mail triage (plan phase 4, D-083): the state of the last pass, one row. ``seen_json``
+            # holds the ids already triaged, ``marker_epoch`` the epoch the next pass reads from.
+            """
+            CREATE TABLE mail_state (
+                key                 TEXT PRIMARY KEY CHECK (key = 'triage'),
+                updated_at          TEXT NOT NULL,
+                status              TEXT NOT NULL,
+                marker_epoch        INTEGER,
+                seen_json           TEXT NOT NULL,
+                counts_json         TEXT NOT NULL,
+                more                INTEGER NOT NULL CHECK (more IN (0, 1)),
+                missing_labels_json TEXT NOT NULL
+            )
+            """,
+            # One row per message a pass decided. Only the id: sender and subject are read again
+            # from Gmail when they are shown (data minimisation, plan phase 4, D-082).
+            """
+            CREATE TABLE mail_triage (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                message_id  TEXT NOT NULL,
+                pass_id     TEXT NOT NULL,
+                class       TEXT NOT NULL
+                    CHECK (class IN ('important', 'informational', 'junk', 'doubtful')),
+                source      TEXT NOT NULL CHECK (source IN ('rule', 'model', 'fallback')),
+                labels_json TEXT NOT NULL,
+                status      TEXT NOT NULL CHECK (status IN ('done', 'failed', 'unclassified')),
+                decided_at  TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX mail_triage_pass ON mail_triage (pass_id)",
+        ),
+    ),
+    (
+        8,
+        # Doubtful mail as questions (plan phase 4, D-082, D-087): the ``question`` type, two new
+        # statuses (answered, dismissed) and the columns of a question. SQLite cannot change a
+        # CHECK constraint in place, so the table is rebuilt; the rows keep their ids. The sender,
+        # subject and snippet are stored only to show them as plain text, never in logs.
+        (
+            """
+            CREATE TABLE actions_new (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                type         TEXT NOT NULL CHECK (type IN ('executed', 'proposed', 'question')),
+                capability   TEXT NOT NULL,
+                description  TEXT NOT NULL,
+                call_json    TEXT NOT NULL,
+                inverse_json TEXT,
+                status       TEXT NOT NULL CHECK (status IN (
+                    'pending', 'done', 'undone', 'undo_failed', 'accepted', 'rejected',
+                    'expired', 'failed', 'answered', 'dismissed'
+                )),
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL,
+                expires_at   TEXT,
+                reason       TEXT NULL,
+                calendar_id  TEXT NULL,
+                event_id     TEXT NULL,
+                message_id   TEXT NULL,
+                sender       TEXT NULL,
+                subject      TEXT NULL,
+                snippet      TEXT NULL,
+                options_json TEXT NULL,
+                answer       TEXT NULL
+            )
+            """,
+            """
+            INSERT INTO actions_new (id, type, capability, description, call_json, inverse_json,
+                status, created_at, updated_at, expires_at, reason, calendar_id, event_id)
+                SELECT id, type, capability, description, call_json, inverse_json, status,
+                    created_at, updated_at, expires_at, reason, calendar_id, event_id
+                FROM actions
+            """,
+            "DROP TABLE actions",
+            "ALTER TABLE actions_new RENAME TO actions",
+        ),
+    ),
+    (
+        9,
+        # Inbox cleanup by Gmail category (plan phase 4, § 7, D-088, D-089). ``cleanup_runs`` holds
+        # one row per category (its simulation, approval and execution), ``cleanup_messages`` the
+        # decision of each message (sender and subject only to show them, never in logs) and
+        # ``cleanup_batches`` the exact write batches. ``actions.batch_id`` groups the actions of a
+        # batch so that the actions panel can leave them out (D-049).
+        (
+            """
+            CREATE TABLE cleanup_runs (
+                category      TEXT PRIMARY KEY CHECK (
+                    category IN ('promotions', 'social', 'updates', 'primary')
+                ),
+                status        TEXT NOT NULL CHECK (status IN (
+                    'simulating', 'simulated', 'paused', 'approved', 'executing', 'executed',
+                    'failed'
+                )),
+                phase         TEXT NULL CHECK (phase IN ('simulate', 'execute')),
+                pause_reason  TEXT NULL,
+                cursor        TEXT NOT NULL DEFAULT '',
+                approved_json TEXT NULL,
+                updated_at    TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE cleanup_messages (
+                category    TEXT NOT NULL,
+                message_id  TEXT NOT NULL,
+                klass       TEXT NOT NULL
+                    CHECK (klass IN ('important', 'informational', 'junk', 'doubtful')),
+                source      TEXT NOT NULL
+                    CHECK (source IN ('rule', 'category', 'model', 'fallback')),
+                action      TEXT NOT NULL CHECK (action IN ('trash', 'read', 'label', 'none')),
+                labels_json TEXT NOT NULL,
+                sender      TEXT NOT NULL,
+                subject     TEXT NOT NULL,
+                excluded    INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+                result      TEXT NULL CHECK (result IN ('done', 'gone', 'failed')),
+                batch_id    TEXT NULL,
+                decided_at  TEXT NOT NULL,
+                PRIMARY KEY (category, message_id)
+            )
+            """,
+            """
+            CREATE TABLE cleanup_batches (
+                batch_id   TEXT PRIMARY KEY,
+                category   TEXT NOT NULL CHECK (
+                    category IN ('promotions', 'social', 'updates', 'primary')
+                ),
+                status     TEXT NOT NULL CHECK (
+                    status IN ('executed', 'failed', 'undone', 'undo_failed')
+                ),
+                changes    INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            "ALTER TABLE actions ADD COLUMN batch_id TEXT NULL",
+            "CREATE INDEX actions_batch ON actions (batch_id)",
+        ),
+    ),
 )
 
 

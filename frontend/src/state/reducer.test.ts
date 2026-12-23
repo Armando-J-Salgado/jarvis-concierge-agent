@@ -146,6 +146,33 @@ describe("dashboardReducer: other event types", () => {
     expect(state.actionReasons).toEqual({ 7: "partial" });
   });
 
+  it("forgets the reason of an action whose later change has none", () => {
+    const failed = apply(
+      initialState("open"),
+      event("action", {
+        action_id: 7,
+        action_type: "question",
+        status: "pending",
+        capability: "mail",
+        description: "Doubtful email",
+        reason: "read_failed",
+      }),
+    );
+    const answered = apply(
+      failed,
+      event("action", {
+        action_id: 7,
+        action_type: "question",
+        status: "answered",
+        capability: "mail",
+        description: "Doubtful email",
+        reason: null,
+      }),
+    );
+
+    expect(answered.actionReasons).toEqual({});
+  });
+
   it("handles done, tool and panel without changing what is shown", () => {
     const before = apply(initialState("open"), event("text", { delta: "x" }));
 
@@ -332,5 +359,61 @@ describe("dashboardReducer: errors by command", () => {
     expect(Object.keys(state.commandErrors)).toHaveLength(MAX_COMMAND_ERRORS);
     expect(state.commandErrors).not.toHaveProperty("j0");
     expect(state.commandErrors).toHaveProperty(`j${MAX_COMMAND_ERRORS + 4}`);
+  });
+});
+
+describe("dashboardReducer: the mail panels", () => {
+  const RUN = {
+    category: "promotions",
+    status: "simulating",
+    phase: "simulate",
+    pause_reason: null,
+    counts: { trash: 40, read: 0, label: 0, none: 3 },
+    excluded: 0,
+    approved: null,
+    results: { done: 0, gone: 0, failed: 0 },
+    batches: [],
+  };
+
+  it("follows the mail_cleanup panel event: the progress arrives live", () => {
+    const state = apply(
+      initialState("open"),
+      event("panel", { panel: "mail_cleanup", data: { writes_allowed: false, runs: [RUN] } }),
+    );
+
+    expect(state.mailCleanup?.runs[0]).toMatchObject({ category: "promotions", status: "simulating" });
+    expect(state.mailCleanup?.runs[0]?.counts.trash).toBe(40);
+  });
+
+  it("follows the mail panel event with the counts of the last triage", () => {
+    const state = apply(
+      initialState("open"),
+      event("panel", {
+        panel: "mail",
+        data: { status: "done", counts: { read: 1, trashed: 2, labeled: 0, doubtful: 3, important: 0 } },
+      }),
+    );
+
+    expect(state.mail?.counts).toEqual({ read: 1, trashed: 2, labeled: 0, doubtful: 3, important: 0 });
+    expect(state.mailCleanup).toBeNull();
+  });
+
+  it("reads a malformed mail_cleanup panel event as no runs, never as a crash", () => {
+    const before = apply(
+      initialState("open"),
+      event("panel", { panel: "mail_cleanup", data: { writes_allowed: true, runs: [RUN] } }),
+    );
+    const after = apply(before, event("panel", { panel: "mail_cleanup", data: { runs: "nope" } }));
+
+    expect(after.mailCleanup?.runs).toEqual([]);
+  });
+
+  it("stores what GET /mail/cleanup and GET /mail return", () => {
+    const state = dashboardReducer(initialState("open"), {
+      type: "cleanup-loaded",
+      data: { updated_at: null, writes_allowed: true, runs: [] },
+    });
+
+    expect(state.mailCleanup).toEqual({ updated_at: null, writes_allowed: true, runs: [] });
   });
 });

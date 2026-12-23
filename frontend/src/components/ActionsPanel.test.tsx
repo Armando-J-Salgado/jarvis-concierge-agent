@@ -88,3 +88,56 @@ describe("ActionsPanel buttons", () => {
     expect(screen.getByRole("alert").textContent).toBe("action not undone: not_found");
   });
 });
+
+function question(overrides: Partial<ActionOut>): ActionOut {
+  return action({
+    type: "question",
+    capability: "mail",
+    description: "Doubtful email: choose what to do with it",
+    status: "pending",
+    sender: "shop@shop.example.net",
+    subject: "Una consulta rápida",
+    snippet: "Hola",
+    options: ["important", "informational", "junk"],
+    answer: null,
+    ...overrides,
+  });
+}
+
+describe("ActionsPanel questions (D-082)", () => {
+  it("shows the sender, subject and snippet as plain text, never as markup", async () => {
+    renderPanel([question({ id: 3, snippet: "<script>alert(1)</script> hola" })]);
+
+    expect(await screen.findByText("shop@shop.example.net")).toBeTruthy();
+    expect(screen.getByText("Una consulta rápida")).toBeTruthy();
+    expect(screen.getByText("<script>alert(1)</script> hola")).toBeTruthy();
+    expect(document.querySelector("script")).toBeNull();
+    expect(document.querySelector("a")).toBeNull();
+  });
+
+  it("offers Important, Informational and Junk, and sends the chosen answer", async () => {
+    const api = renderPanel([question({ id: 4 })]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Junk: Una consulta rápida" }));
+    await waitFor(() => expect(api.answerAction).toHaveBeenCalledWith(4, "junk"));
+    fireEvent.click(screen.getByRole("button", { name: "Important: Una consulta rápida" }));
+    await waitFor(() => expect(api.answerAction).toHaveBeenCalledWith(4, "important"));
+    fireEvent.click(screen.getByRole("button", { name: "Informational: Una consulta rápida" }));
+    await waitFor(() => expect(api.answerAction).toHaveBeenCalledWith(4, "informational"));
+  });
+
+  it("offers no answer once the question is answered, and says which one", async () => {
+    renderPanel([question({ id: 5, status: "answered", answer: "junk" })]);
+
+    await screen.findByText("Una consulta rápida");
+    expect(screen.queryByRole("button", { name: "Junk: Una consulta rápida" })).toBeNull();
+    expect(screen.getByText("Answer: junk")).toBeTruthy();
+  });
+
+  it("shows the reason a pending question was not answered", async () => {
+    renderPanel([question({ id: 6, reason: "read_failed" })]);
+
+    expect(await screen.findByText("Reason: read_failed")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Junk: Una consulta rápida" })).toBeTruthy();
+  });
+});

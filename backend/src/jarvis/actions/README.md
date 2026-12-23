@@ -15,9 +15,22 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event(calendar_id, event_id)` (consulta del filtro, D-072; el par se guarda en `actions.calendar_id` y `actions.event_id`), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`). Una edición de calendario (`update_event`, D-068) recibe su inversa al registrarse, con la foto que tenía el evento antes (`previous_photo`, que `app.py` toma de `EventPhotos.lookup`); `inverse_for` no la arma, porque después de la escritura la foto ya es la nueva.
-- `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`.
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event(calendar_id, event_id)` (consulta del filtro, D-072; el par se guarda en `actions.calendar_id` y `actions.event_id`), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`). Una escritura de correo con foto de la pasada (`trash_message`, D-085) recibe la inversa con las etiquetas que la pasada leyó antes (`previous_labels`, `MailPasses.labels_before`); sin foto, no es deshacible. Una inversa puede ser un lote de dos llamadas (`untrash_message` y poner `INBOX`), y se guarda como lista JSON. Una edición de calendario (`update_event`, D-068) recibe su inversa al registrarse, con la foto que tenía el evento antes (`previous_photo`, que `app.py` toma de `EventPhotos.lookup`); `inverse_for` no la arma, porque después de la escritura la foto ya es la nueva.
+- `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`. El deshacer corre con `undo=True` (D-086): en production, las inversas de correo pasan sin pasada abierta, solo las llamadas del lote.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
+
+## Lotes de la limpieza de correo (fase 4, § 7)
+
+- `ActionsRegistry.record_executed(call, response, ctx, *, batch_id=None)`: una escritura de un lote de la limpieza guarda `batch_id`. Esas acciones no se anuncian una a una en el bus (no inundan el panel); el panel de la limpieza muestra el lote entero.
+- `ActionsRegistry.of_batch(batch_id)`: las acciones de un lote, en el orden en que corrieron.
+- `ActionsService.undo_batch(action_ids)`: deshace varias acciones en lotes exactos de como mucho `MAX_GROUP_CALLS` (20) llamadas inversas, en orden, con `undo=True` (D-086). Un lote sin inversa completa no se deshace (`not_undoable`). Si un lote exacto falla, sus acciones pasan a `undo_failed` y se detiene; las anteriores quedan `undone`.
+
+## Preguntas y propuestas de correo (fase 4, D-082, D-087)
+
+- Tipo `question` (migración 8): `registry.ask(message_id, sender, subject, snippet)` crea una pregunta `pending` con las tres opciones. Responderla la hace `mail/answers.py`, que llama a `registry.answer(...)` (a `answered`, con `answer`), `registry.transition` (a `dismissed`) o `registry.annotate_pending` (sigue `pending` con el motivo de un intento fallido). La acción de la escritura que ejecuta la respuesta es una acción `done` aparte, con su inversa.
+- Propuesta de regla: `registry.propose_rule(call_json, description)` crea una `proposed` pendiente sin caducidad. Su `call_json` es el cambio (`{"rule_change": ...}`), no una llamada: por eso `ActionsService` la despacha a `RuleChanges` (`mail/rule_proposals.py`) en vez de al cerebro. Una pregunta nunca se acepta, se rechaza ni se deshace como cambio: esas operaciones devuelven `invalid_state`.
+- Estados nuevos: `answered` (pregunta respondida) y `dismissed` (pregunta cuyo mensaje ya no está, con `message_gone`). Transiciones nuevas en `ALLOWED_TRANSITIONS`: `pending → answered`, `pending → dismissed`.
+- `ActionOut` (`GET /actions`) agrega `sender`, `subject`, `snippet`, `options` y `answer` (solo preguntas).
 
 ## Estados
 
@@ -63,7 +76,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 **Deshacer (`undo`).** Exige estado `done`, `accepted` o `undo_failed`, y una inversa. Si no hay inversa: `not_undoable`, sin correr el cerebro ni cambiar el estado. Si la hay, corre la(s) inversa(s) en `exact` (`BrainRequest(context=EXACT, exact_calls=(...))`, una o varias llamadas). Éxito solo si el filtro permitió **cada** llamada exacta **y** el registro recibió su respuesta: `undone`. Si no: `undo_failed` con el motivo (la `rule` del filtro, `not_executed`, `partial` o `brain_error`). Tras un éxito, avisa al dueño de la acción con el callback `settled` (la app pide un Refresh de TO-DOs si la capacidad es `todos_notion`, D-057).
 
-**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre las llamadas de la propuesta en `exact` como un lote. Éxito solo si ejecutó **todas** (cada una una vez, en cualquier orden): calcula la inversa de cada una, guarda `inverse_json` y pasa a `accepted`. Si ejecutó parte: `failed` con `partial` (la parte que sí corrió no tiene inversa guardada: queda como known gap de la feature 5). Si ejecutó parte: `failed` con motivo `partial` y `undoable: true`; la inversa es el lote de las llamadas que sí corrieron, y el panel puede deshacerla (`undo` acepta `failed` solo con motivo `partial` y con inversa). Fallo: `failed` con el motivo.
+**Aceptar (`accept`).** Solo desde `pending`. Si `expires_at` ya pasó, pasa a `expired` sin ejecutar. Si no, corre las llamadas de la propuesta en `exact` como un lote. Éxito solo si ejecutó **todas** (cada una una vez, en cualquier orden): calcula la inversa de cada una (un lote por llamada se aplana en un solo lote), guarda `inverse_json` y pasa a `accepted`. Si alguna no tiene inversa, la acción no se puede deshacer. Si ejecutó parte: `failed` con `partial` (la parte que sí corrió no tiene inversa guardada: queda como known gap de la feature 5). Si ejecutó parte: `failed` con motivo `partial` y `undoable: true`; la inversa es el lote de las llamadas que sí corrieron, y el panel puede deshacerla (`undo` acepta `failed` solo con motivo `partial` y con inversa). Fallo: `failed` con el motivo.
 
 **Rechazar y caducar.** `reject` pasa `pending` a `rejected`. `expire_stale()` pasa a `expired` todas las `pending` vencidas (reloj inyectado, sin `sleep`).
 
@@ -101,6 +114,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 Desde `backend/`:
 
 ```powershell
+uv run pytest tests/test_mail_rule_proposals.py tests/test_mail_answers.py tests/test_store_questions.py
 uv run pytest tests/test_actions_registry.py tests/test_actions_describe.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
 ```
 

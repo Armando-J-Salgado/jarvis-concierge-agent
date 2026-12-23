@@ -1,6 +1,12 @@
 import type { DashboardEvent, QuotaPayload, StatusPayload } from "../events/schema";
 import { parseDatesData, type DatesData } from "../dates/model";
 import { parseNewsData, type NewsData } from "../news/model";
+import {
+  parseCleanupData,
+  parseMailSummary,
+  type CleanupData,
+  type MailSummary,
+} from "../mail/model";
 import { parseTodosData, type TodoItem, type TodoStatus, type TodosData } from "../todos/model";
 
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "unauthorized" | "no-token";
@@ -46,6 +52,10 @@ export interface DashboardState {
   news: NewsData | null;
   /** Bumped by every News read: the Refresh control waits for it (D-071). */
   newsReads: number;
+  /** The last triage pass (GET /mail, then the `mail` panel event). Null until the first read. */
+  mail: MailSummary | null;
+  /** The inbox cleanup (GET /mail/cleanup, then the `mail_cleanup` panel event). Null until read. */
+  mailCleanup: CleanupData | null;
 }
 
 export type DashboardAction =
@@ -56,7 +66,9 @@ export type DashboardAction =
   | { type: "todo-status"; todoId: string; status: TodoStatus }
   | { type: "todos-blocked"; reason: string }
   | { type: "dates-loaded"; data: DatesData }
-  | { type: "news-loaded"; data: NewsData };
+  | { type: "news-loaded"; data: NewsData }
+  | { type: "mail-loaded"; data: MailSummary }
+  | { type: "cleanup-loaded"; data: CleanupData };
 
 export function initialState(connection: ConnectionState): DashboardState {
   return {
@@ -79,6 +91,8 @@ export function initialState(connection: ConnectionState): DashboardState {
     datesReads: 0,
     news: null,
     newsReads: 0,
+    mail: null,
+    mailCleanup: null,
   };
 }
 
@@ -214,10 +228,14 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       return { ...state, queued, commandErrors, error: event.payload.message };
     }
     case "action": {
-      const reasons =
-        event.payload.reason === null
-          ? state.actionReasons
-          : { ...state.actionReasons, [event.payload.action_id]: event.payload.reason };
+      // The reason is the one of the last change: a change without one forgets the old reason.
+      const others = Object.entries(state.actionReasons).filter(
+        ([id]) => Number(id) !== event.payload.action_id,
+      );
+      const reasons: Record<number, string> = Object.fromEntries(others.map(([id, r]) => [Number(id), r]));
+      if (event.payload.reason !== null) {
+        reasons[event.payload.action_id] = event.payload.reason;
+      }
       return {
         ...state,
         actionsVersion: state.actionsVersion + 1,
@@ -236,6 +254,12 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       }
       if (event.payload.panel === "news") {
         return applyNewsRead(state, parseNewsData(event.payload.data));
+      }
+      if (event.payload.panel === "mail") {
+        return { ...state, mail: parseMailSummary(event.payload.data) };
+      }
+      if (event.payload.panel === "mail_cleanup") {
+        return { ...state, mailCleanup: parseCleanupData(event.payload.data) };
       }
       return state;
     case "tool":
@@ -261,5 +285,9 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return applyDatesRead(state, action.data);
     case "news-loaded":
       return applyNewsRead(state, action.data);
+    case "mail-loaded":
+      return { ...state, mail: action.data };
+    case "cleanup-loaded":
+      return { ...state, mailCleanup: action.data };
   }
 }

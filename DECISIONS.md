@@ -457,3 +457,89 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Contexto: La fase 3 se cerró en `master` (#43) con el smoke del Reviewer en verde. En production, crear y editar eventos seguía bloqueado (D-028).
 - Decisión: Se libera la capacidad `calendar` en `config/production/liberaciones.yaml`. Según D-070, las escrituras (crear, editar y deshacer) solo van al calendario principal; los compartidos y los suscritos, como los festivos, solo se leen. Los eventos con invitados siguen pasando por propuesta (D-052). La liberación queda sujeta a un smoke real en el principal: crear un evento de prueba, editarlo y deshacer las dos cosas. Si el smoke falla, se revierte.
 - Resultado (2026-12-22): el primer smoke encontró dos bugs de claves del calendario principal (la edición sin foto y el reintento del deshacer bloqueado), corregidos en `feature/fix-calendar-primary`. El segundo smoke pasó completo en el principal: crear, editar (título y hora), deshacer la edición (valores exactos) y deshacer la creación. No quedó ningún evento de prueba. La liberación queda firme.
+
+### D-075 · Ninguna oferta se conserva: todo lo promocional va a la papelera
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Entrevista inicial de ofertas de la fase 4 (diseño § 9.3). El usuario casi nunca abre las promociones.
+- Decisión: `offers_of_interest` empieza vacío. Todo correo promocional que no coincida con otra regla se clasifica como basura y va a la papelera con deshacer (restaurar). El usuario puede agregar empresas o categorías después en `reglas-correo.yaml`.
+
+### D-076 · La limpieza inicial del rezago cubre solo los no leídos
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El diseño estima unos 672 no leídos (§ 9.3). Procesar toda la bandeja gastaría bastante más cuota y tocaría correo que el usuario ya vio.
+- Decisión: El simulacro y la ejecución de la limpieza inicial procesan solo los correos **no leídos** de la bandeja de entrada (incluidas las pestañas Promociones y Actualizaciones). Lo leído no se toca. La ejecución sigue exigiendo la aprobación del usuario sobre el simulacro y que `mail` esté liberado en production (D-028).
+
+### D-077 · El lote de prueba del sandbox de correo llega desde otra cuenta del usuario
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El sandbox de staging de Gmail es la etiqueta `jarvis-test` (D-043) y la fase 4 necesita un lote variado: importante, informativo, basura, dudoso y uno con instrucciones maliciosas.
+- Decisión: El Orchestrator redacta los textos de los correos de prueba y el filtro de Gmail que les pone `jarvis-test`. El usuario crea la etiqueta y el filtro y envía los correos desde otra cuenta suya, para que los remitentes sean distintos y se prueben las reglas por remitente. Jarvis nunca envía correos (prohibido en v1).
+
+### D-078 · Remitentes importantes y etiquetas propias, configurables después
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Grilling de la fase 4. El usuario configurará luego qué remitentes son siempre importantes y quiere etiquetar en Gmail el correo de ciertas cuentas (por ejemplo "ESEN" para su trabajo o "Finanzas").
+- Decisión:
+  - `always_important` empieza vacío. El usuario agrega remitentes o dominios (por ejemplo, el de una institución) editando `reglas-correo.yaml` o con una orden a Jarvis, que la convierte en una propuesta de regla que el usuario acepta. Un correo que coincide se clasifica siempre como importante.
+  - Hay reglas de **etiquetas propias** (`labels`): cada una asocia una etiqueta de Gmail del usuario a remitentes, dominios o asuntos. Jarvis aplica la etiqueta al correo que coincide, con deshacer. Se configuran igual (archivo u orden con propuesta).
+  - Clasificar no agrega etiquetas por clase (no hay "Jarvis/Informativo" ni similares): informativo → leído, basura → papelera, importante y dudoso no se tocan. Las únicas etiquetas son las propias del usuario.
+
+### D-079 · En production, el correo solo se escribe sobre mensajes que Jarvis observó
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Contexto: Con `mail` liberado, el filtro no comprobaba el destino de las escrituras de Gmail en production (`tools/filter.py`).
+- Decisión: Una escritura de Gmail en production se permite solo si su `messageId` o `threadId` apareció en una lectura de triage o de limpieza de la misma pasada. Solo se admiten papelera y restaurar, marcar leído o no leído (`UNREAD`) y agregar o quitar una etiqueta propia que figure en las reglas `labels` del perfil. Las etiquetas de sistema siguen rechazadas. `create_label` queda fuera en la v1. Mismo patrón que D-064 y D-070.
+
+### D-080 · Las reglas de correo se aplican en código y el modelo solo clasifica metadatos
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: `reglas-correo.yaml` se evalúa en Python primero. Lo que no resuelve lo clasifica Haiku en el contexto `mail` (sin herramientas de conector) viendo solo remitente, asunto, fragmento, fecha y categoría de Gmail, nunca el cuerpo completo. El modelo devuelve la clase con la herramienta local `mail_classes` (esquema cerrado). Las escrituras las arma el backend en un lote exacto (D-055); el modelo nunca decide una llamada de Gmail.
+
+### D-081 · A la papelera solo con dos señales de basura
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Un correo va a la papelera automáticamente solo si una regla `junk` lo marca, o si el modelo dice basura y Gmail lo tiene en Promociones o Spam. Sin la segunda señal, o si coincide con `always_important` o `labels`, no va a la papelera (queda dudoso o en su clase de regla). Todo envío a la papelera tiene deshacer y se reporta.
+
+### D-082 · Los dudosos son preguntas en Acciones y resolverlas propone una regla
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Tipo de acción nuevo `question` con tres respuestas (importante, informativo, basura). Responder ejecuta la acción con deshacer y crea una propuesta de regla que muestra el cambio exacto; aceptarla escribe `reglas-correo.yaml` de forma atómica con deshacer. El contenido de un correo nunca crea ni cambia una regla sin esa aceptación.
+
+### D-083 · El triage normal procesa solo el correo nuevo desde la última pasada
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Se guarda la marca de la última pasada. La búsqueda es `in:inbox is:unread` desde esa marca, con un máximo de 50 mensajes por pasada; si quedan más, se dice y sigue en el próximo Refresh. Sin pasada previa, el triage espera a la limpieza inicial o procesa los últimos 7 días si el usuario lo pide.
+
+### D-084 · Las etiquetas propias se aplican en código y protegen de la papelera
+2026-12-22 · Decidió: Claude (aprobado por el usuario el 2026-12-22) · Estado: vigente
+- Decisión: Las reglas `labels` se evalúan en Python y son independientes de la clase. Un correo que coincide nunca va a la papelera automáticamente. Una etiqueta se agrega solo si el correo no la tenía, para que la inversa sea exacta. Las reglas `labels` y `always_important` se agregan por archivo o por una orden que crea una propuesta (herramienta local `mail_rule_propose`, no disponible en el contexto `mail`).
+
+### D-085 · Deshacer la papelera de Gmail es restaurar y volver a poner INBOX
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: Captura real (plan de la fase 4, § 1.3): `trash_message` quita `INBOX` y `untrash_message` no lo devuelve, así que el correo restaurado queda fuera de la bandeja.
+- Decisión: La inversa de `trash_message` es compuesta: `untrash_message` y después `update_message_labels` con `addLabelIds:["INBOX"]`, solo si la foto previa del mensaje tenía `INBOX`. En production, D-079 admite poner `INBOX` únicamente como segundo paso de esa inversa. Como `trash`, `untrash`, `label` y `unlabel` responden `{}`, el resultado se confirma con una lectura posterior y no con la respuesta.
+
+### D-086 · Deshacer de correo y órdenes del chat bajo D-079
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: D-079 exige una pasada abierta para escribir en Gmail en production. Así quedaban fuera dos casos legítimos: deshacer días después una papelera de Jarvis, y una orden del chat ("trash the email from X") que lee y luego escribe.
+- Decisión:
+  - **Deshacer:** se admite fuera de una pasada solo como la inversa exacta de una acción ejecutada por Jarvis. La acción guarda el `messageId` y la foto de `labelIds` de su pasada, y el filtro deja pasar únicamente esas llamadas sobre ese mensaje (lote exacto, D-049 y D-055).
+  - **Órdenes del chat:** cada orden que puede tocar correo abre su propia pasada mientras dura, y lo que lee en esa orden queda observado. Una escritura sobre un mensaje que la orden no leyó se rechaza.
+  - **Staging:** la observación de `label:jarvis-test` guarda también los `labelIds` como foto, así que una papelera del chat en el sandbox es deshacible.
+- Nota a D-081: el conector de Gmail no muestra el contenido de Spam (lo omite por seguridad, captura del 2026-12-22), así que la única segunda señal real es Promociones. El triage nunca lee ni toca Spam.
+
+### D-087 · Las reglas aceptadas se insertan en el YAML sin reescribirlo, y responder una duda vuelve a leer el correo
+2026-12-22 · Decidió: Claude · Estado: vigente
+- Contexto: Feature 3 de la fase 4 (D-082). Reescribir `reglas-correo.yaml` con un volcado de YAML borraría los comentarios del usuario. Responder una duda escribe en Gmail, y en production eso exige una pasada (D-079).
+- Decisión:
+  - **Insertar una regla aceptada:** se agrega como líneas al final de su lista (`always_important`, `informational_only`, `junk` o `labels`). Si la lista está escrita como `[]`, esa línea pasa a la forma en bloque. El resultado se valida cargándolo con el esquema antes de reemplazar el archivo de forma atómica. Si la estructura no es la esperada, la aceptación falla con un mensaje claro y el archivo queda igual. El deshacer restaura los bytes anteriores exactos. Las reglas se recargan sin reiniciar.
+  - **Datos de la pregunta:** guarda remitente, asunto y fragmento en la base local, solo para mostrarlos como texto plano. No se registran en los logs.
+  - **Responder una duda:** abre una pasada, vuelve a leer el mensaje con `get_message` (lote exacto de lectura) y después escribe en otro lote exacto.
+  - **Propuesta por remitente o por dominio:** es por dominio salvo en los dominios de correo genérico (gmail.com, outlook.com, hotmail.com, yahoo.com, icloud.com, proton.me y similares, en una lista fija), que van por dirección exacta.
+
+### D-088 · La limpieza inicial se hace por categoría de Gmail
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: El rezago real es de 3 857 no leídos en la bandeja (plan de la fase 4, § 1.3), casi 6 veces lo que estimaba el diseño. Complementa D-076.
+- Decisión: Cada categoría de Gmail tiene su propio simulacro y su propia aprobación, en este orden: Promociones, Social, Actualizaciones y Principal. Cada tanda se puede reanudar y cabe en una sesión. La ejecución sigue exigiendo la aprobación del usuario sobre su simulacro y que `mail` esté liberado en production (D-028).
+
+### D-089 · En la limpieza inicial, Promociones y Social se deciden por categoría sin el modelo
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Ahorrar cuota en el rezago (~45 lotes de clasificación). Es una excepción a D-080 y D-081 válida solo para la limpieza inicial.
+- Decisión:
+  - En la limpieza inicial, lo que está en `CATEGORY_PROMOTIONS` va a la papelera y lo que está en `CATEGORY_SOCIAL` se marca como leído, sin pasar por el modelo.
+  - Las reglas del usuario ganan siempre: `always_important` y `labels` nunca van a la papelera. `informational_only` y `junk` aplican como en el triage.
+  - Actualizaciones y Principal se clasifican con el modelo como en el triage (D-080 y D-081).
+  - La segunda salvaguarda es el simulacro: el usuario ve la lista, puede excluir correos y aprueba.
+  - El triage diario no cambia.

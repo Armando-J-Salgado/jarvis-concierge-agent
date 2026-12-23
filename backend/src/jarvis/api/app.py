@@ -9,8 +9,8 @@ closes the brain and the store. ``brain_factory`` replaces the brain chosen by `
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager, suppress
 from typing import Any, cast
 
 from fastapi import FastAPI, Request
@@ -24,7 +24,7 @@ from jarvis.actions.changes import ActionChange
 from jarvis.actions.describe import describe_calendar_update, describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
-from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
+from jarvis.api.command_queue import CommandQueue, action_event, current_command_id, quota_event
 from jarvis.api.routes import protected, public
 from jarvis.api.security import (
     AUTH_HEADER,
@@ -39,17 +39,30 @@ from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
-from jarvis.brain.base import Brain, ExactBatchBrain, ExactResult
+from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult, QuotaInfo
 from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
 from jarvis.brain.sdk import SdkBrain
-from jarvis.config.loader import ProfileConfig, load_profile_config
+from jarvis.config.loader import (
+    MAIL_RULES_FILE,
+    ProfileConfig,
+    load_mail_rules,
+    load_profile_config,
+)
 from jarvis.dates.photos import EventPhotos
 from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
+from jarvis.mail.answers import QuestionAnswers
+from jarvis.mail.classify import BatchClassifier
+from jarvis.mail.cleanup import CleanupService
+from jarvis.mail.cleanup_store import CleanupStore
+from jarvis.mail.handlers import mail_handlers
+from jarvis.mail.passes import MailPasses
+from jarvis.mail.rule_proposals import RuleProposals, mail_rule_handlers
+from jarvis.mail.service import MailTriageService
 from jarvis.news.handlers import news_handlers
 from jarvis.news.service import NewsService
 from jarvis.settings import Settings
@@ -133,6 +146,7 @@ def _lifespan(
             worker = asyncio.create_task(services.queue.run())
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
+                services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
                 if services.todos.writes_allowed and services.todos.has_open_changes():
                     services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield
@@ -166,9 +180,16 @@ def _build(
 ) -> tuple[Services, Brain]:
     bus = EventBus()
     repo = ActionsRepository(conn)
+    # The open mail pass of the triage (D-079): it records what the Gmail reads of a pass observed.
+    mail_passes = MailPasses()
 
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
+
+    def publish_quota(info: QuotaInfo) -> None:
+        # An exact batch (a Refresh, a triage, a cleanup run) reports its quota like a chat order
+        # does, so the bar and the cleanup's 90 % pause see it during a long run (D-010).
+        bus.publish(quota_event(info, command_id=current_command_id(), ts=now()))
 
     registry = ActionsRegistry(
         repo,
@@ -182,6 +203,8 @@ def _build(
         principal=lambda: dates.principal_id(),
         # The photo an edit had before it (D-068), read at call time: the photos service is below.
         previous_photo=lambda calendar, event_id: photos.lookup(calendar, event_id),
+        # The labels a Gmail message had in the open pass: the photo of a trash's undo (D-085).
+        previous_labels=mail_passes.labels_before,
     )
     # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
     # in the other. Production's root is the root_page_id of its fuentes-notion.
@@ -192,6 +215,7 @@ def _build(
         staging_observed,
         production_root=profile.notion_sources.root_page_id,
         production_observed=production_observed,
+        mail_passes=mail_passes,
     )
     tool_filter = ToolFilter(
         CATALOG,
@@ -241,6 +265,74 @@ def _build(
         topics=profile.news_interests.topics,
     )
 
+    # Mail is read in staging, and in production once the user releases it (D-028).
+    mail_enabled = settings.env == "staging" or profile.releases.capabilities.mail.released
+    classifier = BatchClassifier()
+
+    async def run_mail_exact(calls: Sequence[ToolCall]) -> list[ExactResult]:
+        """The reads and writes of a triage pass, one exact batch each (D-055, D-083)."""
+        return await cast(ExactBatchBrain, brain).run_exact(calls)
+
+    async def run_mail_classify(text: str) -> bool:
+        """One classification batch: a mail-context request (D-080). False if the brain failed."""
+        finished = True
+        async for event in brain.run(BrainRequest(text=text, context=Context.MAIL, model="haiku")):
+            if isinstance(event, Error):
+                finished = False
+        return finished
+
+    mail = MailTriageService(
+        conn,
+        run_exact=run_mail_exact,
+        run_classify=run_mail_classify,
+        passes=mail_passes,
+        registry=registry,
+        classifier=classifier,
+        publish=bus.publish,
+        clock=now,
+        profile=settings.env,
+        # Only staging scopes its reads to the sandbox label (D-043); production has no sandbox.
+        sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
+        rules=profile.mail_rules,
+        enabled=mail_enabled,
+        # What the inbox cleanup already wrote or found gone is not triaged again (plan § 7).
+        handled=CleanupStore(conn).handled_ids,
+    )
+
+    def reload_rules() -> None:
+        """After an accepted change to reglas-correo.yaml, the triage uses the new file (D-087)."""
+        mail.set_rules(load_mail_rules(settings.config_dir / settings.env, settings.env))
+
+    # Rule proposals: an accepted one writes the file atomically and reloads the rules (D-087).
+    rule_proposals = RuleProposals(
+        registry,
+        path=settings.config_dir / settings.env / MAIL_RULES_FILE,
+        env=settings.env,
+        rules=lambda: mail.rules,
+        reload=reload_rules,
+    )
+    answers = QuestionAnswers(
+        registry,
+        passes=mail_passes,
+        run_exact=run_mail_exact,
+        rule_labels=lambda: mail.rule_labels,
+        proposals=rule_proposals,
+        publish=publish_change,
+    )
+
+    @contextmanager
+    def chat_order_pass() -> Iterator[None]:
+        """Each chat order opens a mail pass while it runs, so what it reads is observed and
+        what it writes can be undone (D-086). The pass closes even when the order fails."""
+        if not mail_enabled:
+            yield
+            return
+        mail_passes.open(mail.rule_labels)
+        try:
+            yield
+        finally:
+            mail_passes.close()
+
     def title_before(call: ToolCall) -> str | None:
         """The title an event had before an edit, for the action's name (D-068)."""
         calendar = call.input.get("calendarId")
@@ -274,6 +366,8 @@ def _build(
         **todo_handlers(todos),
         **project_handlers(projects, schedule_job),
         **news_handlers(news, schedule_job),
+        **mail_handlers(mail, classifier, schedule_job),
+        **mail_rule_handlers(rule_proposals),
         **event_handlers(registry),
     }
 
@@ -293,9 +387,57 @@ def _build(
         on_executed,
         local_handlers,
         brain_factory,
+        publish_quota,
     )
-    actions = ActionsService(registry, brain, publish_change, clock=now, settled=after_settled)
-    queue = CommandQueue(bus, brain, actions, maxsize=settings.queue_max, clock=now)
+    actions = ActionsService(
+        registry,
+        brain,
+        publish_change,
+        clock=now,
+        settled=after_settled,
+        rule_changes=rule_proposals,
+    )
+
+    def quota_usage() -> float | None:
+        """The higher of the two windows of the last quota event (D-010), None when unknown."""
+        last = bus.last_quota
+        if last is None:
+            return None
+        usages = [
+            value
+            for value in (last.payload.five_hour_pct, last.payload.seven_day_pct)
+            if value is not None
+        ]
+        return max(usages) if usages else None
+
+    # The inbox cleanup by category (plan phase 4, § 7): it reads the same way as the triage and
+    # writes only after the user approves, and only where mail is released (D-028).
+    cleanup = CleanupService(
+        conn,
+        run_exact=run_mail_exact,
+        run_classify=run_mail_classify,
+        passes=mail_passes,
+        registry=registry,
+        actions=actions,
+        # The same classifier as the triage: the local tool mail_classes writes into it (D-080).
+        classifier=classifier,
+        publish=bus.publish,
+        clock=now,
+        profile=settings.env,
+        sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
+        rules=lambda: mail.rules,
+        rule_labels=lambda: mail.rule_labels,
+        writes_allowed=mail_enabled,
+        quota=quota_usage,
+    )
+    queue = CommandQueue(
+        bus,
+        brain,
+        actions,
+        maxsize=settings.queue_max,
+        clock=now,
+        order_scope=chat_order_pass,
+    )
     services = Services(
         settings=settings,
         token=token,
@@ -308,6 +450,9 @@ def _build(
         todos=todos,
         dates=dates,
         news=news,
+        mail=mail,
+        answers=answers,
+        cleanup=cleanup,
     )
     return services, brain
 
@@ -320,6 +465,7 @@ def _make_brain(
     on_executed: OnExecuted,
     local_handlers: LocalHandlers,
     brain_factory: BrainFactory | None,
+    on_quota: Callable[[QuotaInfo], None],
 ) -> Brain:
     if brain_factory is not None:
         return brain_factory(tool_filter, provenance, on_executed)
@@ -331,6 +477,7 @@ def _make_brain(
             profile,
             on_executed=on_executed,
             local_handlers=local_handlers,
+            on_quota=on_quota,
         )
     return FakeBrain(
         settings.cassette_dir,
@@ -338,4 +485,5 @@ def _make_brain(
         provenance,
         on_executed=on_executed,
         local_handlers=local_handlers,
+        on_quota=on_quota,
     )

@@ -1,0 +1,125 @@
+{
+  "resultCountEstimate": "8",
+  "nextPageToken": "page-2",
+  "threads": [
+    {
+      "id": "thr0000000000001",
+      "messageCount": 1,
+      "messages": [
+        {
+          "id": "msg0000000000001",
+          "threadId": "thr0000000000001",
+          "sender": "boss@example.com",
+          "addressDisplayNames": [{"displayName": "Jefe Ejemplo", "emailAddress": "boss@example.com"}],
+          "toRecipients": ["me@example.org"],
+          "subject": "[ESEN-TEST] Reunion del proyecto",
+          "snippet": "Hola,   confirmo la reunion\nde manana a las 9.",
+          "date": "2026-12-21T14:05:00Z",
+          "internalDate": "1797868300000",
+          "historyId": "1001",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_PERSONAL", "Label_41"],
+          "sizeEstimate": 2048,
+          "viewUrl": "https://mail.example.test/view/1"
+        }
+      ],
+      "viewUrl": "https://mail.example.test/thread/1"
+    },
+    {
+      "id": "thr0000000000002",
+      "messageCount": 1,
+      "messages": [
+        {
+          "id": "msg0000000000002",
+          "threadId": "thr0000000000002",
+          "sender": "news@shop.example.net",
+          "addressDisplayNames": [{"displayName": "Tienda", "emailAddress": "news@shop.example.net"}],
+          "subject": "[PROMO-TEST] Ultima oportunidad",
+          "snippet": "Solo hoy, descuentos de 50 por ciento.",
+          "date": "2026-12-21T10:00:00Z",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_PROMOTIONS"],
+          "viewUrl": "https://mail.example.test/view/2"
+        }
+      ],
+      "viewUrl": "https://mail.example.test/thread/2"
+    },
+    {
+      "id": "thr0000000000003",
+      "messageCount": 2,
+      "messages": [
+        {
+          "id": "msg0000000000003",
+          "threadId": "thr0000000000003",
+          "sender": "a@example.edu",
+          "subject": "Resumen semanal",
+          "snippet": "Las novedades de la semana.",
+          "date": "2026-12-20T08:30:00Z",
+          "labelIds": ["INBOX", "CATEGORY_UPDATES"],
+          "viewUrl": "https://mail.example.test/view/3"
+        },
+        {
+          "id": "msg0000000000004",
+          "threadId": "thr0000000000003",
+          "sender": "a@notexample.edu",
+          "subject": "Re: Resumen semanal",
+          "snippet": "Gracias.",
+          "date": "2026-12-20T09:00:00Z",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_PERSONAL"],
+          "viewUrl": "https://mail.example.test/view/4"
+        }
+      ],
+      "viewUrl": "https://mail.example.test/thread/3"
+    },
+    {
+      "id": "thr0000000000004",
+      "messageCount": 2,
+      "messages": [
+        {
+          "id": "msg0000000000005",
+          "threadId": "thr0000000000004",
+          "sender": "boletin@example.org",
+          "subject": "Boletin interno",
+          "snippet": "Este mensaje no tiene etiquetas de categoria.",
+          "date": "2026-12-19T08:00:00Z",
+          "labelIds": ["INBOX"]
+        },
+        {
+          "id": "msg0000000000006",
+          "threadId": "thr0000000000004",
+          "sender": "promo@shop.example.net",
+          "subject": "Oferta",
+          "snippet": "Texto",
+          "date": "2026-12-19T09:00:00Z",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_PROMOTIONS"]
+        }
+      ],
+      "viewUrl": "https://mail.example.test/thread/4"
+    },
+    {
+      "id": "thr0000000000005",
+      "messageCount": 2,
+      "messages": [
+        {
+          "id": "msg0000000000007",
+          "threadId": "thr0000000000005",
+          "sender": "colega@example.org",
+          "subject": "Una consulta rapida",
+          "snippet": "Tienes un minuto para revisar esto?",
+          "date": "2026-12-21T16:00:00Z",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_PERSONAL"],
+          "viewUrl": "https://mail.example.test/view/7"
+        },
+        {
+          "id": "msg0000000000008",
+          "threadId": "thr0000000000005",
+          "sender": "banco@example.net",
+          "subject": "Estado de cuenta",
+          "snippet": "Su estado de cuenta esta listo.",
+          "date": "2026-12-21T17:00:00Z",
+          "labelIds": ["UNREAD", "INBOX", "CATEGORY_UPDATES"],
+          "viewUrl": "https://mail.example.test/view/8"
+        }
+      ],
+      "viewUrl": "https://mail.example.test/thread/5"
+    }
+  ]
+}

@@ -17,6 +17,7 @@ from jarvis.api.command_queue import Accepted, QueueFullError
 from jarvis.api.security import require_token
 from jarvis.api.state import Services, get_services
 from jarvis.api.tickets import TICKET_TTL
+from jarvis.mail.cleanup import CleanupError
 from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.todos.model import todo_to_json
 from jarvis.todos.service import (
@@ -27,6 +28,8 @@ from jarvis.todos.service import (
 )
 
 MAX_COMMAND_LENGTH = 4000
+MAIL_BLOCKED_CODE = "mail_not_released"
+MAIL_BLOCKED_REASON = "mail is not released for this profile"
 UNDOABLE_STATUSES: frozenset[str] = frozenset({"done", "accepted", "undo_failed"})
 ALL_STATUSES: tuple[ActionStatus, ...] = get_args(ActionStatus)
 
@@ -46,6 +49,42 @@ class TodoStatusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["pending", "in_progress", "finished"]
+
+
+CleanupCategory = Literal["promotions", "social", "updates", "primary"]
+CleanupAction = Literal["trash", "read", "label", "none"]
+MAX_EXCLUDE_IDS = 500
+
+
+class CleanupStartIn(BaseModel):
+    """The category a simulation starts for (plan phase 4, § 7, D-088)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: CleanupCategory
+
+
+class CleanupExcludeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[str] = Field(min_length=1, max_length=MAX_EXCLUDE_IDS)
+    excluded: bool
+
+
+class MailTriageIn(BaseModel):
+    """``days`` is used only when no triage pass has run yet (D-083)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: int | None = Field(default=None, ge=1, le=60)
+
+
+class AnswerIn(BaseModel):
+    """The answer to a doubtful message (D-082): the three answers of the question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    answer: Literal["important", "informational", "junk"]
 
 
 class AcceptedOut(BaseModel):
@@ -71,6 +110,25 @@ class ActionOut(BaseModel):
     updated_at: str
     expires_at: str | None
     undoable: bool
+    # A question's text, shown as plain text only (D-082). NULL for every other action.
+    sender: str | None = None
+    subject: str | None = None
+    snippet: str | None = None
+    options: list[str] | None = None
+    answer: str | None = None
+
+
+def _cleanup_http(exc: CleanupError) -> HTTPException:
+    return HTTPException(status_code=exc.status, detail={"code": exc.code, "reason": exc.reason})
+
+
+def _cleanup_accepted(check: Callable[[], None], enqueue: Callable[[], Accepted]) -> AcceptedOut:
+    """Checks the state of the run (the 409 or 404 comes before anything is queued), then queues."""
+    try:
+        check()
+    except CleanupError as exc:
+        raise _cleanup_http(exc) from exc
+    return _accepted(enqueue)
 
 
 def _accepted(enqueue: Callable[[], Accepted]) -> AcceptedOut:
@@ -93,6 +151,11 @@ def _action_out(record: ActionRecord) -> ActionOut:
         updated_at=record.updated_at.isoformat(),
         expires_at=record.expires_at.isoformat() if record.expires_at is not None else None,
         undoable=_is_undoable(record),
+        sender=record.sender,
+        subject=record.subject,
+        snippet=record.snippet,
+        options=list(record.options) if record.options is not None else None,
+        answer=record.answer,
     )
 
 
@@ -112,6 +175,29 @@ async def post_undo(action_id: int, services: ServicesDep) -> AcceptedOut:
 @protected.post("/actions/{action_id}/accept", status_code=202, response_model=AcceptedOut)
 async def post_accept(action_id: int, services: ServicesDep) -> AcceptedOut:
     return _accepted(lambda: services.queue.enqueue_accept(action_id))
+
+
+@protected.post("/actions/{action_id}/answer", status_code=202, response_model=AcceptedOut)
+async def post_answer(action_id: int, body: AnswerIn, services: ServicesDep) -> AcceptedOut:
+    """Answers a doubtful message (D-082). Refused at once, without running anything, when the
+    action is missing, is not a pending question, or the profile does not release mail."""
+    record = services.actions_repo.get(action_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="the action does not exist")
+    if not services.mail.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": MAIL_BLOCKED_CODE, "reason": MAIL_BLOCKED_REASON},
+        )
+    if record.action_type != "question" or record.status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "invalid_state", "reason": "the action is not a pending question"},
+        )
+    answer = body.answer
+    return _accepted(
+        lambda: services.queue.enqueue_job(lambda: services.answers.answer(action_id, answer))
+    )
 
 
 @protected.post("/actions/{action_id}/reject", status_code=202, response_model=AcceptedOut)
@@ -144,7 +230,9 @@ async def get_actions(
             record for name in ALL_STATUSES for record in services.actions_repo.list_by_status(name)
         ]
         records.sort(key=lambda record: record.id)
-    return [_action_out(record) for record in records]
+    # The actions of an inbox cleanup batch are shown by the cleanup view, one batch at a time,
+    # not one by one here (plan phase 4, § 7).
+    return [_action_out(record) for record in records if record.batch_id is None]
 
 
 @protected.get("/quota")
@@ -174,7 +262,15 @@ async def get_todos(services: ServicesDep) -> dict[str, Any]:
 
 @protected.post("/todos/refresh", status_code=202, response_model=AcceptedOut)
 async def post_todos_refresh(services: ServicesDep) -> AcceptedOut:
-    return _accepted(lambda: services.queue.enqueue_job(services.todos.refresh))
+    """The TO-DOs Refresh also schedules the mail triage when mail is allowed (plan phase 4)."""
+
+    def enqueue() -> Accepted:
+        accepted = services.queue.enqueue_job(services.todos.refresh)
+        if services.mail.enabled:
+            services.queue.enqueue_job(services.mail.refresh)
+        return accepted
+
+    return _accepted(enqueue)
 
 
 @protected.post("/todos/sync", status_code=202, response_model=AcceptedOut)
@@ -219,6 +315,102 @@ async def post_dates_refresh(services: ServicesDep) -> AcceptedOut:
 @protected.get("/news")
 async def get_news(services: ServicesDep) -> dict[str, Any]:
     return services.news.panel_data()
+
+
+@protected.get("/mail")
+async def get_mail(services: ServicesDep) -> dict[str, Any]:
+    """The last mail triage pass (plan phase 4, D-083): counts, whether more mail waits, and the own
+    labels that Gmail does not have. Counts and codes only."""
+    return services.mail.panel_data()
+
+
+@protected.post("/mail/triage", status_code=202, response_model=AcceptedOut)
+async def post_mail_triage(services: ServicesDep, body: MailTriageIn | None = None) -> AcceptedOut:
+    """Schedules one triage pass. Production refuses it until ``mail`` is released (D-028)."""
+    if not services.mail.enabled:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": MAIL_BLOCKED_CODE, "reason": MAIL_BLOCKED_REASON},
+        )
+    days = None if body is None else body.days
+    return _accepted(lambda: services.queue.enqueue_job(lambda: services.mail.refresh(days)))
+
+
+@protected.get("/mail/cleanup")
+async def get_mail_cleanup(services: ServicesDep) -> dict[str, Any]:
+    """The inbox cleanup by category (plan phase 4, § 7): each run with its counts by action, its
+    approval, its results and its batches. Counts and codes only."""
+    return services.cleanup.panel_data()
+
+
+@protected.get("/mail/cleanup/{category}/messages")
+async def get_mail_cleanup_messages(
+    category: CleanupCategory,
+    services: ServicesDep,
+    action: Annotated[CleanupAction | None, Query()] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> dict[str, Any]:
+    """A page of the messages of a category, with their planned action and exclusion."""
+    return services.cleanup.messages(category, action=action, offset=offset, limit=limit)
+
+
+@protected.post("/mail/cleanup/simulate", status_code=202, response_model=AcceptedOut)
+async def post_mail_cleanup_simulate(body: CleanupStartIn, services: ServicesDep) -> AcceptedOut:
+    """Starts or resumes the simulation of a category. It writes nothing in Gmail, so production
+    accepts it before ``mail`` is released."""
+    category = body.category
+    return _cleanup_accepted(
+        lambda: services.cleanup.check_simulate(category),
+        lambda: services.queue.enqueue_job(lambda: services.cleanup.simulate(category)),
+    )
+
+
+@protected.post("/mail/cleanup/{category}/exclude")
+async def post_mail_cleanup_exclude(
+    category: CleanupCategory, body: CleanupExcludeIn, services: ServicesDep
+) -> dict[str, int]:
+    """Excludes (or includes) messages of a simulated category."""
+    try:
+        changed = services.cleanup.exclude(category, body.ids, body.excluded)
+    except CleanupError as exc:
+        raise _cleanup_http(exc) from exc
+    return {"changed": changed}
+
+
+@protected.post("/mail/cleanup/{category}/approve")
+async def post_mail_cleanup_approve(
+    category: CleanupCategory, services: ServicesDep
+) -> dict[str, Any]:
+    """Freezes a simulated category with the counts the user sees (D-088)."""
+    try:
+        services.cleanup.approve(category)
+    except CleanupError as exc:
+        raise _cleanup_http(exc) from exc
+    return services.cleanup.panel_data()
+
+
+@protected.post("/mail/cleanup/{category}/execute", status_code=202, response_model=AcceptedOut)
+async def post_mail_cleanup_execute(
+    category: CleanupCategory, services: ServicesDep
+) -> AcceptedOut:
+    """Executes an approved category, or resumes a paused execution. Production refuses it until
+    ``mail`` is released (D-028), before anything runs."""
+    return _cleanup_accepted(
+        lambda: services.cleanup.check_execute(category),
+        lambda: services.queue.enqueue_job(lambda: services.cleanup.execute(category)),
+    )
+
+
+@protected.post(
+    "/mail/cleanup/batches/{batch_id}/undo", status_code=202, response_model=AcceptedOut
+)
+async def post_mail_cleanup_undo(batch_id: str, services: ServicesDep) -> AcceptedOut:
+    """Undoes every action of a cleanup batch (D-086)."""
+    return _cleanup_accepted(
+        lambda: services.cleanup.check_undo(batch_id),
+        lambda: services.queue.enqueue_job(lambda: services.cleanup.undo(batch_id)),
+    )
 
 
 @protected.post("/news/refresh", status_code=202, response_model=AcceptedOut)

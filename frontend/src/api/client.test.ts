@@ -28,6 +28,17 @@ describe("createApiClient", () => {
     expect(accepted).toEqual({ command_id: "c1", position: 1 });
   });
 
+  it("answers a doubtful mail with the chosen answer (D-082)", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c5", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const accepted = await api.answerAction(10, "junk");
+
+    expect(accepted).toEqual({ command_id: "c5", position: 1 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/actions/10/answer");
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ answer: "junk" }));
+  });
+
   it("calls the undo, accept and reject routes of an action", async () => {
     const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c2", position: 1 }));
     const api = createApiClient({ token: "tok", fetch: fetchMock });
@@ -184,5 +195,77 @@ describe("createApiClient: Dates and News routes", () => {
     ]);
     expect(fetchMock.mock.calls[1]?.[0]).toBe("/news/refresh");
     expect(fetchMock.mock.calls[1]?.[1]).toMatchObject({ method: "POST" });
+  });
+});
+
+describe("createApiClient: inbox cleanup and mail routes", () => {
+  it("reads GET /mail/cleanup and GET /mail, and parses them", async () => {
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(jsonResponse(200, { writes_allowed: true, runs: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { status: "none", counts: { read: 2 } }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const cleanup = await api.getMailCleanup();
+    const mail = await api.getMail();
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/mail/cleanup", "/mail"]);
+    expect(cleanup.writes_allowed).toBe(true);
+    expect(mail.counts.read).toBe(2);
+  });
+
+  it("pages the messages of a category with its action filter", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { total: 0, offset: 50, limit: 50, items: [] }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.getCleanupMessages("promotions", { action: "trash", offset: 50, limit: 50 });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/mail/cleanup/promotions/messages?action=trash&offset=50&limit=50");
+  });
+
+  it("sends the category to the simulation and the id list to exclude", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c9", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.simulateCleanup("social");
+    await api.excludeCleanupMessages("promotions", ["m1", "m2"], true);
+
+    const [simulate, exclude] = fetchMock.mock.calls;
+    expect(simulate?.[0]).toBe("/mail/cleanup/simulate");
+    expect(JSON.parse(String(simulate?.[1]?.body))).toEqual({ category: "social" });
+    expect(exclude?.[0]).toBe("/mail/cleanup/promotions/exclude");
+    expect(JSON.parse(String(exclude?.[1]?.body))).toEqual({ ids: ["m1", "m2"], excluded: true });
+  });
+
+  it("approves, executes and undoes a batch on their routes", async () => {
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(jsonResponse(200, { writes_allowed: true, runs: [] }))
+      .mockResolvedValueOnce(jsonResponse(202, { command_id: "c10", position: 1 }))
+      .mockResolvedValueOnce(jsonResponse(202, { command_id: "c11", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    await api.approveCleanup("promotions");
+    await api.executeCleanup("promotions");
+    await api.undoCleanupBatch("b1");
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/mail/cleanup/promotions/approve",
+      "/mail/cleanup/promotions/execute",
+      "/mail/cleanup/batches/b1/undo",
+    ]);
+  });
+
+  it("gives the code and the reason of a 409 refusal, so the view can show them", async () => {
+    const refused = new Response(
+      JSON.stringify({ detail: { code: "mail_not_released", reason: "mail is not released for this profile" } }),
+      { status: 409, headers: { "content-type": "application/json" } },
+    );
+    const api = createApiClient({ token: "tok", fetch: recordingFetch(refused) });
+
+    const failure = await api.executeCleanup("promotions").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 409, code: "mail_not_released", message: "mail is not released for this profile" });
   });
 });

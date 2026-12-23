@@ -49,6 +49,7 @@ from jarvis.brain.base import (
     Error,
     ExactResult,
     Quota,
+    QuotaInfo,
     Status,
     Text,
     ToolUse,
@@ -128,6 +129,7 @@ class SdkBrain:
         clock: Callable[[], float] = time.monotonic,
         on_executed: OnExecuted | None = None,
         local_handlers: LocalHandlers | None = None,
+        on_quota: Callable[[QuotaInfo], None] | None = None,
     ) -> None:
         # The releases and the sandbox are already inside the filter; the profile config is
         # kept so that the brain can read its profile-specific values later.
@@ -146,6 +148,7 @@ class SdkBrain:
             clock=clock,
         )
         self._lock = asyncio.Lock()
+        self._on_quota = on_quota
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
         """Process one order. Every failure becomes an ``Error`` event."""
@@ -169,7 +172,7 @@ class SdkBrain:
         async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
             collector = ExactCollector(batch)
             request = exact_batch_request(batch, context)
-            await drain_exact(self._turn(request, collector), timeout)
+            await drain_exact(self._turn(request, collector), timeout, on_quota=self._on_quota)
             return collector.results()
 
         return await run_missing_once_more(calls, once)
@@ -186,8 +189,8 @@ class SdkBrain:
         self, request: BrainRequest, collector: ExactCollector | None
     ) -> AsyncIterator[BrainEvent]:
         async with self._lock:
-            if request.exact_calls:
-                async for event in self._run_exact(request, collector):
+            if request.exact_calls or request.context is Context.MAIL:
+                async for event in self._run_own_client(request, collector):
                     yield event
             else:
                 async for event in self._run_chat(request):
@@ -208,16 +211,23 @@ class SdkBrain:
         ):
             yield event
 
-    async def _run_exact(
+    async def _run_own_client(
         self, request: BrainRequest, collector: ExactCollector | None
     ) -> AsyncIterator[BrainEvent]:
-        budget = ExactBudget(request.exact_calls)
+        """An exact batch (D-055) or a mail classification (D-080) runs on its own short-lived
+        client, so it never touches the conversation of the chat. The mail context has no calls:
+        its text is the whole instruction, and the filter lets through only ``mail_classes``."""
+        budget = (
+            ExactBudget(request.exact_calls, undo=request.undo) if request.exact_calls else None
+        )
         context = FilterContext(
             context=request.context, profile=self._settings.env, exact_budget=budget
         )
         channel = _Channel(collector)
         try:
-            instruction = _exact_instruction(request.exact_calls)
+            instruction = (
+                _exact_instruction(request.exact_calls) if request.exact_calls else request.text
+            )
             client = self._open(request.model, channel)
             await client.connect()
         except Exception:

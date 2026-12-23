@@ -11,6 +11,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from jarvis.mail.model import is_system_label
 from jarvis.tools.targets import notion_view_url_ids
 
 DECISION_ID_PATTERN = re.compile(r"D-[0-9]{3}")
@@ -90,7 +91,17 @@ class NotionSources(_Schema):
 # ---- reglas-correo.yaml ------------------------------------------------------
 
 
+MAIL_PATTERN_MAX_LENGTH = 200
+MAIL_LABEL_MAX_LENGTH = 100
+_SENDER_ADDRESS = re.compile(r"[^@\s<>]+@[^@\s<>]+")
+_SENDER_DOMAIN = re.compile(r"@[^@\s<>]+")
+
+
 class MailRule(_Schema):
+    """A rule of reglas-correo.yaml (D-040). A sender is an exact address or ``@domain``; a subject
+    is text the subject contains; a pattern is a regular expression over subject and snippet. A rule
+    with several fields needs all of them (plan phase 4, § 5 step 2)."""
+
     sender: str | None = None
     subject: str | None = None
     pattern: str | None = None
@@ -101,12 +112,58 @@ class MailRule(_Schema):
             raise ValueError("a rule needs at least one of sender, subject or pattern")
         return self
 
+    @field_validator("sender")
+    @classmethod
+    def _sender_is_address_or_domain(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip().lower()
+        if _SENDER_DOMAIN.fullmatch(text) is None and _SENDER_ADDRESS.fullmatch(text) is None:
+            raise ValueError("sender must be an address (name@domain) or a domain (@domain)")
+        return text
+
+    @field_validator("subject")
+    @classmethod
+    def _subject_has_text(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("subject must not be empty")
+        return value
+
+    @field_validator("pattern")
+    @classmethod
+    def _pattern_compiles(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if len(value) > MAIL_PATTERN_MAX_LENGTH:
+            raise ValueError(f"pattern is longer than {MAIL_PATTERN_MAX_LENGTH} characters")
+        try:
+            re.compile(value)
+        except re.error as exc:
+            raise ValueError(f"pattern is not a valid regular expression ({exc.msg})") from exc
+        return value
+
+
+class LabelRule(MailRule):
+    """A rule that gives an email one of the user's own Gmail labels (D-078, D-084). The label is
+    not a Gmail label of the system and is never written by a class; the rule's criteria are the
+    same as a class rule's."""
+
+    label: str = Field(min_length=1, max_length=MAIL_LABEL_MAX_LENGTH, pattern=r"\S")
+
+    @field_validator("label")
+    @classmethod
+    def _not_a_system_label(cls, value: str) -> str:
+        if is_system_label(value):
+            raise ValueError("a Gmail system label cannot be used as a rule label")
+        return value
+
 
 class MailRules(_Schema):
     always_important: tuple[MailRule, ...] = ()
     informational_only: tuple[MailRule, ...] = ()
     junk: tuple[MailRule, ...] = ()
     offers_of_interest: tuple[MailRule, ...] = ()
+    labels: tuple[LabelRule, ...] = ()
 
 
 # ---- intereses-noticias.yaml -------------------------------------------------

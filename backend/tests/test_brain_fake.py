@@ -528,3 +528,28 @@ async def test_a_rejected_proposal_does_not_run_its_handler(tmp_path: Path) -> N
 
     assert seen == []
     assert [use.allowed for use in _tool_uses(events)] == [False]
+
+
+async def test_run_exact_hands_the_quota_of_its_turn_to_on_quota(tmp_path: Path) -> None:
+    cassettes = _cassettes(
+        tmp_path / "c",
+        {
+            "quota_batch.yaml": (
+                'match: {regex: "^exact batch$"}\n'
+                "steps:\n"
+                "  - quota:\n"
+                "      five_hour_pct: 92.0\n"
+                "      seven_day_pct: 10.0\n"
+                "      five_hour_resets_at: 1797221400\n"
+                "      seven_day_resets_at: 1797642000\n"
+            )
+        },
+    )
+    kit = build_filter_kit()
+    seen: list[QuotaInfo] = []
+    brain = FakeBrain(cassettes, kit.tool_filter, kit.provenance, on_quota=seen.append)
+
+    await brain.run_exact((READ_A,))
+
+    assert seen
+    assert seen[0].five_hour_pct == 92.0

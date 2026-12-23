@@ -17,9 +17,12 @@ from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from jarvis.config.schemas import Sandbox
+from jarvis.mail.passes import MailPass, MailPasses
 from jarvis.tools.model import FilterContext, Profile, Target, ToolCall
 from jarvis.tools.names import (
     CALENDAR_CREATE_EVENT,
+    GMAIL_GET_MESSAGE,
+    GMAIL_LIST_LABELS,
     GMAIL_SEARCH_THREADS,
     NOTION_CREATE_DATABASE,
     NOTION_CREATE_PAGES,
@@ -28,6 +31,9 @@ from jarvis.tools.names import (
 )
 from jarvis.tools.responses import (
     calendar_event_id,
+    gmail_labels,
+    gmail_message_metadata,
+    gmail_messages_read,
     gmail_search_ids,
     notion_ancestor_ids,
     notion_created_ids,
@@ -68,10 +74,12 @@ _CREATIONS: Mapping[str, tuple[Extractor, Callable[[Any], list[str] | None], str
 # Search operators that could bring in threads outside the label: OR, NOT, groups.
 _UNSAFE_QUERY = re.compile(r"\b(?:OR|NOT)\b|[(){}]", re.IGNORECASE)
 
-# Production observes Notion tools only (D-064); calendar and Gmail stay staging-only.
+# Production observes Notion tools (D-064) and, while a mail pass is open, the Gmail reads of that
+# pass (D-079, D-086, in both profiles). Calendar and the sandbox Gmail search stay staging-only.
 _NOTION_TOOLS = frozenset(
     {NOTION_CREATE_PAGES, NOTION_CREATE_DATABASE, NOTION_FETCH, NOTION_QUERY_DATA_SOURCES}
 )
+_MAIL_PASS_READS = frozenset({GMAIL_SEARCH_THREADS, GMAIL_GET_MESSAGE, GMAIL_LIST_LABELS})
 
 
 def _normalized_root(value: str | None) -> str | None:
@@ -92,9 +100,11 @@ class Provenance:
         *,
         production_root: str | None = None,
         production_observed: ObservedResourceStore | None = None,
+        mail_passes: MailPasses | None = None,
     ) -> None:
         self._sandbox = sandbox
         self._observed = observed
+        self._mail_passes = mail_passes
         self._roots: dict[Profile, str | None] = {
             "staging": _normalized_root(sandbox.notion_root if sandbox is not None else None),
             "production": _normalized_root(production_root),
@@ -115,6 +125,10 @@ class Provenance:
         if self._is_fixed(target):
             return True
         return self._observed.has(target.kind, target.id)
+
+    def open_mail_pass(self) -> MailPass | None:
+        """The open mail pass (D-079), or None when no triage pass is running."""
+        return None if self._mail_passes is None else self._mail_passes.current()
 
     def is_production_destination(self, target: Target) -> bool:
         """True if a Notion destination is inside the production tree (D-064).
@@ -138,7 +152,7 @@ class Provenance:
         profile = context.profile
         if profile not in self._stores:
             return
-        if profile == "production" and call.name not in _NOTION_TOOLS:
+        if profile == "production" and call.name not in _NOTION_TOOLS | _MAIL_PASS_READS:
             return
         if call.name in _CREATIONS:
             self._observe_creation(call, response, profile)
@@ -150,6 +164,10 @@ class Provenance:
             self._observe_notion_query(call, response, profile)
         elif call.name == GMAIL_SEARCH_THREADS and profile == "staging":
             self._observe_gmail_search(call, response)
+        if call.name in _MAIL_PASS_READS:
+            # The reads of an open mail pass fill it in both profiles (D-079). In staging the
+            # pass keeps the label photo of each message, so a chat trash stays undoable (D-086).
+            self._observe_mail_pass_read(call, response)
 
     # ---- private ------------------------------------------------------------
 
@@ -242,6 +260,22 @@ class Provenance:
             self._observed.add("gmail_thread", thread_id, call.name)
         for message_id in message_ids:
             self._observed.add("gmail_message", message_id, call.name)
+
+    def _observe_mail_pass_read(self, call: ToolCall, response: Any) -> None:
+        """Feed the open pass with what this read returned (D-079). With no open pass, nothing."""
+        mail_pass = self.open_mail_pass()
+        if mail_pass is None:
+            return
+        if call.name == GMAIL_SEARCH_THREADS:
+            read = gmail_messages_read(response)
+            if read is not None:
+                mail_pass.observe(read.messages)
+        elif call.name == GMAIL_GET_MESSAGE:
+            message = gmail_message_metadata(response)
+            if message is not None:
+                mail_pass.observe([message])
+        else:
+            mail_pass.resolve_labels(gmail_labels(response))
 
     def _scoped_to_sandbox_label(self, query: str) -> bool:
         if self._sandbox is None:

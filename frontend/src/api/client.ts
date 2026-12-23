@@ -5,6 +5,16 @@
 import type { QuotaPayload } from "../events/schema";
 import { parseDatesData, type DatesData } from "../dates/model";
 import { parseNewsData, type NewsData } from "../news/model";
+import {
+  parseCleanupData,
+  parseCleanupPage,
+  parseMailSummary,
+  type CleanupAction,
+  type CleanupCategory,
+  type CleanupData,
+  type CleanupPage,
+  type MailSummary,
+} from "../mail/model";
 import { parseTodosData, type TodoStatus, type TodosData } from "../todos/model";
 
 export const TOKEN_HEADER = "X-Jarvis-Token";
@@ -26,7 +36,16 @@ export interface ActionOut {
   updated_at: string;
   expires_at: string | null;
   undoable: boolean;
+  /** A question's fields (D-082): plain text only. Absent or null for every other action. */
+  sender?: string | null;
+  subject?: string | null;
+  snippet?: string | null;
+  options?: string[] | null;
+  answer?: string | null;
 }
+
+/** The three answers to a doubtful mail (D-082). */
+export type QuestionAnswer = "important" | "informational" | "junk";
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -39,6 +58,8 @@ export interface ApiClient {
   undoAction(actionId: number): Promise<AcceptedOut>;
   acceptAction(actionId: number): Promise<AcceptedOut>;
   rejectAction(actionId: number): Promise<AcceptedOut>;
+  /** POST /actions/{id}/answer: answers a doubtful mail (D-082). */
+  answerAction(actionId: number, answer: QuestionAnswer): Promise<AcceptedOut>;
   refreshTodos(): Promise<AcceptedOut>;
   getTodos(): Promise<TodosData>;
   setTodoStatus(todoId: string, status: TodoStatus): Promise<void>;
@@ -49,6 +70,29 @@ export interface ApiClient {
   refreshDates(): Promise<AcceptedOut>;
   getNews(): Promise<NewsData>;
   refreshNews(): Promise<AcceptedOut>;
+  /** GET /mail: the counts of the last triage pass (plan phase 4). */
+  getMail(): Promise<MailSummary>;
+  /** GET /mail/cleanup: each category's run, counts, approval, results and batches. */
+  getMailCleanup(): Promise<CleanupData>;
+  /** GET /mail/cleanup/{category}/messages: one page of a category, optionally by action. */
+  getCleanupMessages(
+    category: CleanupCategory,
+    query: { action?: CleanupAction; offset: number; limit: number },
+  ): Promise<CleanupPage>;
+  /** POST /mail/cleanup/simulate: starts or resumes the simulation (writes nothing in Gmail). */
+  simulateCleanup(category: CleanupCategory): Promise<AcceptedOut>;
+  /** POST /mail/cleanup/{category}/exclude: excludes or includes messages of a simulated run. */
+  excludeCleanupMessages(
+    category: CleanupCategory,
+    ids: string[],
+    excluded: boolean,
+  ): Promise<{ changed: number }>;
+  /** POST /mail/cleanup/{category}/approve: freezes the counts the user sees (D-088). */
+  approveCleanup(category: CleanupCategory): Promise<CleanupData>;
+  /** POST /mail/cleanup/{category}/execute: runs the approved run, or resumes it. */
+  executeCleanup(category: CleanupCategory): Promise<AcceptedOut>;
+  /** POST /mail/cleanup/batches/{batch_id}/undo: undoes every action of one batch (D-086). */
+  undoCleanupBatch(batchId: string): Promise<AcceptedOut>;
 }
 
 /** The code of a refusal that has one (e.g. `todos_writes_blocked`, D-028). */
@@ -137,6 +181,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     undoAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/undo`),
     acceptAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/accept`),
     rejectAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/reject`),
+    answerAction: (id, answer) => request<AcceptedOut>("POST", `/actions/${id}/answer`, { answer }),
     refreshTodos: () => request<AcceptedOut>("POST", "/todos/refresh"),
     async getTodos() {
       return parseTodosData(await request<unknown>("GET", "/todos"));
@@ -153,6 +198,32 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return parseNewsData(await request<unknown>("GET", "/news"));
     },
     refreshNews: () => request<AcceptedOut>("POST", "/news/refresh"),
+    async getMail() {
+      return parseMailSummary(await request<unknown>("GET", "/mail"));
+    },
+    async getMailCleanup() {
+      return parseCleanupData(await request<unknown>("GET", "/mail/cleanup"));
+    },
+    async getCleanupMessages(category, query) {
+      const params = new URLSearchParams();
+      if (query.action !== undefined) {
+        params.set("action", query.action);
+      }
+      params.set("offset", String(query.offset));
+      params.set("limit", String(query.limit));
+      const path = `/mail/cleanup/${category}/messages?${params.toString()}`;
+      return parseCleanupPage(await request<unknown>("GET", path));
+    },
+    simulateCleanup: (category) =>
+      request<AcceptedOut>("POST", "/mail/cleanup/simulate", { category }),
+    excludeCleanupMessages: (category, ids, excluded) =>
+      request<{ changed: number }>("POST", `/mail/cleanup/${category}/exclude`, { ids, excluded }),
+    async approveCleanup(category) {
+      return parseCleanupData(await request<unknown>("POST", `/mail/cleanup/${category}/approve`));
+    },
+    executeCleanup: (category) => request<AcceptedOut>("POST", `/mail/cleanup/${category}/execute`),
+    undoCleanupBatch: (batchId) =>
+      request<AcceptedOut>("POST", `/mail/cleanup/batches/${encodeURIComponent(batchId)}/undo`),
   };
 }
 

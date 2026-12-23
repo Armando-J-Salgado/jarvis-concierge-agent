@@ -3,12 +3,13 @@
 Timestamps are stored as ISO 8601 strings in UTC and returned as aware ``datetime``.
 """
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-ActionType = Literal["executed", "proposed"]
+ActionType = Literal["executed", "proposed", "question"]
 ActionStatus = Literal[
     "pending",
     "done",
@@ -18,6 +19,8 @@ ActionStatus = Literal[
     "rejected",
     "expired",
     "failed",
+    "answered",
+    "dismissed",
 ]
 QueueStatus = Literal["pending", "syncing", "done", "failed"]
 
@@ -54,22 +57,45 @@ class ActionRecord:
     # inverse is a single delete; NULL on every other action.
     calendar_id: str | None = None
     event_id: str | None = None
+    # A question (D-082, D-087): the mail it asks about and what the user can answer. Shown as
+    # plain text only; NULL on every other action.
+    message_id: str | None = None
+    sender: str | None = None
+    subject: str | None = None
+    snippet: str | None = None
+    options: tuple[str, ...] | None = None
+    answer: str | None = None
+    # The inbox cleanup batch that wrote this action (plan phase 4, § 7); NULL on every other one.
+    batch_id: str | None = None
 
 
 _INSERT_ACTION = (
     "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, calendar_id, event_id) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "created_at, updated_at, expires_at, calendar_id, event_id, message_id, sender, subject, "
+    "snippet, options_json, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 _ACTION_COLUMNS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
-    "created_at, updated_at, expires_at, reason, calendar_id, event_id FROM actions"
+    "created_at, updated_at, expires_at, reason, calendar_id, event_id, message_id, sender, "
+    "subject, snippet, options_json, answer, batch_id FROM actions"
 )
 _SELECT_ACTION = f"{_ACTION_COLUMNS} WHERE id = ?"
 _SELECT_ACTIONS_BY_STATUS = f"{_ACTION_COLUMNS} WHERE status = ? ORDER BY id"
+_SELECT_ACTIONS_BY_BATCH = f"{_ACTION_COLUMNS} WHERE batch_id = ? ORDER BY id"
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
 _TRANSITION_ACTION = (
     "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
+)
+_TRANSITION_ANSWERED = (
+    "UPDATE actions SET status = ?, reason = ?, answer = ?, updated_at = ? "
+    "WHERE id = ? AND status = ?"
+)
+_ANNOTATE_PENDING = (
+    "UPDATE actions SET reason = ?, updated_at = ? WHERE id = ? AND status = 'pending'"
+)
+_PENDING_QUESTION = (
+    f"{_ACTION_COLUMNS} WHERE type = 'question' AND status = 'pending' AND message_id = ? "
+    "ORDER BY id LIMIT 1"
 )
 _SET_ACTION_INVERSE = (
     "UPDATE actions SET inverse_json = ?, calendar_id = ?, event_id = ?, updated_at = ? "
@@ -93,6 +119,12 @@ class ActionsRepository:
         expires_at: datetime | None = None,
         calendar_id: str | None = None,
         event_id: str | None = None,
+        message_id: str | None = None,
+        sender: str | None = None,
+        subject: str | None = None,
+        snippet: str | None = None,
+        options: tuple[str, ...] | None = None,
+        batch_id: str | None = None,
     ) -> ActionRecord:
         now = _now()
         cursor = self._conn.execute(
@@ -109,6 +141,12 @@ class ActionsRepository:
                 _iso(expires_at) if expires_at is not None else None,
                 calendar_id,
                 event_id,
+                message_id,
+                sender,
+                subject,
+                snippet,
+                json.dumps(list(options)) if options is not None else None,
+                batch_id,
             ),
         )
         action_id = cursor.lastrowid
@@ -123,9 +161,23 @@ class ActionsRepository:
         row = self._conn.execute(_SELECT_ACTION, (action_id,)).fetchone()
         return _to_action(row) if row is not None else None
 
+    def list_by_batch(self, batch_id: str) -> list[ActionRecord]:
+        rows = self._conn.execute(_SELECT_ACTIONS_BY_BATCH, (batch_id,)).fetchall()
+        return [_to_action(row) for row in rows]
+
     def list_by_status(self, status: ActionStatus) -> list[ActionRecord]:
         rows = self._conn.execute(_SELECT_ACTIONS_BY_STATUS, (status,)).fetchall()
         return [_to_action(row) for row in rows]
+
+    def pending_question_for(self, message_id: str) -> ActionRecord | None:
+        """The pending question about one message, if there is one (no duplicates, D-082)."""
+        row = self._conn.execute(_PENDING_QUESTION, (message_id,)).fetchone()
+        return _to_action(row) if row is not None else None
+
+    def annotate_pending(self, action_id: int, reason: str) -> bool:
+        """Note the reason of a failed attempt on a pending action, without changing its status."""
+        cursor = self._conn.execute(_ANNOTATE_PENDING, (reason, _iso(_now()), action_id))
+        return cursor.rowcount == 1
 
     def set_status(self, action_id: int, status: ActionStatus) -> bool:
         cursor = self._conn.execute(_UPDATE_ACTION_STATUS, (status, _iso(_now()), action_id))
@@ -137,13 +189,22 @@ class ActionsRepository:
         expected: ActionStatus,
         new: ActionStatus,
         reason: str | None = None,
+        *,
+        answer: str | None = None,
     ) -> bool:
         """Compare-and-set: change the status only if it is still ``expected``.
 
         One UPDATE with the condition in its WHERE clause, so the check and the change are
-        atomic. The reason is stored with the new status (NULL when none is given). Returns
-        False when the action is missing or its status differs.
+        atomic. The reason is stored with the new status (NULL when none is given). ``answer``
+        is the user's answer to a question. Returns False when the action is missing or its
+        status differs.
         """
+        if answer is not None:
+            cursor = self._conn.execute(
+                _TRANSITION_ANSWERED,
+                (new, reason, answer, _iso(_now()), action_id, expected),
+            )
+            return cursor.rowcount == 1
         cursor = self._conn.execute(
             _TRANSITION_ACTION, (new, reason, _iso(_now()), action_id, expected)
         )
@@ -179,7 +240,20 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         reason=str(row["reason"]) if row["reason"] is not None else None,
         calendar_id=row["calendar_id"],
         event_id=row["event_id"],
+        message_id=row["message_id"],
+        sender=row["sender"],
+        subject=row["subject"],
+        snippet=row["snippet"],
+        options=_options_of(row["options_json"]),
+        answer=row["answer"],
+        batch_id=row["batch_id"],
     )
+
+
+def _options_of(raw: str | None) -> tuple[str, ...] | None:
+    if raw is None:
+        return None
+    return tuple(str(item) for item in json.loads(raw))
 
 
 # ---- observed resources (staging provenance, D-043) --------------------------

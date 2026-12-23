@@ -19,7 +19,7 @@ The fake never reads a real connector and never touches the Agent SDK.
 """
 
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -176,9 +176,11 @@ class FakeBrain:
         *,
         on_executed: OnExecuted | None = None,
         local_handlers: LocalHandlers | None = None,
+        on_quota: Callable[[QuotaInfo], None] | None = None,
     ) -> None:
         self._dir = cassette_dir
         self._gate = ToolGate(tool_filter, provenance, on_executed=on_executed)
+        self._on_quota = on_quota
         # Keyed by the full name the model sees (``mcp__jarvis__<name>``), as the filter does.
         self._local: dict[str, Any] = {
             LOCAL_PREFIX + name: handler for name, handler in (local_handlers or {}).items()
@@ -198,7 +200,7 @@ class FakeBrain:
         async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
             collector = ExactCollector(batch)
             request = exact_batch_request(batch, context)
-            await drain_exact(self._turn(request, collector), timeout)
+            await drain_exact(self._turn(request, collector), timeout, on_quota=self._on_quota)
             return collector.results()
 
         return await run_missing_once_more(calls, once)
@@ -245,7 +247,9 @@ class FakeBrain:
             yield Error(kind="no_cassette", message="no cassette matches this order")
             return
 
-        budget = ExactBudget(request.exact_calls) if request.exact_calls else None
+        budget = (
+            ExactBudget(request.exact_calls, undo=request.undo) if request.exact_calls else None
+        )
         ctx = FilterContext(context=request.context, profile=profile, exact_budget=budget)
         for step in steps:
             if step.text is not None:
