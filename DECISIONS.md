@@ -593,3 +593,11 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Guardado:** cada resumen queda en SQLite con su texto, sus secciones, `fallback`, la fecha y la cuota antes y después (5 h y 7 días).
   - **Uno a la vez:** `POST /summary` responde 409 si hay uno en curso.
   - **Medición:** la medición real del cierre de la fase 5 se registra en este archivo.
+
+### D-098 · Consumo de cuota de un resumen diario (medición real)
+2026-12-23 · Decidió: Claude (medición pedida por el plan general) · Estado: vigente
+- Decisión: Queda registrado el consumo medido en production con el cerebro real (plan Pro, cuenta personal):
+  - **Resumen completo** (relee calendario, Notion y correo nuevo, con las 8 búsquedas de noticias, el triage de un correo y la redacción en Sonnet): unos 2 puntos de la ventana de 5 h (13 % → 15 %) y 1 punto de la semanal (18 % → 19 %). El "antes" es la lectura de la statusline justo antes, sin otros agentes corriendo. Tardó 79 s, con 349 palabras y sin respaldo.
+  - **Resumen con las noticias reusadas** (D-092): menos de 1 punto de la ventana de 5 h (15 % → 15 %). Tardó 45 s, con 339 palabras y sin respaldo.
+  - **En staging:** 436 palabras en 95 s, sin respaldo.
+- Consecuencia: un resumen al día cuesta poco frente a la ventana de 5 h. Por ahora no hace falta cambiar D-092.

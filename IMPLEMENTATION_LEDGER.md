@@ -8,10 +8,10 @@ Fase activa: 5 — Resumen diario (plan `docs/Plans/PHASE_5_resumen-diario.md`, 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Resumen en el backend | terminada | Coder | `feature/resumen-backend` | #58 | 2026-12-23 | Smoke real en staging: 436 palabras, 5 secciones en orden, sin respaldo, 95 s; la inyección no aparece entre los importantes; sandbox restaurado. La cuota "antes" sale nula en el primer resumen tras arrancar |
-| 2 · Dashboard y e2e | en revisión | Coder | `feature/resumen-dashboard` | — | 2026-12-23 | Botón activo, vista "Summary" con las cinco secciones, enlaces seguros de titulares (la URL no llega al modelo) y lista de informativos; e2e fase 5 17/17, con el spec del resumen en un proyecto aparte |
-| 3 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
+| 2 · Dashboard y e2e | terminada | Coder | `feature/resumen-dashboard` | #59 | 2026-12-23 | Botón activo, vista "Summary" con las cinco secciones, enlaces seguros de titulares (la URL no llega al modelo) y lista de informativos; e2e fase 5 17/17, con el spec del resumen en un proyecto aparte |
+| 3 · Cierre de la fase | en curso | Orchestrator + Reviewer | `feature/cierre-fase-5` | — | 2026-12-23 | Resumen real en production: 349 palabras, cinco secciones en orden, 79 s; cuota registrada en D-098. Falta el Reviewer |
 
-Cuota al 2026-12-23 ~00:20: 5 h ~5 % · semanal 17 %.
+Cuota al 2026-12-23: 5 h ~15 % · semanal 19 %.
 
 ## Bloqueos y dudas abiertas
 

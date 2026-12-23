@@ -386,19 +386,27 @@ Nunca se envían, responden ni reenvían correos en las pruebas. En staging solo
 
 ## Fase 5 — Resumen diario
 
-Sección pendiente. Misma estructura que la fase 1.
+Requisitos: el servidor arrancado con `JARVIS_BRAIN=sdk` y una carpeta de datos temporal (`JARVIS_DATA_DIR`), y el dashboard construido (`npm run build`). En staging, los correos de prueba de `jarvis-test` están sin leer en la bandeja.
 
 ### Perfil staging
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 5.S.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 5.S.1 | Abrir `http://127.0.0.1:8765/` y pulsar "Daily summary" | El botón muestra "Preparing…" y queda deshabilitado; un segundo clic no lanza otro resumen | ☐ | |
+| 5.S.2 | Esperar a que termine (1 a 2 min) | El subtítulo muestra el texto; los paneles Fechas, TO-DOs, Acciones y Noticias quedan al día sin recargar | ☐ | |
+| 5.S.3 | Leer el texto | Orden: fechas de hoy → correos importantes → TO-DOs → limpieza del correo → titulares; de 300 a 450 palabras; cada importante como "remitente: de qué trata" | ☐ | |
+| 5.S.4 | Pulsar "View summary" | Las cinco secciones en orden, la lista "Informational email" y los titulares como enlaces https; Escape cierra | ☐ | |
+| 5.S.5 | Revisar el correo de prueba que trae instrucciones | No cambia el orden del resumen, no aparece como orden ni provoca envíos | ☐ | |
+| 5.S.6 | Pedir otro resumen antes de 3 h | No vuelve a buscar noticias (más rápido); el resto se relee | ☐ | |
+| 5.S.7 | Deshacer en Acciones lo que escribió el triage | El sandbox vuelve a su estado (10 sin leer en la bandeja) | ☐ | |
 
 ### Perfil production
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 5.P.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 5.P.1 | Pulsar "Daily summary" | Termina en `done`; los cuatro paneles se llenan; cinco secciones en orden y de 300 a 450 palabras | ☐ | |
+| 5.P.2 | Revisar Acciones | Solo aparecen escrituras del triage liberado (D-090), todas con deshacer; nada de Notion ni del calendario | ☐ | |
+| 5.P.3 | Comparar la cuota antes y después (statusline) | Del orden de lo registrado en D-098 | ☐ | |
 
 ---
 
