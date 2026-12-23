@@ -141,3 +141,74 @@ describe("ActionsPanel questions (D-082)", () => {
     expect(screen.getByRole("button", { name: "Junk: Una consulta rápida" })).toBeTruthy();
   });
 });
+
+describe("ActionsPanel mail actions and Keep (D-091)", () => {
+  const mail = (overrides: Partial<ActionOut>): ActionOut =>
+    action({
+      id: 10,
+      description: "Moved to trash",
+      sender: "PedidosYa",
+      subject: "¿Regalo de último momento?",
+      mail_reason: "Promotions",
+      undoable: true,
+      ...overrides,
+    });
+
+  it("shows a mail action as verb, sender, subject and reason, as plain text", async () => {
+    renderPanel([mail({ id: 11, subject: "<b>Factura</b>" })]);
+
+    const line = await screen.findByText(
+      "Moved to trash · PedidosYa — <b>Factura</b> · Promotions",
+    );
+    expect(line.querySelector("b")).toBeNull();
+  });
+
+  it("shows a mail action from before D-091 with its generic description", async () => {
+    renderPanel([action({ id: 12, description: "Moved a message to the trash", undoable: true })]);
+
+    expect(await screen.findByText("Moved a message to the trash")).toBeTruthy();
+  });
+
+  it("offers Keep on a done undoable action, named with its context, and sends it", async () => {
+    const api = renderPanel([mail({ id: 13 })]);
+
+    const keep = await screen.findByRole("button", {
+      name: "Keep: Moved to trash · PedidosYa — ¿Regalo de último momento? · Promotions",
+    });
+    fireEvent.click(keep);
+
+    await waitFor(() => expect(api.keepAction).toHaveBeenCalledWith(13));
+    expect(api.undoAction).not.toHaveBeenCalled();
+  });
+
+  it("offers no Keep on a question, a proposal, an undone or a not undoable action", async () => {
+    renderPanel([
+      question({ id: 20 }),
+      action({ id: 21, status: "pending", type: "proposed", description: "Delete a project" }),
+      action({ id: 22, status: "undone", description: "Undone move", undoable: false }),
+      action({ id: 23, description: "Not undoable", undoable: false }),
+    ]);
+
+    await screen.findByText("Undone move");
+    expect(screen.queryByRole("button", { name: /^Keep/ })).toBeNull();
+  });
+
+  it("offers Keep all with the count of keepable actions, and answers how many were kept", async () => {
+    const api = renderPanel([
+      mail({ id: 30 }),
+      mail({ id: 31, subject: "Otra" }),
+      question({ id: 32 }),
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Keep all: 2 actions shown" }));
+
+    await waitFor(() => expect(api.keepAllActions).toHaveBeenCalledTimes(1));
+  });
+
+  it("hides Keep all when no action can be kept", async () => {
+    renderPanel([question({ id: 40 })]);
+
+    await screen.findByText("Una consulta rápida");
+    expect(screen.queryByRole("button", { name: /^Keep all/ })).toBeNull();
+  });
+});

@@ -6,6 +6,8 @@ El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion.
 
 **Preguntas de correo en Acciones** (`src/components/ActionsPanel.tsx`, fase 4, D-082 y D-087): cada correo dudoso del triage aparece como pregunta, con remitente, asunto y fragmento como texto plano (nunca HTML ni enlaces automáticos), y tres botones: **Important**, **Informational** y **Junk** (`POST /actions/{id}/answer`). Responder ejecuta la acción con deshacer y crea una propuesta de regla ("Add to junk: sender ...") con **Accept** y **Reject**, como las demás propuestas.
 
+**Acciones de correo con contexto y Keep** (`src/components/ActionsPanel.tsx`, `src/components/describeAction.ts`, D-091): cada acción de correo ejecutada se lee como texto plano `verbo · remitente — asunto · motivo`, por ejemplo `Moved to trash · PedidosYa — ¿Regalo de último momento? · Promotions`. Sin remitente (acciones anteriores o del chat), se muestra la descripción de siempre. **Keep** (`POST /actions/{id}/keep`, nombre accesible "Keep: <texto>") da por buena una acción ejecutada que se puede deshacer: sale del panel y ya no se deshace. **Keep all** (`POST /actions/keep-all`, en la parte superior del panel, cuando hay al menos una) hace lo mismo con todas las visibles y no toca preguntas ni propuestas. Ninguno llama a un conector.
+
 **Panel de Fechas** (`src/components/DatesPanel.tsx`, modelo en `src/dates/`; plan § 7, D-067): los 7 días desde hoy agrupados por día en la zona del calendario principal (no la del navegador): "Today", "Tomorrow" y luego el día de la semana con la fecha; los de todo el día primero en su día; los de hoy que ya terminaron, atenuados; el nombre del calendario solo si no es el principal; botón **Meet** si hay enlace; un aviso por calendario que no se pudo leer. Vacío: "No events in the next 7 days". Al abrir carga `GET /dates` (solo caché); **Refresh** (`POST /dates/refresh`) lee Google Calendar, con su estado "Reading…", "updated X min ago" o el error de su panel. Las escrituras y los deshacer llegan por el evento `panel` y se ven al instante.
 
 **Panel de Noticias** (`src/components/NewsPanel.tsx`, modelo en `src/news/`; plan § 6 y § 7, D-066, D-069): los titulares agrupados por tema, en el orden del archivo de intereses; cada titular es un enlace con su dominio al lado; un tema con error muestra su aviso sin afectar a los demás. Sin leer: "News not read yet. Press Refresh.". Al abrir carga `GET /news`; **Refresh** (`POST /news/refresh`) es la única forma de buscar.
@@ -84,6 +86,8 @@ npx eslint .
 npx tsc --noEmit
 npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, Fechas, Noticias, correo y limpieza, barra de órdenes, proveedor
 ```
+
+Tests de las acciones de correo y Keep (desde `frontend/`): `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts`.
 
 Tests de la limpieza de la bandeja (desde `frontend/`): `npx vitest run src/mail src/components/CleanupView.test.tsx src/components/Dashboard.test.tsx`.
 

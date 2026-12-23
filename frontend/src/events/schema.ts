@@ -29,6 +29,10 @@ export interface ActionPayload {
   capability: string;
   description: string;
   reason: string | null;
+  /** A mail action's sender, subject and reason of its decision (D-091): plain text, or null. */
+  sender?: string | null;
+  subject?: string | null;
+  mail_reason?: string | null;
 }
 
 export interface QuotaPayload {
@@ -107,7 +111,10 @@ const PAYLOAD_GUARDS: Record<EventType, Guard> = {
     isString(p["status"]) &&
     isString(p["capability"]) &&
     isString(p["description"]) &&
-    isNullable(isString)(p["reason"]),
+    isNullable(isString)(p["reason"]) &&
+    (p["sender"] === undefined || isNullable(isString)(p["sender"])) &&
+    (p["subject"] === undefined || isNullable(isString)(p["subject"])) &&
+    (p["mail_reason"] === undefined || isNullable(isString)(p["mail_reason"])),
   quota: (p) =>
     isRecord(p) &&
     isNullable(isNumber)(p["five_hour_pct"]) &&
