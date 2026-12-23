@@ -8,7 +8,7 @@ const MAX_LENGTH = 4000;
 /** The order bar (D-021): sends the text to POST /command. The answer comes on the WebSocket. */
 export function CommandBar() {
   const api = useApi();
-  const { state } = useDashboard();
+  const { state, dispatch } = useDashboard();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -31,6 +31,7 @@ export function CommandBar() {
     }
     setSending(true);
     setSendError(null);
+    dispatch({ type: "order-sent", spoken: null });
     api
       .postCommand(order)
       .then(() => {

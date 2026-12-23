@@ -52,12 +52,29 @@ describe("dashboardReducer: status and text", () => {
     expect(state.reply).toBe("Hola Jarvis");
   });
 
-  it("starts a new reply when a different order begins", () => {
+  it("starts a new reply when the text of a different order arrives", () => {
     const first = apply(initialState("open"), event("text", { delta: "old" }, "c1"));
     const next = apply(first, event("status", { state: "queued", position: 1 }, "c2"));
 
-    expect(next.reply).toBe("");
-    expect(apply(next, event("text", { delta: "new" }, "c2")).reply).toBe("new");
+    expect(apply(next, event("text", { delta: "new" }, "c2"))).toMatchObject({
+      reply: "new",
+      replyCommandId: "c2",
+    });
+  });
+
+  it("keeps the reply on the screen when a background job changes the status", () => {
+    const answered = apply(initialState("open"), event("text", { delta: "Done." }, "c1"));
+
+    const busy = apply(answered, event("status", { state: "thinking", position: null }, "c9"));
+
+    expect(busy).toMatchObject({ reply: "Done.", replyCommandId: "c1" });
+    expect(busy.status).toEqual({ state: "thinking", position: null });
+  });
+
+  it("keeps the reply when the status goes back to idle", () => {
+    const answered = apply(initialState("open"), event("text", { delta: "Done." }, "c1"));
+
+    expect(apply(answered, event("status", { state: "idle", position: null }, "c1")).reply).toBe("Done.");
   });
 
   it("clears the previous error when a new order is queued", () => {
@@ -67,6 +84,35 @@ describe("dashboardReducer: status and text", () => {
     );
 
     expect(apply(failed, event("status", { state: "queued", position: 1 }, "c2")).error).toBeNull();
+  });
+});
+
+describe("dashboardReducer: an order sent", () => {
+  it("clears the reply and the error, and counts the order", () => {
+    const answered = apply(
+      initialState("open"),
+      event("text", { delta: "Old answer." }, "c1"),
+      event("error", { kind: "internal_error", message: "boom" }, "c1"),
+    );
+
+    const next = dashboardReducer(answered, { type: "order-sent", spoken: null });
+
+    expect(next).toMatchObject({ reply: "", replyCommandId: null, error: null, ordersSent: 1, spokenOrder: null });
+  });
+
+  it("keeps the spoken order text and counts each order once more", () => {
+    const first = dashboardReducer(initialState("open"), { type: "order-sent", spoken: "open my mail" });
+    const second = dashboardReducer(first, { type: "order-sent", spoken: "what is next" });
+
+    expect(second).toMatchObject({ spokenOrder: "what is next", ordersSent: 2 });
+  });
+
+  it("clears the reply and the spoken order when a summary starts", () => {
+    const answered = apply(initialState("open"), event("text", { delta: "Old." }, "c1"));
+
+    const next = dashboardReducer(answered, { type: "summary-starting" });
+
+    expect(next).toMatchObject({ summaryStarting: true, reply: "", replyCommandId: null, spokenOrder: null, ordersSent: 1 });
   });
 });
 

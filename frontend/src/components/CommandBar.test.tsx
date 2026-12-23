@@ -7,10 +7,10 @@ import { initialState, type DashboardState } from "../state/reducer";
 import { fakeApi } from "../test/fakeApi";
 import { CommandBar } from "./CommandBar";
 
-function tree(api: ApiClient, state: DashboardState): ReactElement {
+function tree(api: ApiClient, state: DashboardState, dispatch = vi.fn()): ReactElement {
   return (
     <ApiContext.Provider value={api}>
-      <DashboardContext.Provider value={{ state, dispatch: vi.fn() }}>
+      <DashboardContext.Provider value={{ state, dispatch }}>
         <CommandBar />
       </DashboardContext.Provider>
     </ApiContext.Provider>
@@ -22,6 +22,18 @@ function renderBar(api: ApiClient = fakeApi(), state: DashboardState = initialSt
 }
 
 describe("CommandBar", () => {
+  it("tells the dashboard an order is sent before it goes to POST /command", () => {
+    const dispatch = vi.fn();
+    const api = fakeApi();
+    render(tree(api, initialState("open"), dispatch));
+
+    fireEvent.change(screen.getByLabelText("Order for Jarvis"), { target: { value: "hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(dispatch).toHaveBeenCalledWith({ type: "order-sent", spoken: null });
+    expect(api.postCommand).toHaveBeenCalledWith("hola");
+  });
+
   it("sends the trimmed order to POST /command", async () => {
     const api = fakeApi();
     renderBar(api);
