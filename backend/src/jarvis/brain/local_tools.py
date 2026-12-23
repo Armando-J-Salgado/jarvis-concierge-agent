@@ -148,6 +148,12 @@ _SPECS: tuple[_Spec, ...] = (
         },
     ),
     _Spec(
+        "summary_run",
+        "Ask for the daily summary: it reads today's calendar, TO-DOs, mail and news again, and "
+        "its text is shown when it is done. It is scheduled after this order; answer now.",
+        _OBJECT_SCHEMA,
+    ),
+    _Spec(
         "mail_classes",
         "Give the class of each message of the classification batch in progress. Only for the "
         "mail classification; it writes nothing in Gmail.",

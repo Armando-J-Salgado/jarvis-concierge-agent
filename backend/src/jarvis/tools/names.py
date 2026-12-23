@@ -65,6 +65,9 @@ MAIL_TRIAGE = f"{LOCAL_PREFIX}mail_triage"
 # the chat context admits it; an email never reaches it.
 MAIL_RULE_PROPOSE = f"{LOCAL_PREFIX}mail_rule_propose"
 
+# The daily summary (phase 5, D-095, D-097): schedules the summary after the order in progress.
+SUMMARY_RUN = f"{LOCAL_PREFIX}summary_run"
+
 LOCAL_TOOL_NAMES: tuple[str, ...] = (
     TODOS_LIST,
     TODO_SET_STATUS,
@@ -78,4 +81,5 @@ LOCAL_TOOL_NAMES: tuple[str, ...] = (
     MAIL_READ,
     MAIL_TRIAGE,
     MAIL_RULE_PROPOSE,
+    SUMMARY_RUN,
 )

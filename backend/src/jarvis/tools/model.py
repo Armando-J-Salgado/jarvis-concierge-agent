@@ -35,6 +35,8 @@ class Context(StrEnum):
     EXACT = "exact"
     # Classification of mail metadata (D-080): only the ``mail_classes`` tool passes.
     MAIL = "mail"
+    # The wording of the daily summary (D-095): the model writes text and runs no tool at all.
+    SUMMARY = "summary"
 
 
 TargetKind = Literal[
