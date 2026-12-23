@@ -569,7 +569,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: Una frase por correo importante, "remitente: de qué trata", escrita con el asunto y el fragmento. Nunca se usa el cuerpo completo.
 
 ### D-094 · La limpieza del rezago va después de la fase 5
-2026-12-23 · Decidió: usuario · Estado: vigente
+2026-12-23 · Decidió: usuario · Estado: reemplazada por D-099
 - Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
 
 ### D-095 · El resumen se arma en código y el modelo solo redacta
@@ -601,3 +601,28 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Resumen con las noticias reusadas** (D-092): menos de 1 punto de la ventana de 5 h (15 % → 15 %). Tardó 45 s, con 339 palabras y sin respaldo.
   - **En staging:** 436 palabras en 95 s, sin respaldo.
 - Consecuencia: un resumen al día cuesta poco frente a la ventana de 5 h. Por ahora no hace falta cambiar D-092.
+
+### D-099 · La limpieza del rezago va después de la fase 7
+2026-12-23 · Decidió: usuario · Estado: vigente · Reemplaza a D-094
+- Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 7, antes de lo avanzado (fase 8), por categoría y con la aprobación de cada simulacro.
+
+### D-100 · Jarvis habla siempre y lee el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Toda respuesta de Jarvis se dice en voz alta, también las de órdenes escritas. Un botón de silencio corta el audio y se recuerda. El resumen diario se lee en voz alta al terminar; se puede detener, y el subtítulo avanza con la voz.
+
+### D-101 · Referencias visuales de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: La esfera toma ideas de cuatro referencias del usuario:
+  - **`jarvis-ai-orb-web-animation`** (la principal): partículas sobre una esfera de Fibonacci, núcleo con efecto Fresnel, anillos, filamentos, brillo aditivo y estados con transición suave;
+  - **"Particle Orb" de CodePen:** partículas en órbita;
+  - **"Particle Sphere Repel" de Scrollhaus:** partículas que se apartan del cursor;
+  - **"AI Voice Command Ripple" de CodeShack:** ondas que se expanden al escuchar; además, la esfera se expande con el volumen.
+- La esfera es original: código propio, sin copiar código y sin la representación de J.A.R.V.I.S. de Marvel.
+
+### D-102 · Colores de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Por defecto, verde neón con aqua. Se configuran desde un selector en el dashboard con dos colores y presets; se guardan en la PC y se aplican al instante.
+
+### D-103 · La esfera reacciona al cursor de forma sutil
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Las partículas se apartan un poco al pasar el cursor. El clic al centro sigue siendo el micrófono.
