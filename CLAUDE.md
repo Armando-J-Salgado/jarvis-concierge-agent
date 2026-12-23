@@ -58,7 +58,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Dashboard en desarrollo (con el backend arrancado; abrir `http://localhost:5173`, no `127.0.0.1`) | desde `frontend/`: `npm run dev` |
 | Verificadores del frontend | desde `frontend/`: `npx eslint .`, `npx tsc --noEmit`, `npx vitest run`, `npm run build` |
 | Instalar el navegador del e2e (una vez) | desde `frontend/`: `npx playwright install chromium` |
-| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 4` (incluye los de las fases 2 y 3; `-Headed` para ver el navegador) |
+| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 5` (incluye los de las fases 2 a 4; `-Headed` para ver el navegador) |
 | Tests de los paneles de Fechas y Noticias (frontend) | desde `frontend/`: `npx vitest run src/dates src/news src/links src/refresh src/components/DatesPanel.test.tsx src/components/NewsPanel.test.tsx` |
 | Tests del panel de TO-DOs (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/TodosPanel.test.tsx` |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` (`--data-dir <carpeta>` si el servidor usa otro `JARVIS_DATA_DIR`) |
@@ -73,6 +73,8 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests de las preguntas de correo y las reglas (backend y frontend) | desde `backend/`: `uv run pytest tests/test_mail_questions.py tests/test_mail_answers.py tests/test_mail_rule_proposals.py tests/test_config_rules_writer.py tests/test_api_questions.py tests/test_tools_mail_rule_propose.py tests/test_store_questions.py`; desde `frontend/`: `npx vitest run src/components/ActionsPanel.test.tsx src/state/reducer.test.ts src/api/client.test.ts` |
 | Tests de la limpieza inicial del correo (backend) | desde `backend/`: `uv run pytest tests/test_mail_cleanup_*.py tests/test_actions_cleanup_batches.py tests/test_api_mail_cleanup.py tests/test_api_quota_exact.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_mail_cleanup_e2e.py`) |
 | Tests del contexto de las acciones y Keep (D-091) | desde `backend/`: `uv run pytest tests/test_api_keep.py tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py`; desde `frontend/`: `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts` |
+| Tests del resumen diario (backend) | desde `backend/`: `uv run pytest tests/test_summary_*.py tests/test_tools_summary_context.py tests/test_mail_seen.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_summary_e2e.py`) |
+| Tests del resumen diario (frontend) | desde `frontend/`: `npx vitest run src/summary src/components/SummaryView.test.tsx src/components/Dashboard.test.tsx` |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |

@@ -28,6 +28,7 @@ from jarvis.mail.model import MailMessage
 from jarvis.mail.passes import MailPass, MailPasses, PassAlreadyOpenError
 from jarvis.mail.plan import Decision, PlannedWrite, decide, planned_writes
 from jarvis.mail.rules import RuleVerdict, evaluate
+from jarvis.mail.seen import SeenStore
 from jarvis.mail.store import COUNT_KEYS, NO_COUNTS, MailState, MailStore, MessageResult
 from jarvis.tools.model import Context, FilterContext, Profile, ToolCall
 from jarvis.tools.names import GMAIL_LIST_LABELS, GMAIL_SEARCH_THREADS
@@ -65,6 +66,8 @@ class _Executed:
     kinds: dict[str, int] = field(default_factory=lambda: {"read": 0, "trash": 0, "label": 0})
     labels: dict[str, tuple[str, ...]] = field(default_factory=dict)
     status: dict[str, str] = field(default_factory=dict)
+    # The messages Jarvis marked read in the pass (D-096: their read mark in the seen mail).
+    read_ids: set[str] = field(default_factory=set)
 
     @property
     def failed(self) -> int:
@@ -95,6 +98,7 @@ class MailTriageService:
         ``handled`` gives the ids the inbox cleanup already wrote or found gone: a pass skips them
         (plan phase 4, § 7)."""
         self._store = MailStore(conn)
+        self._seen = SeenStore(conn)
         self._run_exact = run_exact
         self._run_classify = run_classify
         self._passes = passes
@@ -233,6 +237,12 @@ class MailTriageService:
             for plan in plans
         ]
         self._store.record_results(pass_id, rows, self._now())
+        self._seen.record(
+            pass_id,
+            [(decision.message, decision.klass) for decision in decisions],
+            executed.read_ids,
+            self._clock(),
+        )
         self._ask(decisions)
 
         counts = dict(NO_COUNTS)
@@ -322,6 +332,8 @@ class MailTriageService:
                 write.call, outcome.response, self._chat, mail=write_context(plan.decision, write)
             )
             result.kinds[write.kind] += 1
+            if write.kind == "read":
+                result.read_ids.add(message_id)
             if write.label is not None:
                 result.labels[message_id] = (*result.labels.get(message_id, ()), write.label)
         return result

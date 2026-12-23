@@ -19,6 +19,7 @@ from jarvis.brain.base import ExactResult, ExactStatus
 from jarvis.config.schemas import MailRules
 from jarvis.mail.classify import BatchClassifier
 from jarvis.mail.passes import MailPasses
+from jarvis.mail.seen import SeenStore
 from jarvis.mail.service import MAX_PER_PASS, MailTriageService
 from jarvis.mail.store import MailStore
 from jarvis.tools.model import ToolCall
@@ -420,3 +421,35 @@ def _only_pass_id(conn: sqlite3.Connection) -> str:
     row = conn.execute("SELECT pass_id FROM mail_triage ORDER BY id DESC LIMIT 1").fetchone()
     assert row is not None
     return str(row["pass_id"])
+
+
+async def test_a_pass_keeps_the_important_and_informational_mail_locally(
+    conn: sqlite3.Connection,
+) -> None:
+    """D-096: the important and informational mail keep sender, subject and snippet; Jarvis's own
+    read mark takes an important message out of today, but the informational list keeps it."""
+    gmail = Gmail([raw(1, "Contrato para firmar"), raw(2, "Boletin semanal")])
+    model = Model({"msg0001": "important", "msg0002": "informational"})
+    service, _, now = make_service(conn, gmail, model)
+    service_seen = SeenStore(conn)
+
+    await service.refresh(days=7)
+
+    important = service_seen.important_since(now() - timedelta(hours=24))
+    assert [(m.message_id, m.subject) for m in important] == [("msg0001", "Contrato para firmar")]
+    assert important[0].sender == "sender1@example.org"
+    informational = service_seen.informational_since(now() - timedelta(hours=24))
+    assert [m.subject for m in informational] == ["Boletin semanal"]
+
+
+async def test_informational_mail_read_by_the_pass_stays_in_the_list(
+    conn: sqlite3.Connection,
+) -> None:
+    gmail = Gmail([raw(2, "Boletin semanal")])
+    model = Model({"msg0002": "informational"})
+    service, _, now = make_service(conn, gmail, model)
+
+    await service.refresh(days=7)
+
+    listed = SeenStore(conn).informational_since(now() - timedelta(hours=24))
+    assert [m.message_id for m in listed] == ["msg0002"]

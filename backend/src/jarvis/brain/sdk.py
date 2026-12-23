@@ -84,6 +84,9 @@ SESSION_TOOL_FAILED = "could not register the tool result"
 _FAILED_TURN = "the brain session was restarted; the order was not completed"
 _FAILED_EXACT = "the exact action could not run"
 _START_FAILED = "the brain could not start a session"
+# The requests that run on their own short-lived client, never on the chat session: a mail
+# classification (D-080) and the daily summary wording (D-095). Neither carries conversation.
+OWN_CLIENT_CONTEXTS = frozenset({Context.MAIL, Context.SUMMARY})
 
 
 BrainClientFactory = Callable[[ClaudeAgentOptions], ClientLike]
@@ -189,7 +192,7 @@ class SdkBrain:
         self, request: BrainRequest, collector: ExactCollector | None
     ) -> AsyncIterator[BrainEvent]:
         async with self._lock:
-            if request.exact_calls or request.context is Context.MAIL:
+            if request.exact_calls or request.context in OWN_CLIENT_CONTEXTS:
                 async for event in self._run_own_client(request, collector):
                     yield event
             else:

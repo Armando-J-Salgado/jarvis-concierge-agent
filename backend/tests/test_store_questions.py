@@ -118,6 +118,6 @@ def test_rows_from_before_the_migration_keep_their_values(tmp_path: Path) -> Non
         version = connection.execute(
             "SELECT value FROM meta WHERE key = 'schema_version'"
         ).fetchone()
-        assert version[0] == "10"
+        assert version[0] == "11"
     finally:
         connection.close()

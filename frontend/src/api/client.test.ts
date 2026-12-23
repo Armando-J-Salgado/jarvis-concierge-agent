@@ -269,3 +269,40 @@ describe("createApiClient: inbox cleanup and mail routes", () => {
     expect(failure).toMatchObject({ status: 409, code: "mail_not_released", message: "mail is not released for this profile" });
   });
 });
+
+describe("createApiClient: the daily summary", () => {
+  it("reads GET /summary with the token and parses it tolerantly", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { id: 2, status: "done", text: "Hi", sections: null }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const summary = await api.getSummary();
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/summary");
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("X-Jarvis-Token")).toBe("tok");
+    expect(summary.status).toBe("done");
+    expect(summary.text).toBe("Hi");
+  });
+
+  it("posts POST /summary and gives the accepted order", async () => {
+    const fetchMock = recordingFetch(jsonResponse(202, { command_id: "c9", position: 1 }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const accepted = await api.runSummary();
+
+    expect(accepted).toEqual({ command_id: "c9", position: 1 });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/summary");
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("POST");
+  });
+
+  it("raises the 409 summary_running refusal with its code", async () => {
+    const fetchMock = recordingFetch(
+      jsonResponse(409, { detail: { code: "summary_running", reason: "a daily summary is already running" } }),
+    );
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const failure = await api.runSummary().catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 409, code: "summary_running" });
+  });
+});

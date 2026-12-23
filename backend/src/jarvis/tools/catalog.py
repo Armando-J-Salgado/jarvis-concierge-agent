@@ -57,6 +57,7 @@ from jarvis.tools.names import (
     NOTION_RESTORE_PAGES,
     PROJECT_CREATE,
     PROJECT_FINISH,
+    SUMMARY_RUN,
     TODO_SET_STATUS,
     TODOS_LIST,
     TODOS_REFRESH,
@@ -342,6 +343,9 @@ CATALOG: Mapping[str, ToolSpec] = index_specs(
         ToolSpec(MAIL_TRIAGE, Capability.SYSTEM, Kind.READ),
         # A rule order (D-084, D-087): it writes a proposal only, never the file; chat only.
         ToolSpec(MAIL_RULE_PROPOSE, Capability.SYSTEM, Kind.READ),
+        # The daily summary (D-095): a local schedule of the summary after the order. Its
+        # wording (context summary) runs no tool, so this one never runs there.
+        ToolSpec(SUMMARY_RUN, Capability.SYSTEM, Kind.READ),
         # ---- Integrated tools and web (D-042) --------------------------------
         ToolSpec("ToolSearch", Capability.SYSTEM, Kind.READ),
         ToolSpec("Skill", Capability.SYSTEM, Kind.READ),
