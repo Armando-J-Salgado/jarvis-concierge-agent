@@ -78,6 +78,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests de la voz (backend; motores falsos) | desde `backend/`: `uv run pytest tests/test_voice_*.py tests/test_api_voice.py tests/test_config_voice.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`) |
 | Evaluación real de la voz (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/voice_eval.py` (`--download-small-en` para comparar con `small.en`) |
 | Tests de la esfera 3D (frontend) | desde `frontend/`: `npx vitest run src/orb src/components/Dashboard.test.tsx` |
+| Tests de botones y paneles (frontend) | desde `frontend/`: `npx vitest run src/ui src/components/Panel.test.tsx` |
 | Vista previa de la esfera (desarrollo, sin backend) | desde `frontend/`: `npm run dev` y abrir `http://localhost:5173/orb-preview.html?state=speaking&level=0.6` |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |

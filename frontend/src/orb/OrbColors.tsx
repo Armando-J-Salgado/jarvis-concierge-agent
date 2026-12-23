@@ -87,7 +87,7 @@ export function OrbColors({ palette, onChange, className = "absolute right-0 top
                   variant="secondary"
                   aria-pressed={active}
                   onClick={() => onChange({ primary: preset.primary, secondary: preset.secondary })}
-                  className={`justify-start gap-1.5 px-2 text-xs ${active ? "border-accent" : ""}`}
+                  className={`justify-start gap-1.5 px-2 text-xs ${active ? "border-accent! bg-accent/15!" : ""}`}
                 >
                   <span
                     aria-hidden="true"
