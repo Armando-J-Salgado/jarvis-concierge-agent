@@ -659,3 +659,24 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-106 · Botones y paneles siguen la paleta de la esfera
 2026-12-23 · Decidió: Claude (el usuario pidió mejorar botones y paneles al revisar la esfera) · Estado: vigente
 - Decisión: Los botones, el foco y los detalles de los paneles toman su acento de la paleta de la esfera (D-102), por variables CSS. Si el color elegido es muy oscuro, el acento se aclara hasta ser legible. Los colores con significado (cuota, avisos y errores) no cambian con la paleta.
+
+### D-107 · La voz en el dashboard
+2026-12-23 · Decidió: Claude (detalle de D-100, D-103 y D-104) · Estado: vigente
+- Decisión:
+  - **Qué se dice:** solo el texto que llega en vivo por los eventos `text`, con el mismo contenido que se ve. Nunca lo recuperado al recargar, ni los errores ni los avisos.
+  - **Cuándo se dice:** cada frase se pide en cuanto está completa, sin esperar el final de la respuesta. El resto se dice al llegar `done` o `error` de esa orden, o el estado `idle`. Los trabajos en cola, como el resumen diario, no publican `done`.
+  - **Turnos:** dos respuestas seguidas suenan en orden. Una orden nueva del usuario (hablada, escrita o el botón del resumen), ⓧ, `Esc` o el silencio cortan lo que suena; lo cortado no se retoma. Un trabajo de fondo no corta la voz ni borra la respuesta de la pantalla.
+  - **Frases:** sin marcas de Markdown ni caracteres de control, de 240 caracteres como máximo. Las más largas se parten en una coma o un espacio.
+  - **Subtítulo:** mientras habla muestra la frase que suena. Al terminar, en silencio o sin voz, muestra la respuesta completa en un área de altura fija con scroll.
+  - **Teclado mientras graba:** `Espacio` y `Enter` envían y `Esc` cancela, salvo con el foco en un campo de texto u otro control, o con un diálogo abierto.
+  - **Audio del navegador:** un solo `AudioContext`. Se graba a la frecuencia del equipo y se remuestrea a 16 kHz al enviar.
+- Motivo: menos espera hasta la primera frase y un comportamiento predecible cuando se cruzan órdenes, resumen y trabajos de fondo.
+- Límite aceptado: con dos pestañas del dashboard abiertas, las dos hablan.
+
+### D-108 · Arreglos de la revisión de la UI (fase 6)
+2026-12-23 · Decidió: Claude (el usuario pidió revisar la UI) · Estado: vigente
+- Decisión:
+  - la esfera nunca se encoge por el texto de la respuesta;
+  - en pantallas angostas la esfera va primero, porque lleva el micrófono, y la barra de órdenes queda fija abajo;
+  - las vistas "Summary" e "Inbox cleanup" tienen un ancho máximo, y "Summary" usa dos columnas y estados legibles;
+  - los textos de los paneles usan el mismo formato, y "Start" va en la fila del TO-DO.

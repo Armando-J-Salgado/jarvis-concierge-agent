@@ -195,6 +195,8 @@ Notas de lo observado:
    - grabar → enviar → orden → respuesta hablada (se comprueba que se pidió `/voice/speak` por frase);
    - cancelar;
    - silencio.
+5. **Detalle de la voz:** D-107 (qué se dice, cuándo, turnos, subtítulo y teclado).
+6. **Revisión de la UI (D-108):** segundo encargo de la misma rama, revisado en el navegador a 1536×674, 1920×1080 y 390 px.
 
 ## 7. Feature 4 — Cierre (Orchestrator + Reviewer)
 
