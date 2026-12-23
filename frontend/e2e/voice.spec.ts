@@ -128,7 +128,7 @@ test("with the voice muted nothing is spoken, the full answer shows, and the mut
   await muteToggle(page).click();
   await expect(page.getByRole("button", { name: "Unmute voice", exact: true })).toBeVisible();
 
-  await page.getByRole("textbox", { name: "Order for Jarvis" }).fill("open my mail");
+  await page.getByRole("textbox", { name: "Order for Jarvis" }).fill("open my mail for today");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(FULL_ANSWER)).toBeVisible({ timeout: READ_TIMEOUT });
   expect(spoken).toEqual([]);

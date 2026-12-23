@@ -39,9 +39,10 @@ src/config/token.ts              lee el token del <meta> (nunca lo guarda)
 src/api/client.ts                rutas HTTP (X-Jarvis-Token), ApiError, describeError
 src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ignora lo desconocido)
 src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
-src/state/reducer.ts             estado global (un reducer, sin librerías)
-src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
-src/components/                  Dashboard, Sphere (respaldo 2D de la esfera), CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel (encabezado con meta y actions)
+src/state/reducer.ts             estado global (un reducer, sin librerías); `order-sent` limpia la respuesta y cuenta la orden; el evento `status` no borra la respuesta
+src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts; `useDashboardEvents` da cada evento en vivo a quien se suscribe (la voz)
+src/voice/                       la voz: micrófono, frases, WAV, audio del navegador, Speaker y el hook useVoice (README propio)
+src/components/                  Dashboard, Sphere (respaldo 2D de la esfera), CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel (encabezado con meta y actions), MicButton (el micrófono al centro de la esfera y ⓧ), ReplyCaption (subtítulo de altura fija), VoiceToggle (silencio)
 src/ui/                          Button (variantes primary, secondary, ghost), clases comunes de tarjetas, enlaces y encabezados, iconos SVG (README propio)
 src/orb/                         la esfera 3D: Orb (3D o 2D), OrbScene (r3f), rig y shaders, estados, paleta y su selector, ondas, calidad (README propio)
 orb-preview.html, src/orb/preview.tsx  vista previa de la esfera, solo con `npm run dev` (no entra en el build)
@@ -58,6 +59,7 @@ src/state/reducer.ts             también el panel de TO-DOs: cambio optimista y
 playwright.config.ts             e2e: solo Chromium, baseURL del backend que arranca el script, sin trazas ni informe HTML
 e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sincronizar, cancelar, orden por la barra)
 e2e/dates-news.spec.ts           escenarios de plan § 7 (Refresh de Fechas y de Noticias, orden con Meet al instante, deshacer)
+e2e/voice.spec.ts                escenarios de la voz (plan fase 6 § 6): grabar y enviar, Space, cancelar, silencio, resumen con Stop speaking, altura de la esfera, sin errores de CSP; proyecto `voice` con micrófono falso
 e2e/mail.spec.ts                 escenarios de plan § 7 de la fase 4 (triage, pregunta y regla, deshacer la papelera, limpieza de Promotions)
 e2e/summary.spec.ts              escenarios de plan § 5 de la fase 5 (Preparing y un solo POST, texto en el subtítulo, View summary con sus cinco secciones, Escape)
 e2e/layout.spec.ts               diseño de la fase 6 (D-106): titular y evento completos en 1536×674, pie ≤ 100 px, sin desborde a 1536, 1024 y 400 px, el acento de Send cambia con el preset Violet
@@ -108,6 +110,8 @@ Tests del botón y del encabezado de los paneles (desde `frontend/`): `npx vites
 Tests de la limpieza de la bandeja (desde `frontend/`): `npx vitest run src/mail src/components/CleanupView.test.tsx src/components/Dashboard.test.tsx`.
 
 Tests del resumen diario (desde `frontend/`): `npx vitest run src/summary src/components/SummaryView.test.tsx src/components/Dashboard.test.tsx src/state src/api`.
+
+Tests de la voz (desde `frontend/`): `npx vitest run src/voice src/components/MicButton.test.tsx src/components/ReplyCaption.test.tsx src/components/VoiceToggle.test.tsx src/components/Dashboard.test.tsx src/state src/api`.
 
 Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. Vitest solo recoge `src/**` y `vite/**`; no recoge `e2e/`.
 

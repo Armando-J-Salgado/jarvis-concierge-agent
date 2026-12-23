@@ -6,7 +6,7 @@ Piezas visuales compartidas del dashboard (D-106): el botón, las clases de tarj
 
 - `Button.tsx`: el botón de todo el dashboard. Props: `variant` (`primary` | `secondary` | `ghost`, por defecto `secondary`), `size` (`sm` 28 px | `md` 40 px, por defecto `sm`), `icon` (SVG decorativo antes del texto). Pasa el resto a `<button>` (incluidos `aria-*`, `disabled` y `ref`); `type="button"` por defecto.
 - `classes.ts`: `CARD` (tarjeta de lista: blanco al 4 %, sin borde, 10 px de radio, blanco al 7 % al pasar el cursor), `GROUP_HEADING` (encabezado de grupo, `text-xs`, sin mayúsculas) y `LINK` (subrayado sutil, color accent al pasar el cursor).
-- `icons.tsx`: `RefreshIcon` (recarga; gira con `spinning`, quieto con reduced-motion).
+- `icons.tsx`: `RefreshIcon` (recarga; gira con `spinning`, quieto con reduced-motion), y los de la voz: `MicIcon`, `SendIcon`, `CloseIcon` (ⓧ) y `SpeakerIcon` (con `muted`, con la barra).
 - `Button.test.tsx`: variantes, `type`, `disabled`, `aria-*`, `ref` y clic.
 
 ## Cuándo usar cada variante
