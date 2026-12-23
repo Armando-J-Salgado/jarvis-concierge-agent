@@ -32,6 +32,8 @@ from jarvis.store.repositories import ActionRecord, ActionStatus
 from jarvis.tools.model import Context, ToolCall
 
 QUESTION_TYPE = "question"
+# Most inverse calls of one undo batch (plan phase 4, § 7): the exact batch limit of the cleanup.
+MAX_GROUP_CALLS = 20
 
 # Undo is allowed from these statuses (D-049; undo_failed may retry).
 _UNDOABLE: frozenset[ActionStatus] = frozenset({"done", "accepted", "undo_failed"})
@@ -118,6 +120,18 @@ class ActionsService:
         async with self._lock:
             return await self._guarded(self._reject, action_id)
 
+    async def undo_batch(self, action_ids: Sequence[int]) -> ActionOutcome:
+        """Undoes the actions of one inbox cleanup batch (plan phase 4, § 7). Their inverses run in
+        exact batches of at most ``MAX_GROUP_CALLS`` calls, in order (D-049, D-055); the undo of a
+        trash is allowed outside a pass (D-086). A batch whose run fails stops there: its actions
+        become ``undo_failed`` and the later ones keep their status."""
+        async with self._lock:
+            try:
+                return await self._undo_batch(action_ids)
+            except Exception as exc:
+                self._log_failure("undo batch", exc)
+                return ActionOutcome(ok=False, status=None, reason="internal_error")
+
     async def expire_stale(self) -> int:
         """Expire every pending proposal past its deadline. Returns how many changed."""
         async with self._lock:
@@ -154,6 +168,28 @@ class ActionsService:
                 self._after_settle(record)
             return outcome
         return await self._move(record, "undo_failed", run.reason, ok=False)
+
+    async def _undo_batch(self, action_ids: Sequence[int]) -> ActionOutcome:
+        plans: list[tuple[ActionRecord, list[ToolCall]]] = []
+        for action_id in action_ids:
+            record = self._registry.get(action_id)
+            if record is None:
+                return ActionOutcome(ok=False, status=None, reason="not_found")
+            if not _undoable(record):
+                return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
+            inverses = _parse_or_none(record.inverse_json)
+            if inverses is None:
+                return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
+            plans.append((record, inverses))
+        for chunk in _group_by_calls(plans, MAX_GROUP_CALLS):
+            calls = [call for _, inverses in chunk for call in inverses]
+            run = await self._run_exact(calls, "undo batch", undo=True)
+            new_status: ActionStatus = "undone" if run.ok else "undo_failed"
+            for record, _ in chunk:
+                self._registry.transition(record.id, record.status, new_status, run.reason)
+            if not run.ok:
+                return ActionOutcome(ok=False, status=None, reason=run.reason)
+        return ActionOutcome(ok=True, status=None, reason=None)
 
     async def _accept(self, action_id: int) -> ActionOutcome:
         record = self._registry.get(action_id)
@@ -352,6 +388,23 @@ def _same_calls(executed: Sequence[ExactResult], planned: Sequence[ToolCall]) ->
     """True if the executed calls are exactly the planned ones (each once, any order)."""
     done = sorted(canonical_call_json(item.call) for item in executed)
     return done == sorted(canonical_call_json(call) for call in planned)
+
+
+def _group_by_calls(
+    plans: Sequence[tuple[ActionRecord, list[ToolCall]]], limit: int
+) -> list[list[tuple[ActionRecord, list[ToolCall]]]]:
+    """Groups the actions, in order, so that each group has at most ``limit`` inverse calls. An
+    action's own inverses never go to two groups (a trash has two)."""
+    groups: list[list[tuple[ActionRecord, list[ToolCall]]]] = []
+    size = 0
+    for plan in plans:
+        cost = len(plan[1])
+        if not groups or size + cost > limit:
+            groups.append([])
+            size = 0
+        groups[-1].append(plan)
+        size += cost
+    return groups
 
 
 def _parse_or_none(raw: str | None) -> list[ToolCall] | None:

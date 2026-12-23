@@ -238,6 +238,67 @@ MIGRATIONS: tuple[Migration, ...] = (
             "ALTER TABLE actions_new RENAME TO actions",
         ),
     ),
+    (
+        9,
+        # Inbox cleanup by Gmail category (plan phase 4, § 7, D-088, D-089). ``cleanup_runs`` holds
+        # one row per category (its simulation, approval and execution), ``cleanup_messages`` the
+        # decision of each message (sender and subject only to show them, never in logs) and
+        # ``cleanup_batches`` the exact write batches. ``actions.batch_id`` groups the actions of a
+        # batch so that the actions panel can leave them out (D-049).
+        (
+            """
+            CREATE TABLE cleanup_runs (
+                category      TEXT PRIMARY KEY CHECK (
+                    category IN ('promotions', 'social', 'updates', 'primary')
+                ),
+                status        TEXT NOT NULL CHECK (status IN (
+                    'simulating', 'simulated', 'paused', 'approved', 'executing', 'executed',
+                    'failed'
+                )),
+                phase         TEXT NULL CHECK (phase IN ('simulate', 'execute')),
+                pause_reason  TEXT NULL,
+                cursor        TEXT NOT NULL DEFAULT '',
+                approved_json TEXT NULL,
+                updated_at    TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE cleanup_messages (
+                category    TEXT NOT NULL,
+                message_id  TEXT NOT NULL,
+                klass       TEXT NOT NULL
+                    CHECK (klass IN ('important', 'informational', 'junk', 'doubtful')),
+                source      TEXT NOT NULL
+                    CHECK (source IN ('rule', 'category', 'model', 'fallback')),
+                action      TEXT NOT NULL CHECK (action IN ('trash', 'read', 'label', 'none')),
+                labels_json TEXT NOT NULL,
+                sender      TEXT NOT NULL,
+                subject     TEXT NOT NULL,
+                excluded    INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1)),
+                result      TEXT NULL CHECK (result IN ('done', 'gone', 'failed')),
+                batch_id    TEXT NULL,
+                decided_at  TEXT NOT NULL,
+                PRIMARY KEY (category, message_id)
+            )
+            """,
+            """
+            CREATE TABLE cleanup_batches (
+                batch_id   TEXT PRIMARY KEY,
+                category   TEXT NOT NULL CHECK (
+                    category IN ('promotions', 'social', 'updates', 'primary')
+                ),
+                status     TEXT NOT NULL CHECK (
+                    status IN ('executed', 'failed', 'undone', 'undo_failed')
+                ),
+                changes    INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """,
+            "ALTER TABLE actions ADD COLUMN batch_id TEXT NULL",
+            "CREATE INDEX actions_batch ON actions (batch_id)",
+        ),
+    ),
 )
 
 

@@ -57,6 +57,8 @@ from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
 from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
+from jarvis.mail.cleanup import CleanupService
+from jarvis.mail.cleanup_store import CleanupStore
 from jarvis.mail.handlers import mail_handlers
 from jarvis.mail.passes import MailPasses
 from jarvis.mail.rule_proposals import RuleProposals, mail_rule_handlers
@@ -144,6 +146,7 @@ def _lifespan(
             worker = asyncio.create_task(services.queue.run())
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
+                services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
                 if services.todos.writes_allowed and services.todos.has_open_changes():
                     services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield
@@ -287,6 +290,8 @@ def _build(
         sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
         rules=profile.mail_rules,
         enabled=mail_enabled,
+        # What the inbox cleanup already wrote or found gone is not triaged again (plan § 7).
+        handled=CleanupStore(conn).handled_ids,
     )
 
     def reload_rules() -> None:
@@ -386,6 +391,39 @@ def _build(
         settled=after_settled,
         rule_changes=rule_proposals,
     )
+
+    def quota_usage() -> float | None:
+        """The higher of the two windows of the last quota event (D-010), None when unknown."""
+        last = bus.last_quota
+        if last is None:
+            return None
+        usages = [
+            value
+            for value in (last.payload.five_hour_pct, last.payload.seven_day_pct)
+            if value is not None
+        ]
+        return max(usages) if usages else None
+
+    # The inbox cleanup by category (plan phase 4, § 7): it reads the same way as the triage and
+    # writes only after the user approves, and only where mail is released (D-028).
+    cleanup = CleanupService(
+        conn,
+        run_exact=run_mail_exact,
+        run_classify=run_mail_classify,
+        passes=mail_passes,
+        registry=registry,
+        actions=actions,
+        # The same classifier as the triage: the local tool mail_classes writes into it (D-080).
+        classifier=classifier,
+        publish=bus.publish,
+        clock=now,
+        profile=settings.env,
+        sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
+        rules=lambda: mail.rules,
+        rule_labels=lambda: mail.rule_labels,
+        writes_allowed=mail_enabled,
+        quota=quota_usage,
+    )
     queue = CommandQueue(
         bus,
         brain,
@@ -408,6 +446,7 @@ def _build(
         news=news,
         mail=mail,
         answers=answers,
+        cleanup=cleanup,
     )
     return services, brain
 

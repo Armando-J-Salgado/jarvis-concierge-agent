@@ -87,9 +87,12 @@ class MailTriageService:
         sandbox_label: str,
         rules: MailRules,
         enabled: bool,
+        handled: Callable[[], frozenset[str]] | None = None,
     ) -> None:
         """``enabled`` is False when the profile does not release mail (production before D-028's
-        release): then a pass reads nothing. ``sandbox_label`` scopes staging to its label."""
+        release): then a pass reads nothing. ``sandbox_label`` scopes staging to its label.
+        ``handled`` gives the ids the inbox cleanup already wrote or found gone: a pass skips them
+        (plan phase 4, § 7)."""
         self._store = MailStore(conn)
         self._run_exact = run_exact
         self._run_classify = run_classify
@@ -102,6 +105,7 @@ class MailTriageService:
         self._sandbox_label = sandbox_label
         self._rules = rules
         self._enabled = enabled
+        self._handled = handled
         self._rule_labels = tuple(sorted({rule.label for rule in rules.labels}))
         self._chat = FilterContext(Context.CHAT, profile, None)
         self._logger = logging.getLogger(MAIL_LOGGER)
@@ -187,7 +191,12 @@ class MailTriageService:
         mail_pass.observe(read.messages)
         mail_pass.resolve_labels(label_ids)
         seen_before = set(previous.seen)
-        unseen = [message for message in read.messages if message.id not in seen_before]
+        handled = frozenset() if self._handled is None else self._handled()
+        unseen = [
+            message
+            for message in read.messages
+            if message.id not in seen_before and message.id not in handled
+        ]
         batch = unseen[:MAX_PER_PASS]
         more = gmail_next_page(search.response) is not None or len(unseen) > MAX_PER_PASS
 
