@@ -434,6 +434,27 @@ def write_summary(directory: Path) -> None:
     )
 
 
+# The voice (plan phase 6, feature 3): the FakeSTT always hears this order (FAKE_TRANSCRIPT), and
+# its answer comes in several text steps, so the dashboard speaks it sentence by sentence.
+VOICE_ORDER = "open my mail for today"
+VOICE_REPLY_STEPS = [
+    "Your inbox ",
+    "has two messages ",
+    "from the bank. ",
+    "One invite is waiting. ",
+    "Ask me for anything else.",
+]
+
+
+def write_voice(directory: Path) -> None:
+    """The answer to the spoken order, in fictitious English, split into text steps (D-107)."""
+    write_cassette(
+        directory,
+        "voice.yaml",
+        {"match": VOICE_ORDER, "steps": [{"text": step} for step in VOICE_REPLY_STEPS]},
+    )
+
+
 def write_cassettes(directory: Path, today: date, config_dir: Path) -> None:
     """One exact batch turn answers the Refresh queries and the sync update of TO-DO 2."""
     cfg: NotionSources = sources()
@@ -464,6 +485,7 @@ def write_cassettes(directory: Path, today: date, config_dir: Path) -> None:
     write_chat_and_news(directory, config_dir, today)
     write_mail(directory, config_dir)
     write_summary(directory)
+    write_voice(directory)
     # The undo of the created event runs in its own exact request (not the "exact batch" text), so
     # it takes the fallback: the delete answers as cancelled (plan § 7, step 5).
     write_cassette(

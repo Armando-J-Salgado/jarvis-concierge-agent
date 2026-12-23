@@ -4,8 +4,11 @@
 # Dates and News scenarios and the phase 2 ones, which share the same seeded data (they are cheap).
 # Phase 4 adds the mail scenarios (mail.spec.ts) and runs all of them again. Phase 5 adds the daily
 # summary (summary.spec.ts) and runs all of them, phases 2 to 4 included. Phase 6 adds the orb
-# (orb.spec.ts) and runs all of them, phases 2 to 5 included. Other phases have none yet and exit 0. The script builds the frontend if needed, prepares a throwaway data folder (never the
-# real data/), starts the backend on a free port with JARVIS_BRAIN=fake, runs Playwright and stops
+# (orb.spec.ts) and runs all of them, phases 2 to 5 included. Phase 6 also adds the voice
+# (voice.spec.ts): the backend runs with JARVIS_VOICE=fake (FakeSTT and FakeTTS), and the browser
+# gets a fake microphone. Other phases have none yet and exit 0. The script builds the frontend if
+# needed, prepares a throwaway data folder (never the real data/), starts the backend on a free
+# port with JARVIS_BRAIN=fake, runs Playwright and stops
 # the backend in every case, also when a test fails or the backend dies.
 #
 # Usage:
@@ -152,7 +155,7 @@ if ($needsBuild) {
 $Work = Join-Path ([System.IO.Path]::GetTempPath()) ('jarvis-e2e-' + [guid]::NewGuid().ToString('N'))
 $Backend = $null
 $playwrightExit = $ExitFailed
-$envNames = @('JARVIS_BRAIN', 'JARVIS_DATA_DIR', 'JARVIS_CONFIG_DIR', 'JARVIS_CASSETTE_DIR', 'JARVIS_PORT', 'JARVIS_E2E_BASE_URL')
+$envNames = @('JARVIS_BRAIN', 'JARVIS_VOICE', 'JARVIS_DATA_DIR', 'JARVIS_CONFIG_DIR', 'JARVIS_CASSETTE_DIR', 'JARVIS_PORT', 'JARVIS_E2E_BASE_URL')
 $savedEnv = @{}
 foreach ($name in $envNames) {
     $savedEnv[$name] = [System.Environment]::GetEnvironmentVariable($name, 'Process')
@@ -173,6 +176,7 @@ try {
     }
 
     $env:JARVIS_BRAIN = 'fake'
+    $env:JARVIS_VOICE = 'fake'
     $env:JARVIS_DATA_DIR = Join-Path $Work 'data'
     $env:JARVIS_CONFIG_DIR = Join-Path $Work 'config'
     $env:JARVIS_CASSETTE_DIR = Join-Path $Work 'cassettes'

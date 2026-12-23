@@ -5,6 +5,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const READ_TIMEOUT = 30_000;
 
+// The voice would speak the answers of these scenarios: they start with the mute remembered (D-107).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("jarvis.voice.muted", "1"));
+});
+
 function orb(page: Page): Locator {
   return page.getByRole("region", { name: "Jarvis", exact: true }).locator("[data-renderer]");
 }
