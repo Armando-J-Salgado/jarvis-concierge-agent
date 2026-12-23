@@ -543,3 +543,12 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - Actualizaciones y Principal se clasifican con el modelo como en el triage (D-080 y D-081).
   - La segunda salvaguarda es el simulacro: el usuario ve la lista, puede excluir correos y aprueba.
   - El triage diario no cambia.
+
+### D-090 · `mail` liberado en production
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Fase 4 cerrada (PR #53 a `master`; Reviewer: apto con observaciones). El usuario eligió liberar con un smoke pequeño.
+- Decisión: `mail` pasa a `released: true` en `config/production/liberaciones.yaml`. Jarvis puede, en production y solo sobre correos que acaba de leer (D-079, D-086):
+  - marcar leído o no leído;
+  - mandar a la papelera con deshacer (D-085);
+  - poner o quitar las etiquetas propias de `labels`.
+  Nunca envía, responde ni reenvía (D-037). La limpieza del rezago se ejecuta categoría por categoría, con la aprobación del usuario de cada simulacro (D-088). Primero se hace un triage real del correo de las últimas 24 h, que se revisa con el usuario.
