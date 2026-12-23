@@ -1,8 +1,8 @@
 # frontend
 
-El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion. La esfera es provisional y 2D; la 3D (react-three-fiber) llega en una fase posterior y no está instalada.
+El dashboard de Jarvis: React + TypeScript + Vite, Tailwind CSS y Framer Motion. La esfera es una esfera 3D de partículas (react-three-fiber y three, `src/orb/`, plan fase 6 § 5, D-105), con su respaldo 2D (`src/components/Sphere.tsx`) si no hay WebGL; sus colores se eligen en "Orb colors" y guardan en la PC (D-102). Detalles en `src/orb/README.md`.
 
-**Qué muestra (fase 2):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera al centro con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
+**Qué muestra (fase 2, la esfera en la fase 6):** la distribución del wireframe (`docs/Wireframe/Dashboard.drawio.png`): Acciones y TO-DOs altos arriba, Noticias y Fechas más bajos abajo, con scroll interno en las listas largas; la esfera 3D al centro (estados `idle`, `listening`, `thinking` y `speaking`, con el selector "Orb colors" en su esquina) con la respuesta bajo ella, la barra de órdenes debajo (D-021) y la barra de cuota. Toda la UI va en inglés (D-051).
 
 **Preguntas de correo en Acciones** (`src/components/ActionsPanel.tsx`, fase 4, D-082 y D-087): cada correo dudoso del triage aparece como pregunta, con remitente, asunto y fragmento como texto plano (nunca HTML ni enlaces automáticos), y tres botones: **Important**, **Informational** y **Junk** (`POST /actions/{id}/answer`). Responder ejecuta la acción con deshacer y crea una propuesta de regla ("Add to junk: sender ...") con **Accept** y **Reject**, como las demás propuestas.
 
@@ -39,7 +39,9 @@ src/events/schema.ts             tipos del sobre de eventos v1 y parseEvent (ign
 src/events/socket.ts             WebSocket con reconexión (backoff 500 ms → 10 s); pide un ticket antes de cada intento; 1008 = rechazado
 src/state/reducer.ts             estado global (un reducer, sin librerías)
 src/state/DashboardProvider.tsx  dueño del WebSocket; contextos en src/state/contexts.ts
-src/components/                  Dashboard, Sphere, CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel
+src/components/                  Dashboard, Sphere (respaldo 2D de la esfera), CommandBar, QuotaBar (+ quota.ts), ActionsPanel, TodosPanel, DatesPanel, NewsPanel, Panel
+src/orb/                         la esfera 3D: Orb (3D o 2D), OrbScene (r3f), rig y shaders, estados, paleta y su selector, ondas, calidad (README propio)
+orb-preview.html, src/orb/preview.tsx  vista previa de la esfera, solo con `npm run dev` (no entra en el build)
 src/todos/model.ts               forma del panel de TO-DOs (GET /todos y evento panel), lectura tolerante, hora "HH:MM"
 src/dates/model.ts               forma del panel de Fechas, agrupado por día en la zona del contrato (D-067)
 src/news/model.ts                forma del panel de Noticias (temas y titulares), lectura tolerante
@@ -55,6 +57,7 @@ e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sinc
 e2e/dates-news.spec.ts           escenarios de plan § 7 (Refresh de Fechas y de Noticias, orden con Meet al instante, deshacer)
 e2e/mail.spec.ts                 escenarios de plan § 7 de la fase 4 (triage, pregunta y regla, deshacer la papelera, limpieza de Promotions)
 e2e/summary.spec.ts              escenarios de plan § 5 de la fase 5 (Preparing y un solo POST, texto en el subtítulo, View summary con sus cinco secciones, Escape)
+e2e/orb.spec.ts                 escenarios de plan § 5 de la fase 6 (la esfera aparece, una orden la pasa a thinking y vuelve a idle, el color cambia al instante y sobrevive a recargar, presets, Escape, altura y 400 px)
 ```
 
 ## De dónde sale el token
@@ -89,10 +92,12 @@ Desde `frontend/`:
 ```powershell
 npx eslint .
 npx tsc --noEmit
-npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, Fechas, Noticias, correo y limpieza, barra de órdenes, proveedor
+npx vitest run         # reducer, eventos, cliente WS (falso), cuota, acciones, TO-DOs, Fechas, Noticias, correo y limpieza, barra de órdenes, proveedor, esfera y selector de colores
 ```
 
 Tests de las acciones de correo y Keep (desde `frontend/`): `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts`.
+
+Tests de la esfera (desde `frontend/`): `npx vitest run src/orb src/components/Sphere`.
 
 Tests de la limpieza de la bandeja (desde `frontend/`): `npx vitest run src/mail src/components/CleanupView.test.tsx src/components/Dashboard.test.tsx`.
 
@@ -111,6 +116,7 @@ powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2          # -H
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3          # Fechas, Noticias y, con los mismos datos, TO-DOs
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 4          # correo (mail.spec.ts), y todos los de las fases 2 y 3
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 5          # resumen diario (summary.spec.ts), y todos los de las fases 2 a 4
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 6          # esfera (orb.spec.ts), y todos los de las fases 2 a 5
 ```
 
 El script reconstruye `dist/` si falta o es más viejo que `src/`, elige un puerto libre entre 8801 y 8810 (no toca el 8765 de un Jarvis real), prepara la carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes del FakeBrain y las bases observadas), arranca el backend con `JARVIS_BRAIN=fake` y lo detiene siempre. Códigos: 0 verde, 1 fallas, 2 entorno no listo. Para correr Playwright a mano con un backend ya arrancado: `JARVIS_E2E_BASE_URL=http://127.0.0.1:<puerto> npx playwright test`.
