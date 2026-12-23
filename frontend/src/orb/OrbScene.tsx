@@ -7,7 +7,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type * as THREE from "three";
 import type { OrbPalette } from "./palette";
-import { chooseQuality, FrameWatch, type OrbQuality } from "./quality";
+import { chooseQuality, FrameWatch, nextFrame, type OrbQuality } from "./quality";
 import { OrbRig } from "./rig";
 import { clampDt, type OrbState } from "./states";
 import { createSim, stepSimulation, type PointerInput, type SimState } from "./simulation";
@@ -96,8 +96,9 @@ function OrbContent(props: OrbSceneProps) {
     let lastRequest = Number.NEGATIVE_INFINITY;
     const tick = (now: number): void => {
       frame = requestAnimationFrame(tick);
-      if (now - lastRequest >= gap) {
-        lastRequest = now;
+      const step = nextFrame(lastRequest, now, gap);
+      lastRequest = step.last;
+      if (step.draw) {
         invalidate();
       }
     };
@@ -143,7 +144,8 @@ function OrbContent(props: OrbSceneProps) {
     });
     const halfHeight = distance * Math.tan((FOV_DEGREES / 2) * (Math.PI / 180));
     rig.update(sim.current, { halfWidth: halfHeight * aspect, halfHeight });
-    if (current.quality === "normal" && previous !== null && watch.current.add(gapMs)) {
+    // Reduced motion runs at 15 frames a second on purpose: it is not measured for a slow machine.
+    if (!current.reduced && current.quality === "normal" && previous !== null && watch.current.add(gapMs)) {
       setQuality("low");
     }
   });

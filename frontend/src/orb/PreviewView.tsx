@@ -44,8 +44,9 @@ export function PreviewView({ query }: { query: PreviewQuery }) {
           {query.fallback ? " · 2D fallback" : ""}
         </span>
       </nav>
-      <div className="h-[calc(100dvh-6rem)] min-h-64">
+      <div className="flex h-[calc(100dvh-6rem)] min-h-64 flex-col">
         <Orb
+          className="h-full"
           state={state}
           palette={{ primary: preset?.primary ?? "#39ff88", secondary: preset?.secondary ?? "#22e6ff" }}
           getLevel={() => query.level ?? simulatedLevel((performance.now() - started) / 1000)}

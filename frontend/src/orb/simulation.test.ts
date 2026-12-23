@@ -86,6 +86,34 @@ describe("frameValues", () => {
     expect(frameValues(listening).sphereScale).toBeCloseTo(1.04 + 0.16, 2);
   });
 
+  it("keeps the jitter out of the sphere scale: it goes to the particles, as its own value", () => {
+    const speaking = runFor(createSim(), 3, { ...CALM, state: "speaking", level: 1, reduced: false });
+    const values = frameValues(speaking);
+    expect(values.jitter).toBeCloseTo(speaking.params.levelJitter, 2);
+    // Without the jitter, the scale is the radius, the level expansion and the breathing, only.
+    const expected =
+      speaking.params.radius +
+      speaking.params.levelRadius +
+      speaking.params.breathe * Math.sin(speaking.phases.breathe) +
+      speaking.params.pulse * Math.sin(speaking.phases.pulse);
+    expect(values.sphereScale).toBeCloseTo(expected, 10);
+  });
+
+  it("precesses the rings slowly, within ±0.12 rad", () => {
+    let sim = createSim();
+    let lowest = 0;
+    let highest = 0;
+    for (let i = 0; i < 400; i++) {
+      sim = stepSimulation(sim, 0.05, CALM);
+      lowest = Math.min(lowest, frameValues(sim).precession);
+      highest = Math.max(highest, frameValues(sim).precession);
+    }
+    expect(highest).toBeGreaterThan(0.1);
+    expect(lowest).toBeLessThan(-0.1);
+    expect(highest).toBeLessThanOrEqual(0.12 + 1e-9);
+    expect(lowest).toBeGreaterThanOrEqual(-0.12 - 1e-9);
+  });
+
   it("adds the level to the brightness and to the core size", () => {
     const quiet = runFor(createSim(), 3, { ...CALM, state: "speaking", level: 0 });
     const loud = runFor(createSim(), 3, { ...CALM, state: "speaking", level: 1 });

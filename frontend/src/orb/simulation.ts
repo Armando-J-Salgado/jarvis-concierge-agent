@@ -30,6 +30,8 @@ export interface SimPhases {
   breathe: number;
   pulse: number;
   jitter: number;
+  /** Slow precession of the rings, radians. */
+  precession: number;
   /** Shared orbit phase; each orbiting particle multiplies it by its own ratio. */
   orbit: number;
   flicker: number;
@@ -50,7 +52,8 @@ export const RING_DIRECTIONS = [1, -1, 1, -1] as const;
 const TWO_PI = Math.PI * 2;
 const BREATHE_HZ = 0.5;
 const PULSE_HZ = 1.6;
-const JITTER_HZ = 9;
+const JITTER_HZ = 4;
+const PRECESSION_RATE = 0.3;
 const ORBIT_RATE = 0.8;
 const FLICKER_RATE = 3;
 
@@ -58,7 +61,7 @@ export function createSim(): SimState {
   return {
     params: targetFor("idle", false),
     level: 0,
-    phases: { spin: 0, rings: [0, 0, 0, 0], breathe: 0, pulse: 0, jitter: 0, orbit: 0, flicker: 0, time: 0 },
+    phases: { spin: 0, rings: [0, 0, 0, 0], breathe: 0, pulse: 0, jitter: 0, precession: 0, orbit: 0, flicker: 0, time: 0 },
     pointer: { x: 0, y: 0, active: 0 },
     ripples: createRipples(),
   };
@@ -80,6 +83,7 @@ export function stepSimulation(sim: SimState, dt: number, input: SimInput): SimS
     breathe: sim.phases.breathe + TWO_PI * BREATHE_HZ * step,
     pulse: sim.phases.pulse + TWO_PI * PULSE_HZ * step,
     jitter: sim.phases.jitter + TWO_PI * JITTER_HZ * step,
+    precession: sim.phases.precession + PRECESSION_RATE * step,
     orbit: sim.phases.orbit + ORBIT_RATE * step,
     flicker: sim.phases.flicker + FLICKER_RATE * step,
     time: sim.phases.time + step,
@@ -100,12 +104,20 @@ export function stepSimulation(sim: SimState, dt: number, input: SimInput): SimS
 
 /** The numbers of the frame that the rig writes to its uniforms. */
 export interface FrameValues {
-  /** Scale of the sphere of particles, rings and filaments. */
+  /** Scale of the sphere of particles and filaments. */
   sphereScale: number;
   brightness: number;
   coreScale: number;
   filament: number;
+  /** Radial shake of the particles (speaking): the amplitude, 0 at rest. */
+  jitter: number;
+  /** The jitter phase, accumulated. */
+  jitterPhase: number;
+  /** Tilt of the rings' precession, radians (±0.12). */
+  precession: number;
 }
+
+const PRECESSION_AMPLITUDE = 0.12;
 
 export function frameValues(sim: SimState): FrameValues {
   const { params, level, phases } = sim;
@@ -114,10 +126,12 @@ export function frameValues(sim: SimState): FrameValues {
       params.radius +
       params.levelRadius * level +
       params.breathe * Math.sin(phases.breathe) +
-      params.pulse * Math.sin(phases.pulse) +
-      params.levelJitter * level * Math.sin(phases.jitter),
+      params.pulse * Math.sin(phases.pulse),
     brightness: params.brightness + params.levelBrightness * level,
     coreScale: params.core + params.levelCore * level,
     filament: params.filament,
+    jitter: params.levelJitter * level,
+    jitterPhase: phases.jitter,
+    precession: PRECESSION_AMPLITUDE * Math.sin(phases.precession),
   };
 }

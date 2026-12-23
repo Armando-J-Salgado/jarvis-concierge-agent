@@ -1,17 +1,20 @@
 /**
  * The GLSL of the orb (plan § 5). Written for this project: the dashes, the fresnel core, the
- * pointer push and the ripples are computed here, from uniforms, with no textures. Phases arrive
- * accumulated from the simulation; the shaders never multiply time by a speed.
+ * pointer push, the jitter and the ripples are computed here, from uniforms, with no textures.
+ * Phases arrive accumulated from the simulation; the shaders never multiply time by a speed.
  */
 
-/** Sphere points: depth shading, a vertical gradient and a soft twinkle, with the pointer push (D-103). */
+/** Sphere points: depth shading, a vertical gradient, a soft twinkle, the pointer push (D-103) and the speaking jitter (D-105). */
 export const PARTICLE_VERT = /* glsl */ `
 attribute float aSeed;
+attribute float aSize;
 uniform float uTime;
 uniform float uPixelRatio;
 uniform float uBrightness;
 uniform vec2 uPointer;
 uniform float uPointerActive;
+uniform float uJitter;
+uniform float uJitterPhase;
 uniform vec3 uPrimary;
 uniform vec3 uSecondary;
 uniform vec3 uCore;
@@ -20,7 +23,8 @@ varying float vAlpha;
 
 void main() {
   vec3 dir = normalize(position);
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  float shake = uJitter * sin(uJitterPhase * (0.7 + 0.6 * aSeed) + aSeed * 62.8);
+  vec4 mv = modelViewMatrix * vec4(position + dir * shake, 1.0);
   vec2 away = mv.xy - uPointer;
   float dist = length(away);
   float push = (1.0 - smoothstep(0.0, 0.38, dist)) * 0.12 * uPointerActive;
@@ -31,7 +35,7 @@ void main() {
   float twinkle = 0.5 + 0.5 * sin(uTime * 1.7 + aSeed * 62.8);
   vColor = mix(base, uCore, twinkle * 0.35);
   vAlpha = uBrightness * mix(0.3, 1.0, front);
-  gl_PointSize = (2.0 + 2.0 * front) * uPixelRatio;
+  gl_PointSize = aSize * mix(0.7, 1.0, front) * uPixelRatio;
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -47,7 +51,7 @@ void main() {
 }
 `;
 
-/** The core: a sphere lit by a fresnel term, from the core colour at the centre to the primary at the rim. */
+/** The core: a sphere lit by a fresnel term, from the primary colour at the centre to the core colour at the rim. */
 export const CORE_VERT = /* glsl */ `
 varying vec3 vNormal;
 varying vec3 vViewDir;
@@ -69,34 +73,42 @@ varying vec3 vViewDir;
 
 void main() {
   float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.4);
-  vec3 color = mix(uCore, uPrimary, fresnel);
-  gl_FragColor = vec4(color, uAlpha * (0.55 + 0.45 * fresnel));
+  vec3 color = mix(uPrimary, uCore, fresnel);
+  gl_FragColor = vec4(color, uAlpha * (0.10 + 0.90 * fresnel));
 }
 `;
 
-/** The halo: a quad facing the camera with a radial falloff computed in the fragment shader. */
+/**
+ * The halo: a quad facing the camera. Inside, a bright point in the core colour; around it, a
+ * primary glow and a wide falloff. Radii are in sphere units; `uScale` is the core scale.
+ */
 export const HALO_VERT = /* glsl */ `
-varying vec2 vUv;
+varying vec2 vLocal;
 
 void main() {
-  vUv = uv;
+  vLocal = position.xy;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
 
 export const HALO_FRAG = /* glsl */ `
-uniform vec3 uColor;
+uniform vec3 uPrimary;
+uniform vec3 uCore;
 uniform float uAlpha;
-varying vec2 vUv;
+uniform float uScale;
+varying vec2 vLocal;
 
 void main() {
-  float r = length(vUv - 0.5) * 2.0;
-  float a = pow(clamp(1.0 - r, 0.0, 1.0), 2.2) * uAlpha;
-  gl_FragColor = vec4(uColor, a);
+  float r = length(vLocal);
+  float wide = pow(clamp(1.0 - r / 1.2, 0.0, 1.0), 2.2);
+  float glow = exp(-pow(r / (0.34 * uScale), 2.0));
+  float point = exp(-pow(r / (0.055 * uScale), 2.0));
+  vec3 color = uPrimary * (0.38 * glow + 0.16 * wide) * uAlpha + uCore * point * uAlpha;
+  gl_FragColor = vec4(color, 1.0);
 }
 `;
 
-/** A ring: its local position goes to the fragment shader, which cuts it into dashes by angle. */
+/** A ring: its local position goes to the fragment shader, which cuts it into arcs by angle. */
 export const RING_VERT = /* glsl */ `
 varying vec2 vLocal;
 
@@ -106,27 +118,36 @@ void main() {
 }
 `;
 
+/**
+ * `uDashes` segments per turn; each segment is lit for `uCoverage` of its length, with soft edges
+ * of 0.06 rad. One segment and a coverage below 1 is a single open arc.
+ */
 export const RING_FRAG = /* glsl */ `
 uniform vec3 uColor;
 uniform float uPhase;
 uniform float uDashes;
+uniform float uCoverage;
 uniform float uAlpha;
 varying vec2 vLocal;
 
+const float EDGE = 0.06;
+
 void main() {
   float angle = atan(vLocal.y, vLocal.x);
-  float t = fract((angle + uPhase) * uDashes / 6.2831853);
-  float dash = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.55, 0.65, t));
-  gl_FragColor = vec4(uColor, uAlpha * (0.08 + 0.92 * dash));
+  float segment = 6.2831853 / uDashes;
+  float a = mod(angle + uPhase, segment);
+  float lit = smoothstep(0.0, EDGE, a) * (1.0 - smoothstep(uCoverage * segment - EDGE, uCoverage * segment, a));
+  gl_FragColor = vec4(uColor, uAlpha * lit);
 }
 `;
 
-/** Particles in orbit: their position is computed here, from the shared phase and their own ratio. */
+/** Particles in orbit: their position is computed here, from the shared phase, their own ratio and the orbit's tilt and node. */
 export const ORBIT_VERT = /* glsl */ `
 attribute float aPhase;
 attribute float aRatio;
 attribute float aRadius;
 attribute float aTilt;
+attribute float aNode;
 attribute float aTrail;
 uniform float uOrbitPhase;
 uniform float uPixelRatio;
@@ -134,15 +155,18 @@ uniform float uBrightness;
 varying float vAlpha;
 
 void main() {
-  float angle = aPhase + uOrbitPhase * aRatio - aTrail * 0.09;
+  float angle = aPhase + uOrbitPhase * aRatio - aTrail * 0.07;
   vec3 p = vec3(cos(angle), 0.0, sin(angle)) * aRadius;
   float c = cos(aTilt);
   float s = sin(aTilt);
   p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
+  float cn = cos(aNode);
+  float sn = sin(aNode);
+  p = vec3(p.x * cn + p.z * sn, p.y, -p.x * sn + p.z * cn);
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   bool head = aTrail < 0.5;
   vAlpha = uBrightness * (head ? 1.0 : (1.0 - aTrail / 5.0) * 0.45);
-  gl_PointSize = (head ? 2.6 : 1.6) * uPixelRatio;
+  gl_PointSize = (head ? 4.0 : 2.4) * uPixelRatio;
   gl_Position = projectionMatrix * mv;
 }
 `;

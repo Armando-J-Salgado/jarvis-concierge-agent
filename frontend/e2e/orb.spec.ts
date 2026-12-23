@@ -96,6 +96,31 @@ test("Escape closes the colour selector and gives the focus back to its button",
   await expect(colorsButton(page)).toBeFocused();
 });
 
+test("the colour panel does not cover the centre of the orb at 1536x674", async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 674 });
+  await openDashboard(page);
+  await colorsButton(page).click();
+  const panel = await colorsDialog(page).boundingBox();
+  const orbBox = await orb(page).boundingBox();
+  expect(panel).not.toBeNull();
+  expect(orbBox).not.toBeNull();
+  if (panel === null || orbBox === null) {
+    return;
+  }
+  // The core sits in the middle of the orb box: the central 20 % square must stay clear of the panel.
+  const centre = {
+    x: orbBox.x + orbBox.width * 0.4,
+    y: orbBox.y + orbBox.height * 0.4,
+    width: orbBox.width * 0.2,
+    height: orbBox.height * 0.2,
+  };
+  const overlapX = Math.min(panel.x + panel.width, centre.x + centre.width) - Math.max(panel.x, centre.x);
+  const overlapY = Math.min(panel.y + panel.height, centre.y + centre.height) - Math.max(panel.y, centre.y);
+  expect(overlapX <= 0 || overlapY <= 0).toBe(true);
+  // And it is narrow: 11rem at most.
+  expect(panel.width).toBeLessThanOrEqual(180);
+});
+
 test("the orb keeps at least 16rem of height and nothing overflows at 1536x674 and 400 px", async ({ page }) => {
   await page.setViewportSize({ width: 1536, height: 674 });
   await openDashboard(page);

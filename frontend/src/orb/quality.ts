@@ -9,6 +9,10 @@ export const PARTICLE_COUNT: Record<OrbQuality, number> = { normal: 2500, low: 1
 
 const LOW_THREADS = 4;
 const SAMPLE_FRAMES = 90;
+/** The first frames compile the shaders: they are not measured. */
+const WARMUP_FRAMES = 10;
+/** A frame may come this much early and still count (a 60 Hz monitor's refresh wobbles by a fraction of a ms). */
+const FRAME_TOLERANCE_MS = 1;
 const SLOW_FRAME_MS = 24;
 /** A gap longer than this is the page coming back from the background, not a slow frame. */
 const RESUME_GAP_MS = 100;
@@ -40,12 +44,17 @@ export function chooseQuality(machine: MachineInfo): OrbQuality {
  * over 24 ms: the caller then drops to the low quality. After that it does nothing more.
  */
 export class FrameWatch {
+  private warmup = 0;
   private samples = 0;
   private total = 0;
   private decided = false;
 
   add(frameMs: number): boolean {
     if (this.decided || !Number.isFinite(frameMs) || frameMs > RESUME_GAP_MS) {
+      return false;
+    }
+    if (this.warmup < WARMUP_FRAMES) {
+      this.warmup += 1;
       return false;
     }
     this.samples += 1;
@@ -56,4 +65,24 @@ export class FrameWatch {
     this.decided = true;
     return this.total / this.samples > SLOW_FRAME_MS;
   }
+}
+
+export interface FrameStep {
+  /** True when this refresh should draw a frame. */
+  draw: boolean;
+  /** The time the next frame is measured from. */
+  last: number;
+}
+
+/**
+ * The frame pacing of the orb: draws at most `1 / gap` frames a second, whatever the monitor. The
+ * clock is advanced by `gap` (not reset to `now`), so the wobble of a 60 Hz monitor does not lower
+ * the rate, and a 144 Hz monitor is held to the same rate. A frame may come 1 ms early.
+ */
+export function nextFrame(last: number, now: number, gap: number): FrameStep {
+  const base = Number.isFinite(last) ? last : now - gap;
+  if (now - base < gap - FRAME_TOLERANCE_MS) {
+    return { draw: false, last };
+  }
+  return { draw: true, last: Math.max(base + gap, now - gap) };
 }

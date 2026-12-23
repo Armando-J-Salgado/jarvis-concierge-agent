@@ -5,13 +5,17 @@
  */
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-/** Radial variation of the sphere points (±3 %, plan § 5). */
-const RADIAL_VARIATION = 0.03;
+/** Radial variation of the sphere points (±5 %). */
+const RADIAL_VARIATION = 0.05;
+/** Angular offset of the points, as a fraction of the mean spacing: hides the grid of the spiral. */
+const ANGULAR_OFFSET = 0.6;
 const FILAMENT_INNER = 0.35;
 const FILAMENT_OUTER = 0.95;
 const ORBIT_MIN = 1.08;
 const ORBIT_MAX = 1.36;
+const ORBIT_TILT = 1.3;
 const TWO_PI = Math.PI * 2;
+const BRIGHT_SHARE = 0.08;
 
 /** Seed of the sphere points: the same orb every time. */
 export const SPHERE_SEED = 20261223;
@@ -29,26 +33,51 @@ export function seededRandom(seed: number): () => number {
 }
 
 /** Unit direction of point `index` of `count` on the Fibonacci sphere (midpoint variant). */
-function unitDirection(index: number, count: number): [number, number, number] {
-  const y = 1 - ((2 * index + 1) / count);
+export function fibonacciDirection(index: number, count: number): [number, number, number] {
+  const y = 1 - (2 * index + 1) / count;
   const ring = Math.sqrt(Math.max(0, 1 - y * y));
   const theta = index * GOLDEN_ANGLE;
   return [Math.cos(theta) * ring, y, Math.sin(theta) * ring];
 }
 
+function cross(a: readonly number[], b: readonly number[]): [number, number, number] {
+  const [ax, ay, az] = [a[0] ?? 0, a[1] ?? 0, a[2] ?? 0];
+  const [bx, by, bz] = [b[0] ?? 0, b[1] ?? 0, b[2] ?? 0];
+  return [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+}
+
+function normalize(v: readonly number[]): [number, number, number] {
+  const length = Math.hypot(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0) || 1;
+  return [(v[0] ?? 0) / length, (v[1] ?? 0) / length, (v[2] ?? 0) / length];
+}
+
 /**
- * `count` points on a sphere of `radius`, Fibonacci-distributed, with a deterministic radial
- * variation of ±3 %. Returns xyz triplets in a Float32Array.
+ * `count` points on a sphere of `radius`: Fibonacci-distributed, each pushed off the grid by up to
+ * 0.6 of the mean spacing and then by a radial variation of ±5 %. Returns xyz triplets.
  */
 export function fibonacciSphere(count: number, radius: number, seed: number = SPHERE_SEED): Float32Array {
   const out = new Float32Array(Math.max(0, count) * 3);
   const random = seededRandom(seed);
+  const reach = ANGULAR_OFFSET * Math.sqrt((4 * Math.PI) / Math.max(count, 1));
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = unitDirection(i, count);
+    const direction = fibonacciDirection(i, count);
+    // A tangent basis at the point; the offset is a random point of a disc of radius `reach`.
+    const reference: [number, number, number] = Math.abs(direction[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const t1 = normalize(cross(direction, reference));
+    const t2 = cross(direction, t1);
+    const angle = random() * TWO_PI;
+    const distance = Math.sqrt(random()) * reach;
+    const u = distance * Math.cos(angle);
+    const v = distance * Math.sin(angle);
+    const dir = normalize([
+      direction[0] + t1[0] * u + t2[0] * v,
+      direction[1] + t1[1] * u + t2[1] * v,
+      direction[2] + t1[2] * u + t2[2] * v,
+    ]);
     const scale = radius * (1 + (random() * 2 - 1) * RADIAL_VARIATION);
-    out[i * 3] = x * scale;
-    out[i * 3 + 1] = y * scale;
-    out[i * 3 + 2] = z * scale;
+    out[i * 3] = dir[0] * scale;
+    out[i * 3 + 1] = dir[1] * scale;
+    out[i * 3 + 2] = dir[2] * scale;
   }
   return out;
 }
@@ -63,25 +92,39 @@ export function particleSeeds(count: number, seed: number = SPHERE_SEED): Float3
   return out;
 }
 
+/**
+ * The point size of a particle in CSS pixels, from its seed: most are 1.4 to 2.6 px, and the top
+ * 8 % are the bright ones, 4 to 5 px.
+ */
+export function particleSize(seed: number): number {
+  if (seed >= 1 - BRIGHT_SHARE) {
+    return 4 + ((seed - (1 - BRIGHT_SHARE)) / BRIGHT_SHARE);
+  }
+  return 1.4 + (seed / (1 - BRIGHT_SHARE)) * 1.2;
+}
+
 export interface OrbitSpec {
   /** Distance from the centre (sphere radius 1). */
   radius: number;
-  /** Tilt of the orbit plane around the x axis, in radians. */
+  /** Tilt of the orbit plane around the x axis, in radians (±1.3). */
   tilt: number;
+  /** Rotation around the y axis after the tilt, in radians (0 to 2π): each orbit crosses the sides elsewhere. */
+  node: number;
   /** Starting angle, in radians. */
   phase: number;
   /** Multiplies the shared orbit phase: each particle has its own speed. */
   ratio: number;
 }
 
-/** The orbiting particles: their radius, tilt, phase and speed. */
+/** The orbiting particles: their radius, tilt, node, phase and speed. */
 export function orbitSpecs(count: number, seed: number = SPHERE_SEED): OrbitSpec[] {
   const random = seededRandom(seed + 2);
   const specs: OrbitSpec[] = [];
   for (let i = 0; i < count; i++) {
     specs.push({
       radius: ORBIT_MIN + random() * (ORBIT_MAX - ORBIT_MIN),
-      tilt: (random() * 2 - 1) * 1.1,
+      tilt: (random() * 2 - 1) * ORBIT_TILT,
+      node: random() * TWO_PI,
       phase: random() * TWO_PI,
       ratio: 0.6 + random() * 0.8,
     });
@@ -110,7 +153,7 @@ export function filamentSegments(count: number, seed: number = SPHERE_SEED): Fil
     order[j] = held;
   }
   for (let i = 0; i < count; i++) {
-    const [x, y, z] = unitDirection(order[i] ?? i, Math.max(count, 1));
+    const [x, y, z] = fibonacciDirection(order[i] ?? i, Math.max(count, 1));
     const segmentSeed = random();
     for (let end = 0; end < 2; end++) {
       const r = end === 0 ? FILAMENT_INNER : FILAMENT_OUTER;

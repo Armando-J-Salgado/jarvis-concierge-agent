@@ -60,28 +60,28 @@ export function OrbColors({ palette, onChange, className = "absolute right-0 top
         <div
           role="dialog"
           aria-label="Orb colors"
-          className="mt-2 w-64 rounded-xl border border-white/15 bg-slate-900/95 p-3 text-sm text-slate-100 shadow-xl backdrop-blur-md"
+          className="mt-2 w-44 rounded-lg border border-white/15 bg-slate-900/95 p-2 text-xs text-slate-100 shadow-xl backdrop-blur-md"
         >
-          <label className="flex items-center justify-between gap-3">
+          <label className="flex items-center justify-between gap-2">
             <span>Primary color</span>
             <input
               ref={firstFieldRef}
               type="color"
               value={palette.primary}
               onChange={(event) => onChange({ primary: event.target.value, secondary: palette.secondary })}
-              className="h-8 w-12 cursor-pointer rounded border border-white/20 bg-transparent"
+              className="h-6 w-9 cursor-pointer rounded border border-white/20 bg-transparent"
             />
           </label>
-          <label className="mt-2 flex items-center justify-between gap-3">
+          <label className="mt-1.5 flex items-center justify-between gap-2">
             <span>Secondary color</span>
             <input
               type="color"
               value={palette.secondary}
               onChange={(event) => onChange({ primary: palette.primary, secondary: event.target.value })}
-              className="h-8 w-12 cursor-pointer rounded border border-white/20 bg-transparent"
+              className="h-6 w-9 cursor-pointer rounded border border-white/20 bg-transparent"
             />
           </label>
-          <div role="group" aria-label="Presets" className="mt-3 grid grid-cols-2 gap-2">
+          <div role="group" aria-label="Presets" className="mt-2 flex flex-col gap-1">
             {PRESETS.map((preset) => {
               const active = preset.primary === palette.primary && preset.secondary === palette.secondary;
               return (
@@ -90,11 +90,11 @@ export function OrbColors({ palette, onChange, className = "absolute right-0 top
                   type="button"
                   aria-pressed={active}
                   onClick={() => onChange({ primary: preset.primary, secondary: preset.secondary })}
-                  className={`${BUTTON_CLASS} flex flex-col gap-1 text-left ${active ? "border-white/60" : ""}`}
+                  className={`${BUTTON_CLASS} flex items-center gap-2 text-left ${active ? "border-white/60" : ""}`}
                 >
                   <span
                     aria-hidden="true"
-                    className="block h-3 w-full rounded"
+                    className="block h-2.5 w-7 shrink-0 rounded"
                     style={{ background: `linear-gradient(90deg, ${preset.primary}, ${preset.secondary})` }}
                   />
                   {preset.name}
