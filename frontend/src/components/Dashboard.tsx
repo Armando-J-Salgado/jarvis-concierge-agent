@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { reloadPage } from "../config/page";
 import { useDashboard } from "../state/contexts";
 import type { ConnectionState } from "../state/reducer";
 import { ActionsPanel } from "./ActionsPanel";
+import { CleanupView } from "./CleanupView";
 import { CommandBar } from "./CommandBar";
 import { DatesPanel } from "./DatesPanel";
 import { NewsPanel } from "./NewsPanel";
@@ -23,6 +25,8 @@ export function Dashboard() {
   const { state } = useDashboard();
   const connectionText = CONNECTION_TEXT[state.connection];
   const thinking = THINKING_STATES.has(state.status.state);
+  // The inbox cleanup is a view of its own, not one of the four panels (plan phase 4, § 7).
+  const [cleanupOpen, setCleanupOpen] = useState(false);
 
   return (
     <div className="flex min-h-dvh flex-col gap-4 bg-slate-950 bg-[radial-gradient(ellipse_at_top,_#1e293b,_#020617_70%)] p-4 text-slate-100 lg:h-dvh lg:overflow-hidden">
@@ -43,6 +47,15 @@ export function Dashboard() {
               Reload
             </button>
           )}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={cleanupOpen}
+            onClick={() => setCleanupOpen(true)}
+            className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
+          >
+            Inbox cleanup
+          </button>
           <button
             type="button"
             disabled
@@ -89,6 +102,7 @@ export function Dashboard() {
         <CommandBar />
         <QuotaBar quota={state.quota} />
       </footer>
+      {cleanupOpen && <CleanupView onClose={() => setCleanupOpen(false)} />}
     </div>
   );
 }
