@@ -44,18 +44,33 @@ describe("MicButton", () => {
   it("is disabled and busy while the microphone starts, and while transcribing", () => {
     const { rerender } = render(<MicButton voice={voiceWith({ phase: "starting" })} />);
     const starting = screen.getByRole("button", { name: "Starting the microphone" });
-    expect(starting).toHaveProperty("disabled", true);
+    expect(starting.getAttribute("aria-disabled")).toBe("true");
     expect(starting.getAttribute("aria-busy")).toBe("true");
 
     rerender(<MicButton voice={voiceWith({ phase: "transcribing" })} />);
-    expect(screen.getByRole("button", { name: "Transcribing" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Transcribing" }).getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("is disabled with the reason as its title while the voice is off", () => {
+  it("keeps the focus on the microphone while it is busy, and a click does nothing", () => {
+    const voice = voiceWith({ phase: "transcribing" });
+    const { rerender } = render(<MicButton voice={voice} />);
+    const mic = screen.getByRole("button", { name: "Transcribing" });
+    mic.focus();
+
+    fireEvent.click(mic);
+    rerender(<MicButton voice={voiceWith({ phase: "transcribing", sentence: null })} />);
+
+    expect(voice.start).not.toHaveBeenCalled();
+    expect(voice.send).not.toHaveBeenCalled();
+    expect(mic.hasAttribute("disabled")).toBe(false);
+    expect(document.activeElement).toBe(mic);
+  });
+
+  it("is off with the reason as its title while the voice is off", () => {
     render(<MicButton voice={voiceWith({ available: { status: "unavailable", reason: "models_missing" } })} />);
 
     const mic = screen.getByRole("button", { name: "Talk to Jarvis" });
-    expect(mic).toHaveProperty("disabled", true);
+    expect(mic.getAttribute("aria-disabled")).toBe("true");
     expect(mic.getAttribute("title")).toBe("Voice is off: the voice models are not installed. Type your order.");
   });
 

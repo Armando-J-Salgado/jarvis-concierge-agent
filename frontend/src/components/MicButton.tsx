@@ -39,9 +39,13 @@ export function MicButton({ voice }: { voice: UseVoice }) {
   const disabled = busy || unavailable;
   const style = recording
     ? "bg-accent text-[#04120c]"
-    : "border-accent bg-slate-950/60 text-slate-100 backdrop-blur-md enabled:hover:bg-slate-900/70";
+    : "border-accent bg-slate-950/60 text-slate-100 backdrop-blur-md hover:bg-slate-900/70";
 
   function onClick(): void {
+    // aria-disabled, not disabled: a disabled button loses the focus, and the focus must stay here.
+    if (disabled) {
+      return;
+    }
     if (recording) {
       void voice.send();
     } else if (phase === "idle") {
@@ -58,9 +62,9 @@ export function MicButton({ voice }: { voice: UseVoice }) {
         aria-label={label}
         aria-busy={busy || undefined}
         title={unavailable ? (message ?? undefined) : undefined}
-        disabled={disabled}
+        aria-disabled={disabled || undefined}
         onClick={onClick}
-        className={`flex h-14 w-14 items-center justify-center rounded-full border text-current transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-[0.45] motion-reduce:transition-none ${style}`}
+        className={`flex h-14 w-14 items-center justify-center rounded-full border text-current transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-[0.45] aria-disabled:hover:bg-slate-950/60 motion-reduce:transition-none ${style}`}
       >
         {recording ? <SendIcon size={22} /> : <MicIcon size={22} />}
       </button>

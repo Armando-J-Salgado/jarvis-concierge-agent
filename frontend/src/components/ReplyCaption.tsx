@@ -76,10 +76,10 @@ export function ReplyCaption({
 
   return (
     <div
-      className={`flex h-[clamp(4rem,22dvh,15rem)] w-full max-w-xl flex-col overflow-y-auto lg:h-[clamp(7rem,22dvh,14rem)] ${long && !quiet ? "justify-start" : "justify-center"} self-center text-center`}
+      className={`flex h-[clamp(4rem,22dvh,15rem)] w-full max-w-xl flex-col overflow-y-auto lg:h-[clamp(7rem,22dvh,14rem)] [justify-content:safe_center] self-center text-center`}
     >
       {showSpokenOrder && (
-        <p className="mb-1 text-sm text-slate-400">{`“${spokenOrder}”`}</p>
+        <p className="mb-1 line-clamp-2 text-sm text-slate-400">{`“${spokenOrder}”`}</p>
       )}
       <div aria-live={quiet ? "off" : "polite"} className={long && !quiet ? "w-full" : undefined}>
         {body}

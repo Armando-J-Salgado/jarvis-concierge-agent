@@ -185,7 +185,7 @@ describe("Dashboard: the voice", () => {
     );
 
     // The button is off until GET /voice says ready.
-    await waitFor(() => expect((screen.getByRole("button", { name: "Talk to Jarvis" }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Talk to Jarvis" }).getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Send order" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Send order" }));

@@ -68,6 +68,15 @@ describe("ReplyCaption", () => {
     expect(className).toContain("lg:h-[clamp(7rem,22dvh,14rem)]");
   });
 
+  it("keeps the top of a long answer reachable, and clamps the spoken order to two lines", () => {
+    const { container } = caption({ reply: "word ".repeat(60), spokenOrder: "open my mail" });
+
+    const className = container.firstElementChild?.className ?? "";
+    expect(className).toContain("[justify-content:safe_center]");
+    expect(className).not.toContain("justify-center");
+    expect(screen.getByText("“open my mail”").className).toContain("line-clamp-2");
+  });
+
   it("shows why the voice is off when there is no answer", () => {
     caption({ unavailable: "Voice is off: the voice models could not load. Type your order." });
 
