@@ -1,6 +1,6 @@
 # Fase 5 — Resumen diario · Plan de implementación
 
-Fecha: 2026-12-23 · Estado: propuesto, falta la aprobación del usuario · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 5 · Diseño: § 9.1 y § 9.2 · Decisiones: D-001 a D-091 y D-092 a D-097 (este plan)
+Fecha: 2026-12-23 · Estado: aprobado por el usuario (2026-12-23) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 5 · Diseño: § 9.1 y § 9.2 · Decisiones: D-001 a D-091 y D-092 a D-097 (este plan)
 
 **Objetivo de la fase:** con el botón "Daily summary" o una orden, Jarvis hace el informe del día. Por ahora es texto (la voz llega en la fase 6) y llena los cuatro paneles.
 

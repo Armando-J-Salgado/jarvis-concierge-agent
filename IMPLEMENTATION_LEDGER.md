@@ -3,11 +3,11 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: 5 — Resumen diario (plan `docs/Plans/PHASE_5_resumen-diario.md`, propuesto el 2026-12-23, falta la aprobación) · Última fase cerrada: 4 — Correo (PR #53 y #56 a `master`, 2026-12-22; reporte en `tools/qa-analysis/reports/phase4-2026-12-22.md`; `mail` liberado en production con D-090)
+Fase activa: 5 — Resumen diario (plan `docs/Plans/PHASE_5_resumen-diario.md`, aprobado el 2026-12-23) · Última fase cerrada: 4 — Correo (PR #53 y #56 a `master`, 2026-12-22; reporte en `tools/qa-analysis/reports/phase4-2026-12-22.md`; `mail` liberado en production con D-090)
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Resumen en el backend | pendiente | Coder | `feature/resumen-backend` | — | 2026-12-23 | |
+| 1 · Resumen en el backend | en curso | Coder | `feature/resumen-backend` | — | 2026-12-23 | |
 | 2 · Dashboard y e2e | pendiente | Coder | `feature/resumen-dashboard` | — | 2026-12-23 | |
 | 3 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
 

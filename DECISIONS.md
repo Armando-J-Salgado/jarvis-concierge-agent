@@ -571,3 +571,25 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-094 · La limpieza del rezago va después de la fase 5
 2026-12-23 · Decidió: usuario · Estado: vigente
 - Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
+
+### D-095 · El resumen se arma en código y el modelo solo redacta
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Armado:** el backend junta las cinco secciones (fechas de hoy, correos importantes, TO-DOs de hoy, limpieza de correo, titulares) como JSON con topes por sección.
+  - **Redacción:** la hace Sonnet en el contexto `summary`, sin ninguna herramienta, con los datos delimitados y escapados.
+  - **Validación:** el texto trae las marcas `[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]`. El código comprueba que estén en orden y que el largo esté entre 300 y 450 palabras.
+  - **Respaldo:** si la validación falla, el texto sale de una plantilla determinista y se anota `fallback: true`.
+  - El contenido de los datos es dato, nunca instrucción.
+
+### D-096 · El triage guarda los datos de los correos importantes e informativos
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Qué se guarda:** remitente, asunto, fragmento y fecha de los correos `important` e `informational` de cada pasada, solo en la base local y nunca en los logs.
+  - **"Importantes de hoy":** los de las pasadas de las últimas 24 h que siguen sin leer según la última lectura.
+
+### D-097 · Un resumen a la vez, guardado y con su consumo medido
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Guardado:** cada resumen queda en SQLite con su texto, sus secciones, `fallback`, la fecha y la cuota antes y después (5 h y 7 días).
+  - **Uno a la vez:** `POST /summary` responde 409 si hay uno en curso.
+  - **Medición:** la medición real del cierre de la fase 5 se registra en este archivo.
