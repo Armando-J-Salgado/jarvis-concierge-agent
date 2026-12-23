@@ -16,11 +16,6 @@ Cuota al 2026-12-23 (14:20): 5 h 8 % · semanal 21 %.
 
 ## Bloqueos y dudas abiertas
 
-**Para el usuario, al volver (2026-12-23):**
-- `.claude/agents/coder.md` dice que los textos de la UI van en español (D-014), pero D-051 los puso en inglés. Lo aclaro en cada encargo. ¿Corrijo el archivo?
-
-**Demás pendientes:**
-
 - Después de la fase 7 va la limpieza del rezago de correo (D-099). Son 3 857 no leídos, por categoría.
 - Los 10 correos de prueba de `jarvis-test` están en la bandeja real, así que el triage de production los procesa y puede marcarlos leídos. El usuario puede borrarlos cuando ya no se necesiten.
 - Límites aceptados del resumen diario (fase 5):

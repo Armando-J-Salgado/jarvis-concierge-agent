@@ -28,7 +28,7 @@
   - **Teclado:** `Espacio` y `Enter` envían solo mientras se graba, y no deben interferir con la barra de órdenes ni con los diálogos.
   - **Reproducción:** el navegador exige un gesto del usuario antes de sonar; si el `AudioContext` sigue suspendido, se queda en texto.
 - Decisiones o dudas abiertas:
-  - **Para el usuario:** `.claude/agents/coder.md` dice que los textos de la UI van en español (D-014), pero D-051 los puso en inglés. ¿Se corrige el archivo? Mientras tanto se aclara en cada encargo.
+  - Resuelto (usuario, 2026-12-23): `.claude/agents/coder.md` ya dice que los textos de la UI van en inglés (D-051). No hace falta aclararlo en cada encargo.
   - **Para el usuario:** al cerrar la fase hace falta su prueba con voz real; aquí solo se puede probar con audio grabado o simulado.
   - `small.en` sin evaluar: `uv run python scripts/voice_eval.py --download-small-en`; se adopta solo si es igual o mejor y más rápido (D-104). Lo decide el Orchestrator.
   - La limpieza del rezago va después de la fase 7 (D-099).
