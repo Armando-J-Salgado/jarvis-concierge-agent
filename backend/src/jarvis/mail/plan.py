@@ -25,7 +25,8 @@ from jarvis.tools.names import (
 )
 
 Klass = Literal["important", "informational", "junk", "doubtful"]
-Source = Literal["rule", "model", "fallback"]
+# "category": the inbox cleanup decides Promotions and Social by Gmail category (D-089).
+Source = Literal["rule", "category", "model", "fallback"]
 PROMOTIONS = CATEGORY_PREFIX + "PROMOTIONS"
 
 

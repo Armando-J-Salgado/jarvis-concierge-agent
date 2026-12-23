@@ -12,6 +12,9 @@ Triage de correo (fase 4, D-079 a D-086). Clasifica el correo nuevo de Gmail en 
 - `store.py`: estado en SQLite (migración 7): `mail_state` (una fila: marca, IDs vistos, conteos, `more`, etiquetas que faltan) y `mail_triage` (una fila por mensaje decidido: id, clase, origen `rule|model|fallback`, etiquetas aplicadas, estado `done|failed|unclassified`). No guarda remitente ni asunto: para mostrar un dudoso después se vuelve a leer por id (minimización).
 - `service.py`: `MailTriageService`, la pasada completa (ver "Flujo").
 - `handlers.py`: las herramientas locales `mail_read`, `mail_triage` y `mail_classes` (`mcp__jarvis__*`).
+- `cleanup.py` (`CleanupService`, limpieza inicial, D-088, D-089): simulacro, exclusiones, aprobación, ejecución por lotes y deshacer de un lote. Ver "Limpieza inicial por categoría".
+- `cleanup_plan.py`: la decisión de un mensaje de la limpieza y su acción (pura): reglas, atajo por categoría (Promociones y Social), modelo para Actualizaciones y Principal.
+- `cleanup_store.py` (`CleanupStore`): tablas `cleanup_runs`, `cleanup_messages` y `cleanup_batches` (migración 9).
 - `answers.py` (`QuestionAnswers`, D-082, D-087): responder una pregunta. Ver "Preguntas y respuestas".
 - `rule_proposals.py` (`RuleProposals`, D-087): propuestas de cambio a `reglas-correo.yaml`; aceptar, deshacer y rechazar; la herramienta local `mail_rule_propose` (`mail_rule_handlers`). Ver "Reglas propuestas".
 - Lectores de Gmail: `tools/responses.py` (`gmail_messages_read`, `gmail_labels`, `gmail_next_page`, ...).
@@ -31,6 +34,8 @@ Reglas de la decisión (D-081, D-084):
 - un mensaje que coincide con una regla `labels` nunca va a la papelera;
 - `informational` pierde `UNREAD` (si lo tenía); `important` y `doubtful` no se tocan;
 - una etiqueta propia se agrega solo si el mensaje no la tiene (la inversa es exacta); si Gmail no tiene la etiqueta, queda en `missing_labels` y no se escribe.
+
+La limpieza inicial (ver su sección) usa las mismas reglas de `evaluate` y `planned_writes`. El triage no procesa lo que la limpieza ya escribió o encontró desaparecido (`handled`, `CleanupStore.handled_ids`).
 
 Resumen (`summary` de `mail_read`, en inglés): `Marked N as read, moved M to trash, labeled K; D doubtful.` Si quedan más: ` More unread mail is waiting for the next triage.` Sin contenido de correos.
 
@@ -87,6 +92,39 @@ Solo lo que `tools/mail_production.py` admite: `trash_message`, `untrash_message
 
 - Si 50 o más mensajes vistos y dudosos ocupan la primera página de Gmail, la pasada no avanza hasta que cambie la bandeja (no pide la página siguiente). Lo dice la pasada en el log como `more`, sin contenido.
 - Los dudosos no tienen remitente ni asunto guardados: la feature 3 los vuelve a leer por id.
+
+## Limpieza inicial por categoría (fase 4, feature 4, D-088, D-089)
+
+Limpia el rezago de no leídos de la bandeja, una categoría de Gmail a la vez (Promociones, Social, Actualizaciones y Principal). Consulta `in:inbox is:unread category:<c>` (en staging, además `label:jarvis-test`).
+
+**Estados de una tanda** (`GET /mail/cleanup`, `runs[].status`): `none` (sin tanda), `simulating`, `simulated`, `paused` (con `phase` `simulate` o `execute` y `pause_reason`: `quota`, `page_error` o `restart`), `approved`, `executing`, `executed` y `failed` (`pause_reason` = `error`). Un `paused` o `failed` se reanuda con el mismo endpoint que lo empezó, desde su cursor (`pageToken`).
+
+**Simulacro** (`POST /mail/cleanup/simulate`, 202): lee páginas de 50 con `search_threads` y `list_labels` en un lote exacto de lectura. Por mensaje, en este orden: las reglas (`always_important` y `labels` nunca van a la papelera); el atajo de D-089 (Promociones: `junk` a la papelera; Social: `informational`, leído); y para Actualizaciones y Principal, el modelo (lotes de 25, con la regla de dos señales de D-081). Un mensaje con una pregunta pendiente queda sin acción y no crea pregunta; un `doubtful` sin etiqueta queda con acción `none`. Se guarda cada decisión (id, categoría, clase, origen `rule|category|model|fallback`, etiquetas que cumple, acción planeada `trash|read|label|none`, remitente y asunto recortados solo para mostrar). **No escribe en Gmail** y funciona en production sin `mail` liberado. Antes de cada lote del modelo mira la cuota: sobre el 90 % (el mayor de las ventanas de 5 h y 7 días, de la última cuota del bus) pausa con `quota`. Al reanudar, lo ya decidido no vuelve a pasar por el modelo.
+
+**Vista y decisiones:**
+- `GET /mail/cleanup`: `{updated_at, writes_allowed, runs: [{category, status, phase, pause_reason, counts (por acción, sin excluidos), excluded, approved, results {done, gone, failed}, batches [{batch_id, status, changes, created_at}]}]}`.
+- `GET /mail/cleanup/{category}/messages?action=&offset=&limit=`: `{total, offset, limit, items: [{id, sender, subject, action, labels, excluded, result}]}`.
+- `POST /mail/cleanup/{category}/exclude` `{ids, excluded}`: solo con la tanda `simulated`.
+- `POST /mail/cleanup/{category}/approve`: solo con `simulated`; congela los conteos que el usuario ve (`approved`).
+
+**Ejecución** (`POST /mail/cleanup/{category}/execute`, 202): solo con la tanda `approved` (o `paused`/`failed` en la ejecución). En production exige `mail` liberado (D-028): si no, `409 mail_not_released` sin ninguna llamada. Dentro de una pasada de correo (D-079) vuelve a recorrer la consulta página a página; cada página observa sus mensajes, y solo se escribe sobre los aprobados y no excluidos que siguen sin leer y en la bandeja. Un aprobado que ya no aparece en la consulta queda `gone` al terminar. Las escrituras van en lotes exactos de como mucho 20, con las mismas llamadas e inversas que el triage (papelera: `untrash` y `INBOX`, D-085). Antes de cada lote mira la cuota (pausa `quota`). Si una página no se lee, la tanda queda `paused` con `page_error` y se reintenta. Un escrito que no corrió queda `failed` y no se repite. Al arrancar el servidor, una tanda `simulating` o `executing` queda `paused` con `restart`.
+
+**Deshacer un lote** (`POST /mail/cleanup/batches/{batch_id}/undo`, 202): deshace todas las acciones del lote con `ActionsService.undo_batch` (lotes exactos de como mucho 20 llamadas inversas, D-086). El lote queda `undone` o `undo_failed`.
+
+**Acciones:** cada escritura de un lote queda como acción con su `batch_id`. `GET /actions` **las excluye** (decisión de la fase 4, § 7): una tanda de 3 000 mensajes llenaría el panel de Acciones. Se ven y se deshacen por lote en `GET /mail/cleanup`. El bus no anuncia cada acción de un lote.
+
+**Evento `panel` con `panel: "mail_cleanup"`:** el mismo cuerpo de `GET /mail/cleanup`, en cada cambio de estado, de página y de lote (como mucho uno por página o por lote).
+
+**Nada de esto va a los logs:** solo categoría, conteos y códigos (D-050).
+
+### Cómo probar la limpieza
+
+Desde `backend/` (FakeBrain y el filtro real; nunca Gmail):
+
+```powershell
+uv run pytest tests/test_mail_cleanup_store.py tests/test_mail_cleanup_decide.py tests/test_mail_cleanup_service.py tests/test_mail_cleanup_triage_skip.py tests/test_actions_cleanup_batches.py tests/test_api_mail_cleanup.py
+uv run pytest -m integration tests/integration/test_mail_cleanup_e2e.py
+```
 
 ## Cómo probar
 

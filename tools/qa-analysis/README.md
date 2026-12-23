@@ -11,7 +11,7 @@ Carpeta de trabajo de QA. El Reviewer la usa al cerrar cada fase (`.claude/agent
 | `ws_client.py` | Cliente mínimo del servidor local (uv script): envía una orden y muestra sus eventos. Lo usa el smoke. |
 | `REPORT_TEMPLATE.md` | Plantilla del reporte que escribe el Reviewer en `reports/`. |
 | `run-integration.ps1` | Pruebas de integración de la fase (`-Phase`). Desde la fase 1 corre `pytest -m integration` del backend (FakeBrain). |
-| `run-e2e.ps1` | Pruebas e2e con Playwright (Chromium) contra el FakeBrain (`-Phase`, `-Headed`). Fase 2: el panel de TO-DOs. Fase 3: Fechas y Noticias, y los de la fase 2 (`frontend/e2e`). |
+| `run-e2e.ps1` | Pruebas e2e con Playwright (Chromium) contra el FakeBrain (`-Phase`, `-Headed`). Fase 2: el panel de TO-DOs. Fase 3: Fechas y Noticias, y los de la fase 2 (`frontend/e2e`). Fase 4: el correo (`mail.spec.ts`: triage, pregunta y regla, deshacer, limpieza de Promotions), y todos los anteriores. |
 | `reports/` | Reportes del Reviewer: `reports/<fase>-<AAAA-MM-DD>.md`. Se commitean. |
 | `artifacts/` | Capturas y logs de las pruebas. Ignorada por Git; el reporte cita sus rutas. |
 
@@ -24,13 +24,14 @@ powershell -NoProfile -File tools/qa-analysis/run-integration.ps1 -Phase 1
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3 -Headed
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 4
 ```
 
 - `-Phase` es obligatorio, entero de 0 a 6 (fases del plan general). Un valor fuera de rango o ausente hace que PowerShell rechace la llamada con su propio mensaje y salga con código `1`; no significa que hubo fallas.
 - `-Headed` (solo e2e) muestra el navegador; por defecto corre sin ventana.
 - Códigos de salida previstos: `0` todo verde, `1` hay fallas, `2` entorno no listo (falta Node, uv, Python 3.12, navegadores de Playwright o dependencias del backend).
 
-`run-integration.ps1` para las fases 1 a 6 corre todas las pruebas con el marcador `integration` del backend (`uv run pytest -m integration` desde `backend/`), también las de las fases anteriores: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para la fase 0 imprime `no integration tests for phase 0` y sale con `0`. `run-e2e.ps1` para las fases 2 y 3 corre `frontend/e2e` (Playwright, Chromium). Para las demás fases imprime `no e2e tests for phase <n>` y sale con `0`. Sus pasos:
+`run-integration.ps1` para las fases 1 a 6 corre todas las pruebas con el marcador `integration` del backend (`uv run pytest -m integration` desde `backend/`), también las de las fases anteriores: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para la fase 0 imprime `no integration tests for phase 0` y sale con `0`. `run-e2e.ps1` para las fases 2, 3 y 4 corre `frontend/e2e` (Playwright, Chromium). Para las demás fases imprime `no e2e tests for phase <n>` y sale con `0`. Sus pasos:
 
 1. Comprueba uv, Node, el paquete `@playwright/test` (`npm ci`) y Chromium (`npx playwright install chromium`); si falta algo, sale con `2`.
 2. Reconstruye `frontend/dist` si falta o es más viejo que `frontend/src`.

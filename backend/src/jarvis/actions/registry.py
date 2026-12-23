@@ -210,17 +210,22 @@ class ActionsRegistry:
 
     # ---- hook: PostToolUse (called by ToolGate for every allowed call) -----
 
-    def record_executed(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
-        """Register an allowed write or delete. Never raises: errors are logged without content."""
+    def record_executed(
+        self, call: ToolCall, response: Any, ctx: FilterContext, *, batch_id: str | None = None
+    ) -> None:
+        """Register an allowed write or delete. ``batch_id`` groups the actions of an inbox cleanup
+        batch (plan phase 4, § 7). Never raises: errors are logged without content."""
         try:
-            self._record(call, response, ctx)
+            self._record(call, response, ctx, batch_id)
         except Exception as exc:
             self._logger.error(
                 "could not record an executed action",
                 extra={"event": "action", "reason": type(exc).__name__},
             )
 
-    def _record(self, call: ToolCall, response: Any, ctx: FilterContext) -> None:
+    def _record(
+        self, call: ToolCall, response: Any, ctx: FilterContext, batch_id: str | None
+    ) -> None:
         if call.name in QUEUED_LOCAL_TOOLS:
             return
         spec = self._catalog.get(call.name)
@@ -244,8 +249,11 @@ class ActionsRegistry:
             status="done",
             calendar_id=calendar_id,
             event_id=event_id,
+            batch_id=batch_id,
         )
-        self._announce(record)
+        # A batch's actions are not announced one by one: the cleanup panel shows the batch (D-049).
+        if batch_id is None:
+            self._announce(record)
 
     def _inverse_at_record(
         self, spec: ToolSpec, call: ToolCall, response: Any
@@ -468,6 +476,10 @@ class ActionsRegistry:
         ]
 
     # ---- state -------------------------------------------------------------
+
+    def of_batch(self, batch_id: str) -> list[ActionRecord]:
+        """The actions an inbox cleanup batch wrote, in the order they ran."""
+        return self._repo.list_by_batch(batch_id)
 
     def get(self, action_id: int) -> ActionRecord | None:
         return self._repo.get(action_id)

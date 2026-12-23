@@ -24,7 +24,7 @@ from jarvis.actions.changes import ActionChange
 from jarvis.actions.describe import describe_calendar_update, describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
-from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
+from jarvis.api.command_queue import CommandQueue, action_event, current_command_id, quota_event
 from jarvis.api.routes import protected, public
 from jarvis.api.security import (
     AUTH_HEADER,
@@ -39,7 +39,7 @@ from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
-from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult
+from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult, QuotaInfo
 from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
@@ -57,6 +57,8 @@ from jarvis.events.bus import EventBus
 from jarvis.events.schema import Clock, utc_now
 from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
+from jarvis.mail.cleanup import CleanupService
+from jarvis.mail.cleanup_store import CleanupStore
 from jarvis.mail.handlers import mail_handlers
 from jarvis.mail.passes import MailPasses
 from jarvis.mail.rule_proposals import RuleProposals, mail_rule_handlers
@@ -144,6 +146,7 @@ def _lifespan(
             worker = asyncio.create_task(services.queue.run())
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
+                services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
                 if services.todos.writes_allowed and services.todos.has_open_changes():
                     services.queue.enqueue_job(services.todos.sync)  # pending from last time
                 yield
@@ -182,6 +185,11 @@ def _build(
 
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
+
+    def publish_quota(info: QuotaInfo) -> None:
+        # An exact batch (a Refresh, a triage, a cleanup run) reports its quota like a chat order
+        # does, so the bar and the cleanup's 90 % pause see it during a long run (D-010).
+        bus.publish(quota_event(info, command_id=current_command_id(), ts=now()))
 
     registry = ActionsRegistry(
         repo,
@@ -287,6 +295,8 @@ def _build(
         sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
         rules=profile.mail_rules,
         enabled=mail_enabled,
+        # What the inbox cleanup already wrote or found gone is not triaged again (plan § 7).
+        handled=CleanupStore(conn).handled_ids,
     )
 
     def reload_rules() -> None:
@@ -377,6 +387,7 @@ def _build(
         on_executed,
         local_handlers,
         brain_factory,
+        publish_quota,
     )
     actions = ActionsService(
         registry,
@@ -385,6 +396,39 @@ def _build(
         clock=now,
         settled=after_settled,
         rule_changes=rule_proposals,
+    )
+
+    def quota_usage() -> float | None:
+        """The higher of the two windows of the last quota event (D-010), None when unknown."""
+        last = bus.last_quota
+        if last is None:
+            return None
+        usages = [
+            value
+            for value in (last.payload.five_hour_pct, last.payload.seven_day_pct)
+            if value is not None
+        ]
+        return max(usages) if usages else None
+
+    # The inbox cleanup by category (plan phase 4, § 7): it reads the same way as the triage and
+    # writes only after the user approves, and only where mail is released (D-028).
+    cleanup = CleanupService(
+        conn,
+        run_exact=run_mail_exact,
+        run_classify=run_mail_classify,
+        passes=mail_passes,
+        registry=registry,
+        actions=actions,
+        # The same classifier as the triage: the local tool mail_classes writes into it (D-080).
+        classifier=classifier,
+        publish=bus.publish,
+        clock=now,
+        profile=settings.env,
+        sandbox_label="" if profile.sandbox is None else profile.sandbox.gmail_label,
+        rules=lambda: mail.rules,
+        rule_labels=lambda: mail.rule_labels,
+        writes_allowed=mail_enabled,
+        quota=quota_usage,
     )
     queue = CommandQueue(
         bus,
@@ -408,6 +452,7 @@ def _build(
         news=news,
         mail=mail,
         answers=answers,
+        cleanup=cleanup,
     )
     return services, brain
 
@@ -420,6 +465,7 @@ def _make_brain(
     on_executed: OnExecuted,
     local_handlers: LocalHandlers,
     brain_factory: BrainFactory | None,
+    on_quota: Callable[[QuotaInfo], None],
 ) -> Brain:
     if brain_factory is not None:
         return brain_factory(tool_filter, provenance, on_executed)
@@ -431,6 +477,7 @@ def _make_brain(
             profile,
             on_executed=on_executed,
             local_handlers=local_handlers,
+            on_quota=on_quota,
         )
     return FakeBrain(
         settings.cassette_dir,
@@ -438,4 +485,5 @@ def _make_brain(
         provenance,
         on_executed=on_executed,
         local_handlers=local_handlers,
+        on_quota=on_quota,
     )

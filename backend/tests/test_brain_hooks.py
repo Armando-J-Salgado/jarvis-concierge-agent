@@ -281,3 +281,20 @@ def test_exact_tool_search_is_never_replaced_by_an_authorized_call(kit: FilterKi
     assert chosen == search
     assert decision.allow is True
     assert context.exact_budget is not None and context.exact_budget.has(listed)
+
+
+async def test_drain_exact_hands_each_quota_event_to_on_quota() -> None:
+    from jarvis.brain.base import Quota, QuotaInfo, Text
+
+    seen: list[QuotaInfo] = []
+    info = QuotaInfo(
+        five_hour_pct=91.0, seven_day_pct=4.0, five_hour_resets_at=1, seven_day_resets_at=2
+    )
+
+    async def turn() -> AsyncIterator[object]:
+        yield Text(delta="hola")
+        yield Quota(info=info)
+
+    await drain_exact(turn(), timeout=5, on_quota=seen.append)
+
+    assert seen == [info]

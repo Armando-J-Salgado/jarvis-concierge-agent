@@ -40,6 +40,7 @@ from jarvis.brain.base import (
     Done,
     Error,
     Quota,
+    QuotaInfo,
     Status,
     Text,
     ToolUse,
@@ -275,6 +276,20 @@ def action_event(change: ActionChange, *, command_id: str | None, ts: datetime) 
     )
 
 
+def quota_event(info: QuotaInfo, *, command_id: str | None, ts: datetime) -> QuotaEvent:
+    """The ``quota`` event for one usage reading, from a chat order or an exact batch (D-010)."""
+    return QuotaEvent(
+        command_id=command_id,
+        ts=ts,
+        payload=QuotaPayload(
+            five_hour_pct=info.five_hour_pct,
+            seven_day_pct=info.seven_day_pct,
+            five_hour_resets_at=info.five_hour_resets_at,
+            seven_day_resets_at=info.seven_day_resets_at,
+        ),
+    )
+
+
 def _translate(event: BrainEvent, command_id: str | None, ts: datetime) -> Event:
     if isinstance(event, Status):
         return StatusEvent(
@@ -293,17 +308,7 @@ def _translate(event: BrainEvent, command_id: str | None, ts: datetime) -> Event
             ),
         )
     if isinstance(event, Quota):
-        info = event.info
-        return QuotaEvent(
-            command_id=command_id,
-            ts=ts,
-            payload=QuotaPayload(
-                five_hour_pct=info.five_hour_pct,
-                seven_day_pct=info.seven_day_pct,
-                five_hour_resets_at=info.five_hour_resets_at,
-                seven_day_resets_at=info.seven_day_resets_at,
-            ),
-        )
+        return quota_event(event.info, command_id=command_id, ts=ts)
     if isinstance(event, Done):
         return DoneEvent(
             command_id=command_id, ts=ts, payload=DonePayload(session_id=event.session_id)

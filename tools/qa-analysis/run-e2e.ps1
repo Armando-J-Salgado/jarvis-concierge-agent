@@ -2,13 +2,15 @@
 #
 # Phase 2 runs the dashboard scenarios in frontend/e2e (plan § 9). Phase 3 runs them all: the
 # Dates and News scenarios and the phase 2 ones, which share the same seeded data (they are cheap).
-# Other phases have none yet and exit 0. The script builds the frontend if needed, prepares a throwaway data folder (never the
+# Phase 4 adds the mail scenarios (mail.spec.ts) and runs all of them again. Other phases have none
+# yet and exit 0. The script builds the frontend if needed, prepares a throwaway data folder (never the
 # real data/), starts the backend on a free port with JARVIS_BRAIN=fake, runs Playwright and stops
 # the backend in every case, also when a test fails or the backend dies.
 #
 # Usage:
 #   powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2
 #   powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3
+#   powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 4
 #   powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2 -Headed
 #
 # Parameters:
@@ -87,7 +89,7 @@ function Test-ChromiumInstalled {
 
 Write-Host "e2e runner: phase $Phase, $mode"
 
-if ($Phase -ne 2 -and $Phase -ne 3) {
+if ($Phase -ne 2 -and $Phase -ne 3 -and $Phase -ne 4) {
     Write-Host "no e2e tests for phase $Phase"
     exit $ExitOk
 }

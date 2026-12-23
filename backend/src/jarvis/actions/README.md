@@ -19,6 +19,12 @@ service = ActionsService(registry, brain, publish, clock=clock)
 - `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`. El deshacer corre con `undo=True` (D-086): en production, las inversas de correo pasan sin pasada abierta, solo las llamadas del lote.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
 
+## Lotes de la limpieza de correo (fase 4, § 7)
+
+- `ActionsRegistry.record_executed(call, response, ctx, *, batch_id=None)`: una escritura de un lote de la limpieza guarda `batch_id`. Esas acciones no se anuncian una a una en el bus (no inundan el panel); el panel de la limpieza muestra el lote entero.
+- `ActionsRegistry.of_batch(batch_id)`: las acciones de un lote, en el orden en que corrieron.
+- `ActionsService.undo_batch(action_ids)`: deshace varias acciones en lotes exactos de como mucho `MAX_GROUP_CALLS` (20) llamadas inversas, en orden, con `undo=True` (D-086). Un lote sin inversa completa no se deshace (`not_undoable`). Si un lote exacto falla, sus acciones pasan a `undo_failed` y se detiene; las anteriores quedan `undone`.
+
 ## Preguntas y propuestas de correo (fase 4, D-082, D-087)
 
 - Tipo `question` (migración 8): `registry.ask(message_id, sender, subject, snippet)` crea una pregunta `pending` con las tres opciones. Responderla la hace `mail/answers.py`, que llama a `registry.answer(...)` (a `answered`, con `answer`), `registry.transition` (a `dismissed`) o `registry.annotate_pending` (sigue `pending` con el motivo de un intento fallido). La acción de la escritura que ejecuta la respuesta es una acción `done` aparte, con su inversa.

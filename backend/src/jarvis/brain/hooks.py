@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Any
 
-from jarvis.brain.base import ExactResult, ExactStatus
+from jarvis.brain.base import ExactResult, ExactStatus, Quota, QuotaInfo
 from jarvis.logging_setup import log_tool_event
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.filter import ToolFilter
@@ -158,15 +158,23 @@ class ExactCollector:
         ]
 
 
-async def drain_exact(events: AsyncIterator[object], timeout: float) -> None:
+async def drain_exact(
+    events: AsyncIterator[object],
+    timeout: float,
+    *,
+    on_quota: Callable[[QuotaInfo], None] | None = None,
+) -> None:
     """Run an exact turn to its end, or for at most ``timeout`` seconds. Never raises (D-055).
 
-    Only the outcome is logged (the reason, never the content: D-050).
+    Each ``Quota`` event goes to ``on_quota`` (D-010), so a long batch keeps the quota bar and the
+    cleanup's 90 % pause up to date. Only the outcome is logged (the reason, never the content:
+    D-050).
     """
 
     async def consume() -> None:
-        async for _event in events:
-            pass
+        async for event in events:
+            if on_quota is not None and isinstance(event, Quota):
+                on_quota(event.info)
 
     logger = logging.getLogger(BRAIN_LOGGER)
     try:

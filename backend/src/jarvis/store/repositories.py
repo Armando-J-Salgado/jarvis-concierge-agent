@@ -65,20 +65,23 @@ class ActionRecord:
     snippet: str | None = None
     options: tuple[str, ...] | None = None
     answer: str | None = None
+    # The inbox cleanup batch that wrote this action (plan phase 4, § 7); NULL on every other one.
+    batch_id: str | None = None
 
 
 _INSERT_ACTION = (
     "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
     "created_at, updated_at, expires_at, calendar_id, event_id, message_id, sender, subject, "
-    "snippet, options_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "snippet, options_json, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 _ACTION_COLUMNS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
     "created_at, updated_at, expires_at, reason, calendar_id, event_id, message_id, sender, "
-    "subject, snippet, options_json, answer FROM actions"
+    "subject, snippet, options_json, answer, batch_id FROM actions"
 )
 _SELECT_ACTION = f"{_ACTION_COLUMNS} WHERE id = ?"
 _SELECT_ACTIONS_BY_STATUS = f"{_ACTION_COLUMNS} WHERE status = ? ORDER BY id"
+_SELECT_ACTIONS_BY_BATCH = f"{_ACTION_COLUMNS} WHERE batch_id = ? ORDER BY id"
 _UPDATE_ACTION_STATUS = "UPDATE actions SET status = ?, updated_at = ? WHERE id = ?"
 _TRANSITION_ACTION = (
     "UPDATE actions SET status = ?, reason = ?, updated_at = ? WHERE id = ? AND status = ?"
@@ -121,6 +124,7 @@ class ActionsRepository:
         subject: str | None = None,
         snippet: str | None = None,
         options: tuple[str, ...] | None = None,
+        batch_id: str | None = None,
     ) -> ActionRecord:
         now = _now()
         cursor = self._conn.execute(
@@ -142,6 +146,7 @@ class ActionsRepository:
                 subject,
                 snippet,
                 json.dumps(list(options)) if options is not None else None,
+                batch_id,
             ),
         )
         action_id = cursor.lastrowid
@@ -155,6 +160,10 @@ class ActionsRepository:
     def get(self, action_id: int) -> ActionRecord | None:
         row = self._conn.execute(_SELECT_ACTION, (action_id,)).fetchone()
         return _to_action(row) if row is not None else None
+
+    def list_by_batch(self, batch_id: str) -> list[ActionRecord]:
+        rows = self._conn.execute(_SELECT_ACTIONS_BY_BATCH, (batch_id,)).fetchall()
+        return [_to_action(row) for row in rows]
 
     def list_by_status(self, status: ActionStatus) -> list[ActionRecord]:
         rows = self._conn.execute(_SELECT_ACTIONS_BY_STATUS, (status,)).fetchall()
@@ -237,6 +246,7 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         snippet=row["snippet"],
         options=_options_of(row["options_json"]),
         answer=row["answer"],
+        batch_id=row["batch_id"],
     )
 
 
