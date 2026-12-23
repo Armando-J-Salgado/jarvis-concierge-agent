@@ -6,6 +6,8 @@ Utilidades manuales del backend. No corren en CI ni en `pytest`.
 
 - `brain_smoke.py`: primera prueba real del cerebro (feature 3). Envía dos órdenes en staging con config vacía (una lectura de calendario y un intento de enviar correo) con la cuenta personal (`CLAUDE_CONFIG_DIR`, sin API key). Imprime solo tipos de evento, herramientas, decisiones y cuota; nunca el texto de las respuestas.
 
+- `voice_eval.py`: evaluación manual de la voz (fase 6, feature 1). Sintetiza cinco frases en inglés con Kokoro, las transcribe con `small` (y con `small.en` si está en `models/whisper-small-en/`) e imprime el WER aproximado y la latencia. No baja nada salvo con `--download-small-en`. Sale con código 2 si faltan los modelos. No corre en CI. Ver `src/jarvis/voice/README.md`.
+
 ## Cómo correr
 
 Desde `backend/` (PowerShell):

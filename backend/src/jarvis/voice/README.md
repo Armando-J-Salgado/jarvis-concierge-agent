@@ -1,0 +1,54 @@
+# jarvis.voice
+
+La voz de Jarvis, local y sin PyTorch (D-035): oír con faster-whisper (`small`, int8, CPU) y hablar con kokoro-onnx (`am_liam`, inglés, D-051). Los modelos se cargan una vez, en segundo plano, al arrancar el servidor. Nada de esto guarda audio en disco ni escribe texto o audio en los logs.
+
+**Estado:** feature 1 de la fase 6. Están los motores, el servicio con estados, la API (`/voice`, `/voice/transcribe`, `/voice/speak`) y `voz.yaml`. El micrófono y la reproducción están en el frontend (features 2 y 3).
+
+## Archivos clave
+
+- `engines.py`: los contratos `SpeechToText.transcribe(pcm16k) -> str` y `TextToSpeech.synthesize(text) -> (samples, rate)`, los envoltorios `WhisperSTT` y `KokoroTTS` (reciben el modelo ya construido, así las pruebas les dan un falso) y los motores falsos `FakeSTT` (siempre devuelve `FAKE_TRANSCRIPT`) y `FakeTTS` (silencio de 24 kHz, de duración proporcional al texto).
+- `audio.py`: `decode_wav(bytes) -> float32 mono 16 kHz` y `encode_wav(samples, rate) -> bytes` (PCM16 en memoria con `soundfile`). Acepta PCM16 mono o estéreo de 8 a 48 kHz, máx. 30 s; remuestrea con numpy. Errores: `InvalidAudioError` y `AudioTooLongError`.
+- `service.py`: `VoiceService`. Carga en segundo plano (`start()`), estado `loading | ready | unavailable` con un motivo corto fijo (`models_missing`, `load_failed`), un candado por motor (`asyncio.Lock`) y la ejecución en `asyncio.to_thread`. `wait_loaded()` espera el fin de la carga (pruebas y arranque). Lanza `VoiceNotReadyError` con el estado si se pide un motor antes de tiempo.
+- `factory.py`: `make_loader(settings, config)`. Con `JARVIS_VOICE=fake`, los motores falsos. Con `real`, `real_loader(models_dir, config)`: comprueba que existan `whisper-small/model.bin` (o `whisper-small-en/` si `stt_model: small.en`), `kokoro/kokoro-v1.0.onnx` y `kokoro/voices-v1.0.bin` **antes** de importar los paquetes, y así una carpeta vacía no cuesta nada y dice `models_missing`.
+
+La API vive en `jarvis/api/voice_routes.py` (ver `api/README.md`). La configuración en `jarvis/config/schemas.py` (`VoiceConfig`) y `config/examples/voz.yaml`.
+
+## Contrato de la API
+
+| Ruta | Qué hace |
+| --- | --- |
+| `GET /voice` | `{status, reason, voice, speed}`. Nunca carga nada |
+| `POST /voice/transcribe` (`audio/wav`) | WAV → `{text}`. Máx. 1 MiB (se lee en streaming con tope), 30 s |
+| `POST /voice/speak` `{text}` | texto → `audio/wav` (PCM16, 24 kHz). Texto de 1 a 600 caracteres, sin caracteres de control |
+
+Errores (cuerpo fijo, nunca el contenido enviado): `413 {"detail": {"code": "audio_too_large"}}`, `400 {"detail": {"code": "invalid_audio"}}`, `400 {"detail": {"code": "invalid_text"}}`, `503 {"detail": {"code": "voice_not_ready", "status": "loading" | "unavailable"}}`, `500 {"detail": {"code": "voice_error"}}` (el servidor sigue; el siguiente pedido funciona). Todas piden el token (`401` sin él).
+
+## Estados
+
+- `loading`: los modelos se están cargando (unos 5 s en esta PC). Las rutas de voz responden `503` con `status: loading`.
+- `ready`: todo listo.
+- `unavailable`: no se pudo cargar. `reason: models_missing` (falta un archivo de `models/`) o `load_failed` (error al cargar; el detalle va solo al log, como el nombre de la excepción). El servidor arranca igual y el resto de la API funciona. Las rutas de voz responden `503` con `status: unavailable`.
+
+## Configuración
+
+- `JARVIS_VOICE=fake|real` (por defecto `real`). Los tests y el e2e corren con `fake` (lo fija `backend/tests/conftest.py`).
+- `JARVIS_MODELS_DIR` (por defecto `<repo>/models`).
+- `voz.yaml` por perfil, con valores por defecto si falta el archivo: `voice: am_liam`, `speed: 1.0` (0.5 a 2.0), `lang: en-us`, `stt_model: small` (o `small.en`), `stt_language: en`.
+
+## Cómo probar
+
+Desde `backend/` (todo con motores falsos):
+
+```powershell
+uv run pytest tests/test_voice_audio.py tests/test_voice_engines.py tests/test_voice_service.py tests/test_voice_factory.py tests/test_api_voice.py tests/test_config_voice.py
+uv run pytest -m integration tests/integration/test_voice_e2e.py
+```
+
+Prueba real con los modelos (manual, no va en CI, no descarga nada):
+
+```powershell
+uv run python scripts/voice_eval.py                        # WER aproximado y latencia de cada frase
+uv run python scripts/voice_eval.py --download-small-en    # baja small.en a models/whisper-small-en/ y lo evalúa
+```
+
+Imprime, por frase, la duración del audio, el tiempo de síntesis y, por cada modelo de Whisper, el WER y la latencia; al final, las medias. Sale con código 2 si faltan los modelos de `small` y Kokoro.
