@@ -49,6 +49,7 @@ from jarvis.brain.base import (
     Error,
     ExactResult,
     Quota,
+    QuotaInfo,
     Status,
     Text,
     ToolUse,
@@ -128,6 +129,7 @@ class SdkBrain:
         clock: Callable[[], float] = time.monotonic,
         on_executed: OnExecuted | None = None,
         local_handlers: LocalHandlers | None = None,
+        on_quota: Callable[[QuotaInfo], None] | None = None,
     ) -> None:
         # The releases and the sandbox are already inside the filter; the profile config is
         # kept so that the brain can read its profile-specific values later.
@@ -146,6 +148,7 @@ class SdkBrain:
             clock=clock,
         )
         self._lock = asyncio.Lock()
+        self._on_quota = on_quota
 
     async def run(self, request: BrainRequest) -> AsyncIterator[BrainEvent]:
         """Process one order. Every failure becomes an ``Error`` event."""
@@ -169,7 +172,7 @@ class SdkBrain:
         async def once(batch: Sequence[ToolCall]) -> list[ExactResult]:
             collector = ExactCollector(batch)
             request = exact_batch_request(batch, context)
-            await drain_exact(self._turn(request, collector), timeout)
+            await drain_exact(self._turn(request, collector), timeout, on_quota=self._on_quota)
             return collector.results()
 
         return await run_missing_once_more(calls, once)

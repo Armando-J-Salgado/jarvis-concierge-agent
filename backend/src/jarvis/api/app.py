@@ -24,7 +24,7 @@ from jarvis.actions.changes import ActionChange
 from jarvis.actions.describe import describe_calendar_update, describe_notion_write
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
-from jarvis.api.command_queue import CommandQueue, action_event, current_command_id
+from jarvis.api.command_queue import CommandQueue, action_event, current_command_id, quota_event
 from jarvis.api.routes import protected, public
 from jarvis.api.security import (
     AUTH_HEADER,
@@ -39,7 +39,7 @@ from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.tickets import TicketStore
 from jarvis.api.ws import router as ws_router
-from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult
+from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult, QuotaInfo
 from jarvis.brain.fake import FakeBrain
 from jarvis.brain.hooks import OnExecuted
 from jarvis.brain.local_tools import LocalHandlers
@@ -185,6 +185,11 @@ def _build(
 
     def publish_change(change: ActionChange) -> None:
         bus.publish(action_event(change, command_id=current_command_id(), ts=now()))
+
+    def publish_quota(info: QuotaInfo) -> None:
+        # An exact batch (a Refresh, a triage, a cleanup run) reports its quota like a chat order
+        # does, so the bar and the cleanup's 90 % pause see it during a long run (D-010).
+        bus.publish(quota_event(info, command_id=current_command_id(), ts=now()))
 
     registry = ActionsRegistry(
         repo,
@@ -382,6 +387,7 @@ def _build(
         on_executed,
         local_handlers,
         brain_factory,
+        publish_quota,
     )
     actions = ActionsService(
         registry,
@@ -459,6 +465,7 @@ def _make_brain(
     on_executed: OnExecuted,
     local_handlers: LocalHandlers,
     brain_factory: BrainFactory | None,
+    on_quota: Callable[[QuotaInfo], None],
 ) -> Brain:
     if brain_factory is not None:
         return brain_factory(tool_filter, provenance, on_executed)
@@ -470,6 +477,7 @@ def _make_brain(
             profile,
             on_executed=on_executed,
             local_handlers=local_handlers,
+            on_quota=on_quota,
         )
     return FakeBrain(
         settings.cassette_dir,
@@ -477,4 +485,5 @@ def _make_brain(
         provenance,
         on_executed=on_executed,
         local_handlers=local_handlers,
+        on_quota=on_quota,
     )
