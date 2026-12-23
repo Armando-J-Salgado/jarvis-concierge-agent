@@ -259,3 +259,11 @@ def test_the_headline_urls_never_reach_the_model() -> None:
 
     assert "Final" in prompt and "a.com" in prompt
     assert "http" not in prompt and "secret.example" not in prompt
+
+
+def test_the_instruction_aims_below_the_word_cap() -> None:
+    """The Reviewer saw 441 and 445 words: the writer is asked for about 380 to keep room."""
+    from jarvis.summary.compose import INSTRUCTION, REWRITE_INSTRUCTION
+
+    assert "about 380 words" in INSTRUCTION
+    assert "about 380 words" in REWRITE_INSTRUCTION

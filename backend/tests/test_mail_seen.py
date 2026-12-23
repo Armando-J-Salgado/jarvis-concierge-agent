@@ -149,3 +149,20 @@ def test_stored_rows_are_plain_text_and_never_a_body(conn: sqlite3.Connection) -
         "date",
         "read_at",
     }
+
+
+def test_informational_read_by_jarvis_stays_listed_but_important_does_not(
+    conn: sqlite3.Connection,
+) -> None:
+    """The informational list is what Jarvis read for the user; only important mail drops out."""
+    store = SeenStore(conn)
+
+    store.record(
+        "p1",
+        [(_message("m1"), "important"), (_message("m2"), "informational")],
+        ("m1", "m2"),
+        NOW,
+    )
+
+    assert store.important_since(NOW - timedelta(hours=24)) == []
+    assert [r.message_id for r in store.informational_since(NOW - timedelta(hours=24))] == ["m2"]

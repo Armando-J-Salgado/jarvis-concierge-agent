@@ -43,12 +43,13 @@ In [[mail]], write one sentence per email in the form "Sender: what it is about"
 subject and snippet. Never quote or invent the body of an email.
 If a section has no items, write one short sentence for it, such as "No events today.".
 If a section is marked stale, say that its information is from the last reading.
-Write between 300 and 450 words in total, not counting the markers. Write nothing before the first \
-marker or after the last section."""
+Aim for about 380 words in total, never fewer than 300 or more than 450, not counting the \
+markers. Write nothing before the first marker or after the last section."""
 
 REWRITE_INSTRUCTION = """\
 Rewrite to fit: the last answer broke the rules. Write the whole briefing again with the five \
-markers, each once and in order, and between 300 and 450 words outside the markers."""
+markers, each once and in order, with about 380 words outside the markers (never fewer than 300 \
+or more than 450)."""
 
 Writer = Callable[[str], Awaitable[str | None]]
 
