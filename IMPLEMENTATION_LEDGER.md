@@ -16,6 +16,9 @@ Cuota al 2026-12-23 (16:31): 5 h 12 % · semanal 21 %.
 
 ## Bloqueos y dudas abiertas
 
+- El usuario pidió terminar la fase y esperar indicaciones: el PR a `master` se abre sin mergear.
+- Al cerrar la fase hace falta la prueba del usuario con voz real.
+- `small.en` sin evaluar (D-104): se corre en el cierre con `scripts/voice_eval.py --download-small-en`.
 - Después de la fase 7 va la limpieza del rezago de correo (D-099). Son 3 857 no leídos, por categoría.
 - Los 10 correos de prueba de `jarvis-test` están en la bandeja real, así que el triage de production los procesa y puede marcarlos leídos. El usuario puede borrarlos cuando ya no se necesiten.
 - Límites aceptados del resumen diario (fase 5):
