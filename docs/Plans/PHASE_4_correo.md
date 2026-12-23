@@ -1,6 +1,6 @@
 # Fase 4 — Correo · Plan de implementación
 
-Fecha: 2026-12-22 · Estado: aprobado por el usuario (2026-12-22) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 4 · Decisiones: D-001 a D-074 y D-075 a D-084 (este plan)
+Fecha: 2026-12-22 · Estado: implementada y revisada (Reviewer: apto con observaciones, 2026-12-22); falta el merge a `master` · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 4 · Decisiones: D-001 a D-074 y D-075 a D-084 (este plan)
 
 **Objetivo de la fase:** Jarvis hace el triage del correo nuevo de Gmail con limpieza automática segura:
 - los informativos se marcan como leídos;
