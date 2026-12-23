@@ -559,3 +559,15 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión:
   - **Contexto en las acciones de correo:** cada acción de correo (triage, respuesta a una duda y lote de limpieza) guarda localmente el nombre del remitente (o su dirección si no hay nombre), el asunto recortado y el motivo: la clase y su origen (regla, categoría de Gmail o modelo), por ejemplo "Promotions", "junk rule" o "informational". El panel los muestra como texto plano, por ejemplo: `Moved to trash · PedidosYa — ¿Regalo de último momento? · Promotions`. Nada de eso va a los logs.
   - **Keep:** toda acción ejecutada que se pueda deshacer, de cualquier capacidad, tiene un botón **Keep**. Pasa la acción al estado `kept`: deja de mostrarse en el panel de Acciones y ya no se puede deshacer, porque el cambio queda permanente. **Keep all** hace lo mismo con todas las ejecutadas visibles. No toca preguntas ni propuestas pendientes, que siguen pidiendo su respuesta. Keep no llama a ningún conector.
+
+### D-092 · Frescura del resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Cada resumen relee siempre el calendario, los TO-DOs de Notion y el correo nuevo (triage). Las noticias se releen solo si su última lectura tiene más de 3 h; si no, se reusa la caché.
+
+### D-093 · Cómo nombra el resumen a los correos importantes
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Una frase por correo importante, "remitente: de qué trata", escrita con el asunto y el fragmento. Nunca se usa el cuerpo completo.
+
+### D-094 · La limpieza del rezago va después de la fase 5
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
