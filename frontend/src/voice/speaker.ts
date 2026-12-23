@@ -51,7 +51,6 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   let currentId: string | null = null;
   const discarded = new Set<string>();
   const sounding = new Set<Item>();
-  let unlocked = false;
   let draining = false;
   let disposed = false;
   /** The sentence on the screen now; null means none. Empty is only reported once. */
@@ -82,10 +81,19 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     return item.fetched;
   }
 
+  /** The sentence after the one that sounds is asked for at once: one ahead, never more. */
+  function prefetchNext(): void {
+    const next = queue[0];
+    if (next !== undefined) {
+      void fetchFor(next);
+    }
+  }
+
   function enqueue(sentences: string[]): void {
     for (const text of sentences) {
       queue.push({ text, controller: new AbortController(), fetched: null });
     }
+    prefetchNext();
   }
 
   /** Empties the feed of the answer in progress into the queue. */
@@ -151,27 +159,25 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     }
     draining = true;
     try {
-      if (!unlocked) {
-        unlocked = await audio.unlock();
-        if (!unlocked) {
-          fail(BLOCKED_NOTICE);
-          return;
-        }
-      }
       while (queue.length > 0 && !disposed) {
         const item = queue.shift();
         if (item === undefined) {
           break;
         }
-        // The sentence after this one is asked for now, so its audio is ready when this ends.
         if (item.controller.signal.aborted) {
           continue;
         }
-        void fetchFor(item);
-        const next = queue[0];
-        if (next !== undefined) {
-          void fetchFor(next);
+        // Asked before each sentence: after a suspend the context may be stopped, and play would
+        // never end. It is at once when the context is running.
+        if (!(await audio.unlock())) {
+          fail(BLOCKED_NOTICE);
+          return;
         }
+        if (item.controller.signal.aborted || disposed) {
+          continue;
+        }
+        void fetchFor(item);
+        prefetchNext();
         show(item.text);
         await playItem(item);
       }

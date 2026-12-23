@@ -131,7 +131,12 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const [available, setAvailableState] = useState<VoiceStatus>({ status: "loading", reason: null });
   const availableRef = useRef(available);
   const [sentence, setSentence] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // A notice belongs to the orders sent when it appeared: a new order (typed, spoken or the
+  // summary) ends it, because the count moves on (D-107).
+  const [noticeState, setNoticeState] = useState<{ text: string; sent: number } | null>(null);
+  const { ordersSent } = state;
+  const ordersRef = useRef(ordersSent);
+  const notice = noticeState !== null && noticeState.sent === ordersSent ? noticeState.text : null;
   const [seconds, setSeconds] = useState(0);
   const [muted, setMutedState] = useState<boolean>(readMuted);
   const mutedRef = useRef(muted);
@@ -151,6 +156,14 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const setAvailable = useCallback((next: VoiceStatus) => {
     availableRef.current = next;
     setAvailableState(next);
+  }, []);
+
+  useEffect(() => {
+    ordersRef.current = ordersSent;
+  }, [ordersSent]);
+
+  const showNotice = useCallback((text: string, sent: number = ordersRef.current) => {
+    setNoticeState({ text, sent });
   }, []);
 
   function clearRecordingTimers(): void {
@@ -199,7 +212,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       audio,
       accepting,
       onSentence: setSentence,
-      onNotice: setNotice,
+      onNotice: (text) => showNotice(text),
     });
     speakerRef.current = speaker;
     const unsubscribe = subscribe((event) => speaker.handle(event));
@@ -208,7 +221,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       speaker.dispose();
       speakerRef.current = null;
     };
-  }, [api, audio, accepting, checkVoice, subscribe]);
+  }, [api, audio, accepting, checkVoice, showNotice, subscribe]);
 
   // Mounted: the state of the voice is read now, and again when the socket opens.
   useEffect(() => {
@@ -254,10 +267,10 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     (message: string | null) => {
       setPhase("idle");
       if (message !== null) {
-        setNotice(message);
+        showNotice(message);
       }
     },
-    [setPhase],
+    [setPhase, showNotice],
   );
 
   const send = useCallback(async (): Promise<void> => {
@@ -267,7 +280,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     }
     captureRef.current = null;
     clearRecordingTimers();
-    setNotice(null);
+    setNoticeState(null);
     setPhase("transcribing");
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -301,21 +314,24 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       finish(NO_WORDS);
       return;
     }
+    // The order is on its way: the voice listens again now, so the answer that comes on the
+    // socket before the POST returns is spoken (D-107).
+    const sent = ordersRef.current + 1;
     dispatch({ type: "order-sent", spoken: order });
+    setPhase("idle");
     try {
       await api.postCommand(order);
-      finish(null);
     } catch (error: unknown) {
-      finish(describeError(error));
+      showNotice(describeError(error), sent);
     }
-  }, [api, checkVoice, dispatch, finish, setPhase]);
+  }, [api, checkVoice, dispatch, finish, setPhase, showNotice]);
 
   const start = useCallback(async (): Promise<void> => {
     if (phaseRef.current !== "idle") {
       return;
     }
     speakerRef.current?.stop();
-    setNotice(null);
+    setNoticeState(null);
     const attempt = attemptRef.current + 1;
     attemptRef.current = attempt;
     setPhase("starting");

@@ -192,6 +192,35 @@ describe("createSpeaker: what is spoken", () => {
   });
 });
 
+describe("createSpeaker: streaming and the unlock", () => {
+  it("asks for the next sentence as soon as it is complete, while the current one sounds", async () => {
+    const h = harness();
+    const speaker = createSpeaker(h.speakerOptions);
+    speaker.handle(text("One. T"));
+    await settle();
+    expect(h.requests).toEqual(["One."]);
+
+    speaker.handle(text("wo. Three. X"));
+    await settle();
+
+    expect(h.audio.plays).toHaveLength(1);
+    expect(h.requests).toEqual(["One.", "Two."]);
+  });
+
+  it("asks the browser to unlock the sound before each sentence", async () => {
+    const h = harness();
+    const speaker = createSpeaker(h.speakerOptions);
+    speaker.handle(text("A. B. X"));
+    await settle();
+    h.audio.plays[0]?.end();
+    await settle();
+    h.audio.plays[1]?.end();
+    await settle();
+
+    expect(h.audio.mock.unlock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("createSpeaker: stop", () => {
   it("aborts the sentence that sounds and the request ahead, empties the queue and drops the order", async () => {
     const h = harness();
@@ -305,10 +334,10 @@ describe("createSpeaker: errors", () => {
     const h = harness({ audio: { unlock: vi.fn(async () => false) } });
     const speaker = createSpeaker(h.speakerOptions);
 
-    speaker.handle(text("Hello. "));
+    speaker.handle(text("Hello. X"));
     await settle();
 
     expect(h.notices).toEqual([BLOCKED_NOTICE]);
-    expect(h.requests).toEqual([]);
+    expect(h.audio.plays).toEqual([]);
   });
 });

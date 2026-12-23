@@ -422,3 +422,51 @@ describe("useVoice: the page", () => {
     expect(hook.result.current.notice).toBe(UNAVAILABLE_NOTICE);
   });
 });
+
+describe("useVoice: the answer while the order is posted", () => {
+  it("speaks an answer that arrives before postCommand resolves", async () => {
+    let accept: () => void = () => undefined;
+    const posting = new Promise<{ command_id: string; position: number }>((resolve) => {
+      accept = () => resolve({ command_id: "c1", position: 1 });
+    });
+    const { api, hook, emit } = setup({ api: fakeApi({ postCommand: vi.fn(() => posting) }) });
+    await flush();
+    await act(() => hook.result.current.start());
+
+    act(() => {
+      void hook.result.current.send();
+    });
+    await flush();
+    expect(hook.result.current.phase).toBe("idle");
+    act(() => emit(text("Answer here. X")));
+    act(() => emit({ v: 1, type: "done", command_id: "c1", ts: TS, payload: { session_id: null } } as DashboardEvent));
+    await flush();
+
+    expect(api.speak).toHaveBeenCalledWith("Answer here.", expect.any(AbortSignal));
+    await act(async () => {
+      accept();
+      await posting;
+    });
+  });
+});
+
+describe("useVoice: notices end with the next order", () => {
+  it("clears a notice when a typed order or the summary is sent", async () => {
+    const { hook, dispatchRef } = setup({
+      api: fakeApi({ transcribe: vi.fn(async () => Promise.reject(new ApiError(400, "HTTP 400", "invalid_audio"))) }),
+    });
+    await flush();
+    await act(() => hook.result.current.start());
+    await act(() => hook.result.current.send());
+    expect(hook.result.current.notice).toBe(TRANSCRIBE_FAILED);
+
+    act(() => dispatchRef.current?.({ type: "order-sent", spoken: null }));
+    expect(hook.result.current.notice).toBeNull();
+
+    await act(() => hook.result.current.start());
+    await act(() => hook.result.current.send());
+    expect(hook.result.current.notice).toBe(TRANSCRIBE_FAILED);
+    act(() => dispatchRef.current?.({ type: "summary-starting" }));
+    expect(hook.result.current.notice).toBeNull();
+  });
+});
