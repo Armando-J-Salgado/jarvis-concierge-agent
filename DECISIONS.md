@@ -543,3 +543,19 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - Actualizaciones y Principal se clasifican con el modelo como en el triage (D-080 y D-081).
   - La segunda salvaguarda es el simulacro: el usuario ve la lista, puede excluir correos y aprueba.
   - El triage diario no cambia.
+
+### D-090 · `mail` liberado en production
+2026-12-22 · Decidió: usuario · Estado: vigente
+- Contexto: Fase 4 cerrada (PR #53 a `master`; Reviewer: apto con observaciones). El usuario eligió liberar con un smoke pequeño.
+- Decisión: `mail` pasa a `released: true` en `config/production/liberaciones.yaml`. Jarvis puede, en production y solo sobre correos que acaba de leer (D-079, D-086):
+  - marcar leído o no leído;
+  - mandar a la papelera con deshacer (D-085);
+  - poner o quitar las etiquetas propias de `labels`.
+  Nunca envía, responde ni reenvía (D-037). La limpieza del rezago se ejecuta categoría por categoría, con la aprobación del usuario de cada simulacro (D-088). Primero se hace un triage real del correo de las últimas 24 h, que se revisa con el usuario.
+
+### D-091 · Acciones de correo con contexto y "Keep" para confirmar un cambio
+2026-12-22 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente
+- Contexto: Tras el primer triage real, el usuario notó que "Moved a message to the trash" no dice de quién ni de qué era el correo, ni por qué Jarvis lo movió. También pidió una forma de dar por bueno un cambio para que deje de ocupar el panel de Acciones.
+- Decisión:
+  - **Contexto en las acciones de correo:** cada acción de correo (triage, respuesta a una duda y lote de limpieza) guarda localmente el nombre del remitente (o su dirección si no hay nombre), el asunto recortado y el motivo: la clase y su origen (regla, categoría de Gmail o modelo), por ejemplo "Promotions", "junk rule" o "informational". El panel los muestra como texto plano, por ejemplo: `Moved to trash · PedidosYa — ¿Regalo de último momento? · Promotions`. Nada de eso va a los logs.
+  - **Keep:** toda acción ejecutada que se pueda deshacer, de cualquier capacidad, tiene un botón **Keep**. Pasa la acción al estado `kept`: deja de mostrarse en el panel de Acciones y ya no se puede deshacer, porque el cambio queda permanente. **Keep all** hace lo mismo con todas las ejecutadas visibles. No toca preguntas ni propuestas pendientes, que siguen pidiendo su respuesta. Keep no llama a ningún conector.

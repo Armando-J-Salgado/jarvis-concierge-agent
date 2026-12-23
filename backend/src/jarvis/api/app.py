@@ -205,6 +205,8 @@ def _build(
         previous_photo=lambda calendar, event_id: photos.lookup(calendar, event_id),
         # The labels a Gmail message had in the open pass: the photo of a trash's undo (D-085).
         previous_labels=mail_passes.labels_before,
+        # The sender and subject of a chat mail write, from the open pass's read (D-091).
+        observed_message=mail_passes.message_of,
     )
     # Each profile has its own root and store (D-043, D-064): an id observed in one never counts
     # in the other. Production's root is the root_page_id of its fuentes-notion.

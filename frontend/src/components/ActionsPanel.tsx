@@ -1,10 +1,17 @@
 import { useEffect, useState } from "react";
-import { describeError, type AcceptedOut, type ActionOut, type QuestionAnswer } from "../api/client";
+import { describeError, type ActionOut, type QuestionAnswer } from "../api/client";
 import { useApi, useDashboard } from "../state/contexts";
 import { Panel } from "./Panel";
-import { statusLabel } from "./describeAction";
+import { describeAction, statusLabel } from "./describeAction";
 
 const MAX_SHOWN = 20;
+// The busy marker of "Keep all", which is not an action id.
+const KEEP_ALL_BUSY = -1;
+
+/** A done action of the chat or the mail that can be undone: Keep can settle it (D-091). */
+function isKeepable(action: ActionOut): boolean {
+  return action.type === "executed" && action.status === "done" && action.undoable;
+}
 
 // The answers of a doubtful mail, in the order the buttons show them (D-082).
 const ANSWERS: readonly { answer: QuestionAnswer; text: string }[] = [
@@ -42,7 +49,7 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
     };
   }, [api, state.actionsVersion]);
 
-  function run(id: number, request: () => Promise<AcceptedOut>): void {
+  function run(id: number, request: () => Promise<unknown>): void {
     setBusyId(id);
     setRequestError(null);
     request()
@@ -55,6 +62,7 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
   }
 
   const message = state.actionError ?? requestError;
+  const keepable = actions.filter(isKeepable);
 
   return (
     <Panel id="actions-title" title="Actions" className={className}>
@@ -68,6 +76,19 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
           {message}
         </p>
       )}
+      {keepable.length > 0 && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            aria-label={`Keep all: ${keepable.length} ${keepable.length === 1 ? "action" : "actions"} shown`}
+            disabled={busyId === KEEP_ALL_BUSY}
+            onClick={() => run(KEEP_ALL_BUSY, () => api.keepAllActions())}
+            className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50"
+          >
+            Keep all
+          </button>
+        </div>
+      )}
       {actions.length === 0 && loadError === null && (
         <p className="text-sm text-slate-400">No actions yet</p>
       )}
@@ -75,9 +96,10 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
         {actions.map((action) => {
           const reason = state.actionReasons[action.id] ?? action.reason;
           const busy = busyId === action.id;
+          const text = action.type === "executed" ? describeAction(action) : action.description;
           return (
             <li key={action.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
-              <p className="text-slate-100">{action.description}</p>
+              <p className="break-words text-slate-100">{text}</p>
               {action.type === "question" && <QuestionText action={action} />}
               <p className="text-sm text-slate-300">
                 {action.type === "proposed" ? "Proposal · " : ""}
@@ -90,10 +112,18 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
               <div className="mt-2 flex flex-wrap gap-2">
                 {action.undoable && (
                   <ActionButton
-                    label={`Undo: ${action.description}`}
+                    label={`Undo: ${text}`}
                     text="Undo"
                     disabled={busy}
                     onClick={() => run(action.id, () => api.undoAction(action.id))}
+                  />
+                )}
+                {isKeepable(action) && (
+                  <ActionButton
+                    label={`Keep: ${text}`}
+                    text="Keep"
+                    disabled={busy}
+                    onClick={() => run(action.id, () => api.keepAction(action.id))}
                   />
                 )}
                 {action.status === "pending" && action.type === "question" &&

@@ -22,10 +22,11 @@ A failed read or write keeps the question ``pending`` with the reason noted. Ans
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 
-from jarvis.actions.changes import ActionChange
+from jarvis.actions.changes import ActionChange, change_of
 from jarvis.actions.registry import ActionsRegistry, is_connector_error
 from jarvis.actions.service import ActionOutcome
 from jarvis.brain.base import ExactResult
+from jarvis.mail.context import answer_context
 from jarvis.mail.model import UNREAD, MailMessage
 from jarvis.mail.passes import MailPasses, PassAlreadyOpenError
 from jarvis.mail.rule_proposals import RuleProposals
@@ -141,7 +142,9 @@ class QuestionAnswers:
             for call, result in zip(calls, results, strict=False):
                 if result.status == "executed" and not is_connector_error(result.response):
                     inverse = self._registry.inverse_for(call, result.response)
-                    self._registry.record_done(call, inverse)
+                    self._registry.record_done(
+                        call, inverse, mail=answer_context(message, call, answer)
+                    )
                 else:
                     all_ran = False
             if not all_ran:
@@ -187,14 +190,7 @@ class QuestionAnswers:
             )
 
     def _notify(self, record: ActionRecord, status: ActionStatus, reason: str | None) -> None:
-        change = ActionChange(
-            action_id=record.id,
-            action_type=record.action_type,
-            status=status,
-            capability=record.capability,
-            description=record.description,
-            reason=reason,
-        )
+        change: ActionChange = change_of(record, status, reason)
         try:
             self._publish(change)
         except Exception as exc:

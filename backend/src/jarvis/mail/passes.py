@@ -23,7 +23,7 @@ class MailPass:
     def __init__(self, rule_labels: frozenset[str]) -> None:
         self._rule_labels = rule_labels
         self._open = True
-        self._observed: dict[str, tuple[str, ...]] = {}
+        self._observed: dict[str, MailMessage] = {}
         self._own_label_ids: frozenset[str] = frozenset()
 
     @property
@@ -36,16 +36,22 @@ class MailPass:
         if not self._open:
             return
         for message in messages:
-            self._observed.setdefault(message.id, message.label_ids)
+            self._observed.setdefault(message.id, message)
 
     def is_observed(self, message_id: str) -> bool:
         return self._open and message_id in self._observed
 
-    def labels_before(self, message_id: str) -> tuple[str, ...] | None:
-        """The label ids of the first reading of a message, or None when it was not observed."""
+    def message_of(self, message_id: str) -> MailMessage | None:
+        """The first reading of a message (its sender, subject and labels), or None when it was not
+        observed. A chat write shows the sender and subject from it (D-091)."""
         if not self._open:
             return None
         return self._observed.get(message_id)
+
+    def labels_before(self, message_id: str) -> tuple[str, ...] | None:
+        """The label ids of the first reading of a message, or None when it was not observed."""
+        message = self.message_of(message_id)
+        return None if message is None else message.label_ids
 
     def resolve_labels(self, labels: Mapping[str, str]) -> None:
         """Keep the ids of the labels the rules name (name to id, from ``list_labels``). A rule
@@ -85,6 +91,10 @@ class MailPasses:
     def labels_before(self, message_id: str) -> tuple[str, ...] | None:
         current = self.current()
         return None if current is None else current.labels_before(message_id)
+
+    def message_of(self, message_id: str) -> MailMessage | None:
+        current = self.current()
+        return None if current is None else current.message_of(message_id)
 
     def close(self) -> None:
         if self._current is not None:

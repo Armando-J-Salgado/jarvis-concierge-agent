@@ -17,7 +17,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from jarvis.actions.changes import ActionChange
+from jarvis.actions.changes import ActionChange, change_of
 from jarvis.actions.registry import (
     ACTIONS_LOGGER,
     ActionsRegistry,
@@ -132,6 +132,26 @@ class ActionsService:
                 self._log_failure("undo batch", exc)
                 return ActionOutcome(ok=False, status=None, reason="internal_error")
 
+    async def keep(self, action_id: int) -> ActionOutcome:
+        """Keeps a done action: it leaves the panel and can no longer be undone. Runs no connector
+        (D-091)."""
+        async with self._lock:
+            return await self._guarded(self._keep, action_id)
+
+    async def keep_all(self) -> int:
+        """Keeps every done action Keep can settle (D-091). Returns how many changed."""
+        async with self._lock:
+            try:
+                kept = 0
+                for record in self._registry.keepable_records():
+                    if self._registry.transition(record.id, "done", "kept"):
+                        await self._notify(record, "kept", None)
+                        kept += 1
+                return kept
+            except Exception as exc:
+                self._log_failure("keep_all", exc)
+                return 0
+
     async def expire_stale(self) -> int:
         """Expire every pending proposal past its deadline. Returns how many changed."""
         async with self._lock:
@@ -230,6 +250,20 @@ class ActionsService:
         if moved and inverses:
             self._registry.set_inverse(record.id, canonical_calls_json(inverses))
         return outcome
+
+    async def _keep(self, action_id: int) -> ActionOutcome:
+        """Only a done executed write with an inverse, outside a cleanup batch, can be kept. A batch
+        is kept or undone by the cleanup view (D-091)."""
+        record = self._registry.get(action_id)
+        if record is None:
+            return ActionOutcome(ok=False, status=None, reason="not_found")
+        if record.status != "done" or record.action_type != "executed":
+            return ActionOutcome(ok=False, status=record.status, reason="invalid_state")
+        if record.batch_id is not None:
+            return ActionOutcome(ok=False, status=record.status, reason="batch")
+        if record.inverse_json is None:
+            return ActionOutcome(ok=False, status=record.status, reason="not_undoable")
+        return await self._move(record, "kept", None, ok=True)
 
     async def _reject(self, action_id: int) -> ActionOutcome:
         record = self._registry.get(action_id)
@@ -340,14 +374,7 @@ class ActionsService:
         return ActionOutcome(ok=ok, status=new, reason=reason)
 
     async def _notify(self, record: ActionRecord, status: ActionStatus, reason: str | None) -> None:
-        change = ActionChange(
-            action_id=record.id,
-            action_type=record.action_type,
-            status=status,
-            capability=record.capability,
-            description=record.description,
-            reason=reason,
-        )
+        change = change_of(record, status, reason)
         try:
             result = self._publish(change)
             if inspect.isawaitable(result):
