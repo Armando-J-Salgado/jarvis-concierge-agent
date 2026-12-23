@@ -146,12 +146,11 @@ describe("dashboard with the WebSocket", () => {
     expect(screen.getByText(/No session token in this page/)).toBeTruthy();
   });
 
-  it("disables the Daily summary button until its phase", async () => {
+  it("enables the Daily summary button (phase 5)", async () => {
     await renderDashboard();
 
     const button = screen.getByRole("button", { name: "Daily summary" });
-    expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.getAttribute("title")).toBe("Available in a later phase");
+    expect(button.hasAttribute("disabled")).toBe(false);
   });
 });
 

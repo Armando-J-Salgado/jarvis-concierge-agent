@@ -15,6 +15,7 @@ import {
   type CleanupPage,
   type MailSummary,
 } from "../mail/model";
+import { parseSummaryData, type SummaryData } from "../summary/model";
 import { parseTodosData, type TodoStatus, type TodosData } from "../todos/model";
 
 export const TOKEN_HEADER = "X-Jarvis-Token";
@@ -105,6 +106,10 @@ export interface ApiClient {
   executeCleanup(category: CleanupCategory): Promise<AcceptedOut>;
   /** POST /mail/cleanup/batches/{batch_id}/undo: undoes every action of one batch (D-086). */
   undoCleanupBatch(batchId: string): Promise<AcceptedOut>;
+  /** GET /summary: the last daily summary, or status "none" (plan phase 5, D-097). */
+  getSummary(): Promise<SummaryData>;
+  /** POST /summary: schedules a daily summary; 409 `summary_running` while one runs (D-097). */
+  runSummary(): Promise<AcceptedOut>;
 }
 
 /** The code of a refusal that has one (e.g. `todos_writes_blocked`, D-028). */
@@ -238,6 +243,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     executeCleanup: (category) => request<AcceptedOut>("POST", `/mail/cleanup/${category}/execute`),
     undoCleanupBatch: (batchId) =>
       request<AcceptedOut>("POST", `/mail/cleanup/batches/${encodeURIComponent(batchId)}/undo`),
+    async getSummary() {
+      return parseSummaryData(await request<unknown>("GET", "/summary"));
+    },
+    runSummary: () => request<AcceptedOut>("POST", "/summary"),
   };
 }
 

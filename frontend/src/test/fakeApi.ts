@@ -3,6 +3,7 @@ import type { ApiClient } from "../api/client";
 import { parseDatesData } from "../dates/model";
 import { parseCleanupData, parseCleanupPage, parseMailSummary } from "../mail/model";
 import { parseNewsData } from "../news/model";
+import { parseSummaryData } from "../summary/model";
 import { parseTodosData } from "../todos/model";
 
 /** An ApiClient whose calls resolve at once; tests override what they need. */
@@ -34,6 +35,8 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     approveCleanup: vi.fn(async () => parseCleanupData({})),
     executeCleanup: vi.fn(async () => ({ command_id: "c10", position: 1 })),
     undoCleanupBatch: vi.fn(async () => ({ command_id: "c11", position: 1 })),
+    getSummary: vi.fn(async () => parseSummaryData({})),
+    runSummary: vi.fn(async () => ({ command_id: "c12", position: 1 })),
     ...overrides,
   };
 }
