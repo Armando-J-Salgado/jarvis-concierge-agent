@@ -679,4 +679,24 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - la esfera nunca se encoge por el texto de la respuesta;
   - en pantallas angostas la esfera va primero, porque lleva el micrófono, y la barra de órdenes queda fija abajo;
   - las vistas "Summary" e "Inbox cleanup" tienen un ancho máximo, y "Summary" usa dos columnas y estados legibles;
-  - los textos de los paneles usan el mismo formato, y "Start" va en la fila del TO-DO.
+  - los textos de los paneles usan el mismo formato (los TO-DOs, en D-110).
+
+### D-109 · Tipografía del dashboard
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Saira para el nombre, los títulos y lo que dice Jarvis; IBM Plex Sans para los textos y controles. Las dos son de licencia abierta (OFL) y se sirven desde la PC (`@fontsource`), nunca desde internet, porque la CSP es `default-src 'self'`.
+- Alternativas vistas: Newsreader con Hanken Grotesk y Red Hat Display con Red Hat Text.
+
+### D-110 · Los TO-DOs se manejan con botones y deslizando
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión:
+  - **Sin casilla.** Cada TO-DO tiene un botón que alterna "Start" y "Pause", y otro "Finish". Uno terminado sin sincronizar muestra "Reopen", que vuelve al estado que tenía en Notion (D-062).
+  - **Deslizar:** hacia la derecha termina y hacia la izquierda comienza (o pausa si ya está en curso). Al deslizar aparece el color y el nombre de la acción, y solo se aplica al soltar pasado el umbral. Los botones hacen lo mismo, para teclado y lector de pantalla.
+  - **Etiquetas:** el mismo formato para todas, con un color por estado, y puede haber varias a la vez: "Overdue" (rosa), "In progress" (cian), "Finished" (verde), "To sync" (ámbar). Un pendiente sin más no lleva etiqueta.
+
+### D-111 · Todas las tarjetas de Actions usan el mismo formato
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión: Cada dato va en su línea, en este orden: qué hizo Jarvis (etiqueta), asunto, remitente y motivo; debajo, el estado y los botones. Las que esperan una decisión usan el mismo formato, con la etiqueta en ámbar, van primero y llevan sus botones juntos en una fila debajo de "Waiting for your decision".
+
+### D-112 · La barra para escribir está oculta hasta que se pide
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-021
+- Decisión: El dashboard abre sin la barra. Se muestra con el botón "Type an order" o la tecla `/`, y se oculta con "Hide" o `Esc`. Sigue abierta entre órdenes hasta que se oculta. La barra de cuota queda siempre visible.
