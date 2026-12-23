@@ -161,15 +161,18 @@ Notas de lo observado:
    - Funciones puras con tests de Vitest: Fibonacci, interpolación, paleta y ciclo de vida de las ondas.
 2. **Entradas del componente:**
    - `state` (`idle`, `listening`, `thinking` o `speaking`);
-   - `level` (0 a 1: volumen del micrófono al escuchar o amplitud del audio al hablar);
-   - `palette`.
+   - `getLevel` (función que devuelve de 0 a 1: volumen del micrófono al escuchar o amplitud del audio al hablar; se lee por cuadro para no volver a renderizar React 60 veces por segundo);
+   - `palette`;
+   - `center`, el hueco del centro donde la feature 3 pone el botón del micrófono (hasta entonces no se muestra un botón sin función).
 3. El **selector de colores** abre un panel pequeño junto a la esfera, con principal, secundario y presets ("Neon green + aqua" por defecto, "Cyan", "Violet" y "Amber"). Se guarda en `localStorage` y se aplica al instante.
 4. Los **respaldos** de reduced-motion y de falta de WebGL, con tests.
 5. **E2E:** la esfera aparece, cambia de estado con una orden de FakeBrain y el selector cambia el color.
 6. **Accesibilidad:**
    - el canvas tiene `aria-hidden`;
    - el estado se anuncia en texto (`aria-live`);
-   - el botón del micrófono es un botón real con nombre.
+   - el botón del micrófono es un botón real con nombre (llega con la feature 3).
+7. **Botones y paneles (D-106):** segundo encargo de la misma rama. Un componente de botón compartido, el encabezado de los paneles con sus acciones, el scroll y el pie más compactos, y el acento de la UI tomado de la paleta. No cambia ningún comportamiento.
+8. **Vista previa de desarrollo:** `frontend/orb-preview.html` muestra los cuatro estados con un nivel simulado. Solo la sirve Vite en desarrollo; no entra en el build.
 
 ## 6. Feature 3 — Micrófono y voz en el dashboard (Coder)
 

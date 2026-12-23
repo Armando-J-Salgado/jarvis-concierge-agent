@@ -655,3 +655,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Paleta:** sale de dos colores, guardada en `localStorage`.
   - **Respaldos:** con reduced-motion, la esfera queda casi quieta; sin WebGL, se usa la esfera 2D.
   - **Rendimiento:** pausa en segundo plano, tope de 60 fps y DPR ≤ 2.
+
+### D-106 · Botones y paneles siguen la paleta de la esfera
+2026-12-23 · Decidió: Claude (el usuario pidió mejorar botones y paneles al revisar la esfera) · Estado: vigente
+- Decisión: Los botones, el foco y los detalles de los paneles toman su acento de la paleta de la esfera (D-102), por variables CSS. Si el color elegido es muy oscuro, el acento se aclara hasta ser legible. Los colores con significado (cuota, avisos y errores) no cambian con la paleta.

@@ -8,11 +8,11 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Voz en el backend | terminada | Coder | `feature/voz-backend` | #64 | 2026-12-23 | Whisper `small` con WER 0 en 5/5 frases y 2.57 s de transcripción media; Kokoro tarda ~1 s por frase; carga de modelos en 5–6 s. `small.en` sin evaluar |
-| 2 · Esfera 3D | pendiente | Coder | `feature/esfera-3d` | — | 2026-12-23 | |
+| 2 · Esfera 3D | en curso | Coder | `feature/esfera-3d` | — | 2026-12-23 | Dos encargos: la esfera con su selector de colores, y luego botones y paneles (D-106) |
 | 3 · Micrófono y voz en el dashboard | pendiente | Coder | `feature/voz-dashboard` | — | 2026-12-23 | |
 | 4 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
 
-Cuota al 2026-12-23: 5 h ~27 % · semanal 21 %.
+Cuota al 2026-12-23 (12:58): 5 h 0 % · semanal 20 %.
 
 ## Bloqueos y dudas abiertas
 
