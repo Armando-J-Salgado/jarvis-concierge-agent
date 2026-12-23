@@ -626,3 +626,32 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-103 · La esfera reacciona al cursor de forma sutil
 2026-12-23 · Decidió: usuario · Estado: vigente
 - Decisión: Las partículas se apartan un poco al pasar el cursor. El clic al centro sigue siendo el micrófono.
+
+### D-104 · Ruta de la voz
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Oír:**
+    - el navegador graba en mono a 16 kHz, con un tope de 30 s, y manda el WAV a `POST /voice/transcribe`;
+    - Whisper transcribe en un hilo aparte;
+    - el texto entra por la misma ruta y los mismos filtros que una orden escrita.
+  - **Hablar:**
+    - la respuesta final se parte en frases y el navegador pide cada una a `POST /voice/speak` (Kokoro → WAV);
+    - las reproduce en orden; un `AnalyserNode` mueve la esfera y el subtítulo sigue la frase que suena.
+  - **Privacidad:** el audio nunca se guarda, y ni el audio ni el texto van a los logs.
+  - **Modelos:** se cargan una vez en segundo plano. Sin modelos, Jarvis sigue en texto.
+  - **Configuración y pruebas:** la configuración va en `voz.yaml`. Las pruebas usan motores falsos. `small.en` se adopta solo si transcribe igual o mejor y más rápido.
+
+### D-105 · La esfera 3D
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Tecnología:** `three` con `@react-three/fiber`.
+  - **Elementos:** partículas sobre una esfera de Fibonacci (unas 2 500, o 1 000 en calidad baja), núcleo con efecto Fresnel, anillos punteados, partículas en órbita y filamentos, con brillo aditivo.
+  - **Estados**, con transición suave:
+    - reposo: giro lento;
+    - escuchando: se expande con el volumen y nacen ondas desde el borde;
+    - pensando: gira más rápido y pulsa;
+    - hablando: vibra y brilla con la amplitud del audio.
+  - **Cursor:** apartamiento sutil.
+  - **Paleta:** sale de dos colores, guardada en `localStorage`.
+  - **Respaldos:** con reduced-motion, la esfera queda casi quieta; sin WebGL, se usa la esfera 2D.
+  - **Rendimiento:** pausa en segundo plano, tope de 60 fps y DPR ≤ 2.

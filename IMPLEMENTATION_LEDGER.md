@@ -3,11 +3,11 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, propuesto el 2026-12-23, falta la aprobación) · Última fase cerrada: 5 — Resumen diario (PR #62 a `master`, 2026-12-23; reporte en `tools/qa-analysis/reports/phase5-2026-12-23.md`; cuota medida en D-098)
+Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, aprobado el 2026-12-23) · Última fase cerrada: 5 — Resumen diario (PR #62 a `master`, 2026-12-23; reporte en `tools/qa-analysis/reports/phase5-2026-12-23.md`; cuota medida en D-098)
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Voz en el backend | pendiente | Coder | `feature/voz-backend` | — | 2026-12-23 | |
+| 1 · Voz en el backend | en curso | Coder | `feature/voz-backend` | — | 2026-12-23 | |
 | 2 · Esfera 3D | pendiente | Coder | `feature/esfera-3d` | — | 2026-12-23 | |
 | 3 · Micrófono y voz en el dashboard | pendiente | Coder | `feature/voz-dashboard` | — | 2026-12-23 | |
 | 4 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
