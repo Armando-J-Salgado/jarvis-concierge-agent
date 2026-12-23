@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { describeError, type ActionOut, type QuestionAnswer } from "../api/client";
 import { useApi, useDashboard } from "../state/contexts";
+import { Button, type ButtonVariant } from "../ui/Button";
+import { CARD } from "../ui/classes";
 import { Panel } from "./Panel";
 import { describeAction, statusLabel } from "./describeAction";
 
@@ -65,7 +67,23 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
   const keepable = actions.filter(isKeepable);
 
   return (
-    <Panel id="actions-title" title="Actions" className={className}>
+    <Panel
+      id="actions-title"
+      title="Actions"
+      className={className}
+      actions={
+        keepable.length > 0 ? (
+          <Button
+            variant="ghost"
+            aria-label={`Keep all: ${keepable.length} ${keepable.length === 1 ? "action" : "actions"} shown`}
+            disabled={busyId === KEEP_ALL_BUSY}
+            onClick={() => run(KEEP_ALL_BUSY, () => api.keepAllActions())}
+          >
+            Keep all
+          </Button>
+        ) : null
+      }
+    >
       {loadError !== null && (
         <p role="alert" className="text-sm text-rose-300">
           {loadError}
@@ -76,40 +94,27 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
           {message}
         </p>
       )}
-      {keepable.length > 0 && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            aria-label={`Keep all: ${keepable.length} ${keepable.length === 1 ? "action" : "actions"} shown`}
-            disabled={busyId === KEEP_ALL_BUSY}
-            onClick={() => run(KEEP_ALL_BUSY, () => api.keepAllActions())}
-            className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50"
-          >
-            Keep all
-          </button>
-        </div>
-      )}
       {actions.length === 0 && loadError === null && (
         <p className="text-sm text-slate-400">No actions yet</p>
       )}
-      <ul className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+      <ul className="jv-list flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
         {actions.map((action) => {
           const reason = state.actionReasons[action.id] ?? action.reason;
           const busy = busyId === action.id;
           const text = action.type === "executed" ? describeAction(action) : action.description;
           return (
-            <li key={action.id} className="rounded-xl border border-white/10 bg-white/5 p-3">
+            <li key={action.id} className={`flex flex-col gap-1.5 ${CARD}`}>
               <p className="break-words text-slate-100">{text}</p>
               {action.type === "question" && <QuestionText action={action} />}
-              <p className="text-sm text-slate-300">
-                {action.type === "proposed" ? "Proposal · " : ""}
-                {statusLabel(action.status)}
-              </p>
               {action.type === "question" && action.answer && (
-                <p className="text-sm text-slate-300">{`Answer: ${action.answer}`}</p>
+                <p className="text-xs text-slate-300">{`Answer: ${action.answer}`}</p>
               )}
-              {reason !== null && <p className="text-sm text-amber-200">{`Reason: ${reason}`}</p>}
-              <div className="mt-2 flex flex-wrap gap-2">
+              {reason !== null && <p className="text-xs text-amber-200">{`Reason: ${reason}`}</p>}
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="mr-auto text-xs text-slate-300">
+                  {action.type === "proposed" ? "Proposal · " : ""}
+                  {statusLabel(action.status)}
+                </p>
                 {action.undoable && (
                   <ActionButton
                     label={`Undo: ${text}`}
@@ -139,6 +144,7 @@ export function ActionsPanel({ className = "" }: { className?: string }) {
                 {action.status === "pending" && action.type !== "question" && (
                   <>
                     <ActionButton
+                      variant="primary"
                       label={`Accept: ${action.description}`}
                       text="Accept"
                       disabled={busy}
@@ -183,16 +189,17 @@ function ActionButton(props: {
   text: string;
   disabled: boolean;
   onClick: () => void;
+  /** Only Accept is primary; the rest are secondary (D-106). */
+  variant?: ButtonVariant;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant={props.variant}
       aria-label={props.label}
       disabled={props.disabled}
       onClick={props.onClick}
-      className="rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50"
     >
       {props.text}
-    </button>
+    </Button>
   );
 }

@@ -1,5 +1,7 @@
 import { useEffect, type ReactNode } from "react";
 import { safeHref } from "../links/safeUrl";
+import { Button } from "../ui/Button";
+import { LINK } from "../ui/classes";
 import {
   formatSummaryTime,
   staleText,
@@ -8,9 +10,6 @@ import {
   type InformationalItem,
   type SummarySections,
 } from "../summary/model";
-
-const BUTTON =
-  "rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50";
 
 const FALLBACK_NOTICE = "Built from the template: the wording did not fit.";
 
@@ -25,7 +24,7 @@ interface SectionProps {
 function Section({ id, title, flags, children }: SectionProps) {
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2 rounded-xl border border-white/10 p-3">
-      <h3 id={id} className="text-sm font-semibold tracking-wide text-slate-200 uppercase">
+      <h3 id={id} className="text-sm font-semibold text-slate-200">
         {title}
       </h3>
       {flags.stale && <p className="text-sm text-amber-200">{staleText(flags.stale_reason)}</p>}
@@ -54,7 +53,7 @@ function Sections({
             <li key={`${event.time}-${index}`} className="flex flex-wrap gap-2">
               <span className="text-slate-400">{event.time}</span>
               <span className="text-slate-100">{event.title}</span>
-              {event.meet && <span className="text-sky-200">Meet</span>}
+              {event.meet && <span className="text-accent">Meet</span>}
             </li>
           ))}
         </ul>
@@ -102,7 +101,7 @@ function Sections({
         {news.topics.length === 0 && <p className="text-sm text-slate-400">No headlines.</p>}
         {news.topics.map((topic, index) => (
           <div key={`${topic.name}-${index}`} className="flex flex-col gap-1">
-            <h4 className="text-xs font-semibold tracking-wide text-slate-400 uppercase">{topic.name}</h4>
+            <h4 className="text-xs font-medium text-slate-400">{topic.name}</h4>
             {topic.error !== null && <p className="text-sm text-amber-200">Could not read this topic</p>}
             {topic.error === null && topic.headlines.length === 0 && (
               <p className="text-sm text-slate-500">No headlines for this topic</p>
@@ -115,7 +114,7 @@ function Sections({
                       href={safeHref(headline.url) ?? undefined}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="break-words text-slate-100 underline underline-offset-2 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none"
+                      className={`${LINK} text-slate-100`}
                     >
                       {headline.title}
                     </a>
@@ -195,9 +194,9 @@ export function SummaryView({ data, onClose }: SummaryViewProps) {
         <h2 id="summary-title" tabIndex={-1} className="text-xl font-semibold tracking-tight focus:outline-none">
           Summary
         </h2>
-        <button type="button" className={BUTTON} onClick={onClose}>
+        <Button onClick={onClose}>
           Close
-        </button>
+        </Button>
       </header>
 
       {data === null || sections === null ? (
