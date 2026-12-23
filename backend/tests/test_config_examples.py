@@ -17,6 +17,7 @@ EXAMPLE_FILES = (
     "intereses-noticias.yaml",
     "liberaciones.yaml",
     "sandbox.yaml",
+    "voz.yaml",
 )
 
 

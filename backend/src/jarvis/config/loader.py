@@ -19,6 +19,7 @@ from jarvis.config.schemas import (
     NotionSources,
     Releases,
     Sandbox,
+    VoiceConfig,
 )
 from jarvis.settings import ConfigError
 
@@ -28,6 +29,7 @@ CALENDAR_FILE = "calendario.yaml"
 NEWS_INTERESTS_FILE = "intereses-noticias.yaml"
 RELEASES_FILE = "liberaciones.yaml"
 SANDBOX_FILE = "sandbox.yaml"
+VOICE_FILE = "voz.yaml"
 SANDBOX_LABEL_PREFIX = "jarvis-test"
 
 
@@ -41,6 +43,7 @@ class ProfileConfig:
     releases: Releases
     sandbox: Sandbox | None
     calendar: CalendarConfig = field(default_factory=CalendarConfig)
+    voice: VoiceConfig = field(default_factory=VoiceConfig)
 
 
 def _format_validation_error(path: Path, exc: ValidationError) -> str:
@@ -109,4 +112,5 @@ def load_profile_config(config_dir: Path, env: Literal["staging", "production"])
         releases=_load_model(config_dir, RELEASES_FILE, Releases),
         sandbox=(_load_model(config_dir, SANDBOX_FILE, Sandbox) if env == "staging" else None),
         calendar=_load_model(config_dir, CALENDAR_FILE, CalendarConfig),
+        voice=_load_model(config_dir, VOICE_FILE, VoiceConfig),
     )

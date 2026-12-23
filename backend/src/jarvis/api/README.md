@@ -16,14 +16,15 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 
 ## Archivos clave
 
-- `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
+- `app.py`: `create_app(settings, *, brain_factory=None, clock=None, voice_loader=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
 - `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
+- `voice_routes.py`: las rutas de la voz (`GET /voice`, `POST /voice/transcribe`, `POST /voice/speak`), con token. Ver la sección "Voz" al final y `jarvis/voice/README.md`.
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, y `summary: SummaryService`, el resumen diario).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, `summary: SummaryService`, el resumen diario, y `voice: VoiceService`, la voz).
 
 ## Flujo de una orden
 
@@ -82,6 +83,9 @@ Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos
 - Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
 - Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
 - El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
+| `GET /voice` | sí | Estado de la voz: `{status, reason, voice, speed}`; `status` es `loading`, `ready` o `unavailable`. Nunca carga nada (ver "Voz") |
+| `POST /voice/transcribe` (`audio/wav`) | sí | WAV de hasta 30 s y 1 MiB → `200 {text}`. `413 audio_too_large`, `400 invalid_audio`, `503 voice_not_ready` con `status` |
+| `POST /voice/speak` `{text}` | sí | Texto de 1 a 600 caracteres → `200 audio/wav` (24 kHz). `400 invalid_text`, `503 voice_not_ready` con `status` |
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
 
 `GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.
@@ -135,3 +139,11 @@ Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_acti
 - El texto final sale también como evento `text` de la orden en curso (el trabajo del resumen), así que el subtítulo lo muestra igual que una respuesta.
 - Al arrancar, `services.summary.recover_interrupted()` marca como `failed` (motivo `restart`) un resumen que quedó `running`.
 - Pruebas: `uv run pytest -m integration tests/integration/test_summary_e2e.py` (FakeBrain, cassette de la redacción, sin conectores) y `uv run pytest tests/test_summary_service.py tests/test_summary_handlers.py tests/test_summary_compose.py tests/test_summary_assemble.py`.
+
+## Voz (fase 6, feature 1, D-104)
+
+- Las rutas de voz no pasan por la cola de órdenes: el texto que devuelve `/voice/transcribe` lo envía el frontend por la ruta normal `POST /command` (feature 3), así que tiene los mismos filtros.
+- `services.voice.start()` carga los modelos en segundo plano desde el `lifespan`; el servidor arranca aunque falten (estado `unavailable`, motivo `models_missing`).
+- Límites antes de decodificar: `Content-Length` por encima del tope se rechaza sin leer el cuerpo; sin esa cabecera, la lectura en streaming se corta en 1 MiB + 1 byte. El `{text}` de `/voice/speak` se lee con tope de 8 KiB. Un error del motor es `500 voice_error` con solo el nombre de la excepción en el log.
+- Los logs solo llevan duraciones (`voice transcription done: 2.00 s of audio`) y estados. Nunca el texto transcrito, el texto a hablar ni el audio (hay un test con `caplog`).
+- Pruebas: `uv run pytest tests/test_api_voice.py`; de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`.

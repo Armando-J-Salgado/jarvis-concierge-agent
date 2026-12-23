@@ -75,6 +75,8 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests del contexto de las acciones y Keep (D-091) | desde `backend/`: `uv run pytest tests/test_api_keep.py tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py`; desde `frontend/`: `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts` |
 | Tests del resumen diario (backend) | desde `backend/`: `uv run pytest tests/test_summary_*.py tests/test_tools_summary_context.py tests/test_mail_seen.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_summary_e2e.py`) |
 | Tests del resumen diario (frontend) | desde `frontend/`: `npx vitest run src/summary src/components/SummaryView.test.tsx src/components/Dashboard.test.tsx` |
+| Tests de la voz (backend; motores falsos) | desde `backend/`: `uv run pytest tests/test_voice_*.py tests/test_api_voice.py tests/test_config_voice.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`) |
+| Evaluación real de la voz (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/voice_eval.py` (`--download-small-en` para comparar con `small.en`) |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |
