@@ -195,10 +195,10 @@ async def test_a_pass_triages_the_fixture_and_only_the_decided_writes_run(
     descriptions = sorted(record.description for record in done)
     assert descriptions == sorted(
         [
-            "Added a label to a message",
-            "Changed the labels of a message",
-            "Moved a message to the trash",
-            "Moved a message to the trash",
+            "Labeled jarvis-test/ESEN",
+            "Marked as read",
+            "Moved to trash",
+            "Moved to trash",
         ]
     )
     # Nothing forbidden ran, and the rules file is the one the user wrote.

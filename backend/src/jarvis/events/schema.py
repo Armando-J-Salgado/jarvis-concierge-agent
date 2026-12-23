@@ -58,6 +58,11 @@ class ActionPayload(_Strict):
     capability: str
     description: str
     reason: str | None
+    # A mail action's sender, subject and reason of its decision, as plain text (D-091). NULL on
+    # every other action.
+    sender: str | None = None
+    subject: str | None = None
+    mail_reason: str | None = None
 
 
 class QuotaPayload(_Strict):

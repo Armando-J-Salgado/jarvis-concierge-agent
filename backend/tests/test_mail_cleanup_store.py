@@ -79,7 +79,7 @@ def test_migration_nine_is_the_latest_and_keeps_existing_actions(tmp_path: Path)
 
     row = connection.execute("SELECT batch_id FROM actions").fetchone()
     assert row["batch_id"] is None
-    assert max(version for version, _ in MIGRATIONS) == 9
+    assert max(version for version, _ in MIGRATIONS) == 10
     connection.close()
 
 

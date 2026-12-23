@@ -63,7 +63,7 @@ test("a doubtful mail answered as Junk makes a rule that Actions shows as accept
 
 test("the undo of a trash from the triage in Actions gives the mail back", async ({ page }) => {
   await openDashboard(page);
-  const undo = actions(page).getByRole("button", { name: /^Undo: Moved a message to the trash/ }).first();
+  const undo = actions(page).getByRole("button", { name: /^Undo: Moved to trash/ }).first();
   await expect(undo).toBeVisible({ timeout: READ_TIMEOUT });
 
   await undo.click();

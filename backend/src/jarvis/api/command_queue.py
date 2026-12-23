@@ -272,6 +272,9 @@ def action_event(change: ActionChange, *, command_id: str | None, ts: datetime) 
             capability=change.capability,
             description=change.description,
             reason=change.reason,
+            sender=change.sender,
+            subject=change.subject,
+            mail_reason=change.mail_reason,
         ),
     )
 

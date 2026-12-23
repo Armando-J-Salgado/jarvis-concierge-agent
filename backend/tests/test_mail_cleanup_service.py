@@ -227,6 +227,11 @@ async def test_a_batch_is_recorded_and_its_trashes_can_be_undone(promo: Bench) -
     await promo.service.execute("promotions")
     batch = run_of(promo, "promotions")["batches"][0]
     assert batch["changes"] == 20
+    rows = promo.conn.execute(
+        "SELECT DISTINCT description, mail_reason FROM actions WHERE batch_id = ?",
+        (batch["batch_id"],),
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [("Moved to trash", "Promotions")]
 
     await promo.service.undo(batch["batch_id"])
 

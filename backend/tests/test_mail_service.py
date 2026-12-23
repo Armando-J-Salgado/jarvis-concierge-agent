@@ -389,6 +389,21 @@ async def test_the_writes_of_a_pass_are_actions_with_their_inverse(
     assert "untrash_message" in rows[0]["inverse_json"]
 
 
+async def test_a_pass_write_says_its_verb_sender_subject_and_reason(
+    conn: sqlite3.Connection,
+) -> None:
+    gmail = Gmail([raw(1, "[PROMO-TEST] a")])
+    service, _, _ = make_service(conn, gmail, Model({}))
+
+    await service.refresh(days=7)
+
+    row = conn.execute("SELECT description, sender, subject, mail_reason FROM actions").fetchone()
+    assert row["description"] == "Moved to trash"
+    assert row["sender"]
+    assert row["subject"]
+    assert row["mail_reason"] == "junk rule"
+
+
 async def test_the_panel_data_has_counts_and_codes_only(conn: sqlite3.Connection) -> None:
     gmail = Gmail([raw(1, "[PROMO-TEST] secreto", ("UNREAD", "INBOX", "CATEGORY_PERSONAL"))])
     service, _, _ = make_service(conn, gmail, Model({}))

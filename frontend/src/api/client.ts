@@ -42,6 +42,14 @@ export interface ActionOut {
   snippet?: string | null;
   options?: string[] | null;
   answer?: string | null;
+  /** A mail action's sender, subject and reason of its decision (D-091): plain text, or null. */
+  mail_reason?: string | null;
+}
+
+/** The answer to a Keep (`POST /actions/{id}/keep`, D-091). */
+export interface KeepOut {
+  id: number;
+  status: string;
 }
 
 /** The three answers to a doubtful mail (D-082). */
@@ -60,6 +68,10 @@ export interface ApiClient {
   rejectAction(actionId: number): Promise<AcceptedOut>;
   /** POST /actions/{id}/answer: answers a doubtful mail (D-082). */
   answerAction(actionId: number, answer: QuestionAnswer): Promise<AcceptedOut>;
+  /** Keeps a done action: it leaves the panel and cannot be undone (D-091). Not queued. */
+  keepAction(actionId: number): Promise<KeepOut>;
+  /** Keeps every visible done action that can be undone; answers how many (D-091). */
+  keepAllActions(): Promise<{ kept: number }>;
   refreshTodos(): Promise<AcceptedOut>;
   getTodos(): Promise<TodosData>;
   setTodoStatus(todoId: string, status: TodoStatus): Promise<void>;
@@ -182,6 +194,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     acceptAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/accept`),
     rejectAction: (id) => request<AcceptedOut>("POST", `/actions/${id}/reject`),
     answerAction: (id, answer) => request<AcceptedOut>("POST", `/actions/${id}/answer`, { answer }),
+    keepAction: (id) => request<KeepOut>("POST", `/actions/${id}/keep`),
+    keepAllActions: () => request<{ kept: number }>("POST", "/actions/keep-all"),
     refreshTodos: () => request<AcceptedOut>("POST", "/todos/refresh"),
     async getTodos() {
       return parseTodosData(await request<unknown>("GET", "/todos"));

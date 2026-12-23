@@ -299,6 +299,56 @@ MIGRATIONS: tuple[Migration, ...] = (
             "CREATE INDEX actions_batch ON actions (batch_id)",
         ),
     ),
+    (
+        10,
+        # Keep (plan phase 4, D-091): a done action the user keeps becomes ``kept`` (it leaves the
+        # panel and can no longer be undone), and a mail action stores the reason of its decision
+        # (``mail_reason``: its class and origin, as plain text). SQLite cannot change a CHECK
+        # constraint in place, so the table is rebuilt with every column; the rows keep their ids
+        # and their batch ids, and the batch index is created again.
+        (
+            """
+            CREATE TABLE actions_new (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                type         TEXT NOT NULL CHECK (type IN ('executed', 'proposed', 'question')),
+                capability   TEXT NOT NULL,
+                description  TEXT NOT NULL,
+                call_json    TEXT NOT NULL,
+                inverse_json TEXT,
+                status       TEXT NOT NULL CHECK (status IN (
+                    'pending', 'done', 'undone', 'undo_failed', 'accepted', 'rejected',
+                    'expired', 'failed', 'answered', 'dismissed', 'kept'
+                )),
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL,
+                expires_at   TEXT,
+                reason       TEXT NULL,
+                calendar_id  TEXT NULL,
+                event_id     TEXT NULL,
+                message_id   TEXT NULL,
+                sender       TEXT NULL,
+                subject      TEXT NULL,
+                snippet      TEXT NULL,
+                options_json TEXT NULL,
+                answer       TEXT NULL,
+                batch_id     TEXT NULL,
+                mail_reason  TEXT NULL
+            )
+            """,
+            """
+            INSERT INTO actions_new (id, type, capability, description, call_json, inverse_json,
+                status, created_at, updated_at, expires_at, reason, calendar_id, event_id,
+                message_id, sender, subject, snippet, options_json, answer, batch_id)
+                SELECT id, type, capability, description, call_json, inverse_json, status,
+                    created_at, updated_at, expires_at, reason, calendar_id, event_id,
+                    message_id, sender, subject, snippet, options_json, answer, batch_id
+                FROM actions
+            """,
+            "DROP TABLE actions",
+            "ALTER TABLE actions_new RENAME TO actions",
+            "CREATE INDEX actions_batch ON actions (batch_id)",
+        ),
+    ),
 )
 
 

@@ -49,8 +49,10 @@ Deshacer, aceptar y rechazar (`/actions/{id}/…`) y `POST /session/reset` tambi
 | `POST /ws/ticket` | sí | Un ticket de un solo uso para el WebSocket → `200 {ticket, expires_in: 30}` (D-063) |
 | `WS /ws?ticket=` o `WS /ws?token=` | sí (ticket o token) | Envía la última `quota` y el último `status` y luego todos los eventos. El navegador usa el ticket; el token queda para clientes que no son navegador |
 | `GET /quota` | sí | Última cuota (`five_hour_pct`, …) o `{"status": "unknown"}` |
-| `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale`. No incluye las acciones de un lote de la limpieza de correo: esas se ven por lote en `GET /mail/cleanup` (plan § 7) |
-| `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}` |
+| `GET /actions?status=` | sí | Acciones (ejecutadas y propuestas), sin `call_json` ni la inversa; `undoable: bool`; llama antes a `expire_stale`. No devuelve las `kept` (D-091). No incluye las acciones de un lote de la limpieza de correo: esas se ven por lote en `GET /mail/cleanup` (plan § 7) |
+| `POST /actions/{id}/undo`, `/accept`, `/reject` | sí | Encola la operación → `202 {command_id, position}`. Un `undo` sobre una acción `kept` responde `409` con `invalid_state` y no encola nada (D-091) |
+| `POST /actions/{id}/keep` | sí | Da por buena una acción ejecutada `done`, deshacible y fuera de un lote: pasa a `kept` (sale del panel, ya no se deshace) → `200 {id, status: "kept"}`. No llama a ningún conector ni se encola. `404` si no existe; `409` con `code` `invalid_state` (no es una ejecutada `done`), `not_undoable` (sin inversa) o `batch` (de una limpieza, se decide por lote) |
+| `POST /actions/keep-all` | sí | Keep de todas las ejecutadas `done` visibles que se pueden deshacer → `200 {kept: n}`. No toca preguntas ni propuestas |
 | `POST /session/reset` | sí | Encola el reinicio de la sesión → `202` |
 | `GET /todos` | sí | Panel de TO-DOs desde la caché: `{today, tomorrow, updated_at, pending_sync, stale}`; nunca llama a Notion |
 | `POST /todos/refresh` | sí | Encola una lectura de Notion (Refresh) → `202 {command_id, position}`; si el perfil libera `mail`, encola también la pasada de correo (plan fase 4) |
@@ -113,3 +115,13 @@ uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, ma
 ## Preguntas de correo (fase 4, feature 3)
 
 `GET /actions` devuelve, además de los campos de siempre, `sender`, `subject`, `snippet`, `options` y `answer` (solo para las preguntas; `null` en el resto). Son datos del correo: el panel los muestra como texto plano. Nunca se devuelven la llamada ni su inversa.
+
+## Acciones de correo con contexto y Keep (fase 4, D-091)
+
+Una acción de correo ejecutada (triage, respuesta a una duda, lote de la limpieza y escrituras del chat cuando la pasada leyó el mensaje) trae `sender` (nombre visible, o la dirección), `subject` (recortado a 120) y `mail_reason` (la clase y su origen: `Promotions`, `junk rule`, `informational`, `answered: junk`…). Su `description` es el verbo (`Moved to trash`, `Marked as read`, `Labeled <etiqueta>`). La UI compone `verbo · remitente — asunto · motivo`. Las acciones viejas sin esos datos tienen `null` y la descripción genérica.
+
+El evento `action` (`ActionPayload`) lleva los mismos `sender`, `subject` y `mail_reason` (`null` fuera de correo). Keep emite un `action` con `status: "kept"`, y el panel recarga `GET /actions`, así que la acción sale en vivo.
+
+El remitente y el asunto solo viven en la base local y en la UI, como texto plano; nunca en los logs (D-050).
+
+Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py`.
