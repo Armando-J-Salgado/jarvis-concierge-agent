@@ -237,3 +237,25 @@ def test_the_fallback_text_has_no_markers() -> None:
     text = render(mark_stale(_sections(), {}))
 
     assert "[[" not in text and word_count(text) > 0
+
+
+def test_the_headline_urls_never_reach_the_model() -> None:
+    sections = _sections()
+    sections["news"] = {
+        "topics": [
+            {
+                "name": "Tennis",
+                "error": None,
+                "headlines": [
+                    {"title": "Final", "url": "https://secret.example/final", "source": "a.com"}
+                ],
+            }
+        ],
+        "stale": False,
+        "stale_reason": None,
+    }
+
+    prompt = build_prompt(sections)
+
+    assert "Final" in prompt and "a.com" in prompt
+    assert "http" not in prompt and "secret.example" not in prompt

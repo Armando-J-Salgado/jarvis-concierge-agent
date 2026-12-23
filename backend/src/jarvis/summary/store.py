@@ -13,6 +13,8 @@ RUNNING = "running"
 DONE = "done"
 FAILED = "failed"
 RESTART_REASON = "restart"
+# The informational mail of a summary lives in its sections JSON, under this key (no migration).
+INFORMATIONAL_KEY = "informational"
 
 
 class SummaryStore:
@@ -35,14 +37,16 @@ class SummaryStore:
         stale: list[dict[str, str]],
         fallback: bool,
         quota_after: dict[str, Any] | None,
+        informational: list[dict[str, str]] | None = None,
     ) -> None:
+        stored = {**sections, INFORMATIONAL_KEY: informational or []}
         self._conn.execute(
             "UPDATE summaries SET status = ?, text = ?, sections_json = ?, stale_json = ?, "
             "fallback = ?, quota_after_json = ? WHERE id = ?",
             (
                 DONE,
                 text,
-                _dump(sections),
+                _dump(stored),
                 _dump(stale),
                 1 if fallback else 0,
                 _dump(quota_after),
@@ -73,12 +77,15 @@ class SummaryStore:
         if row is None:
             return None
         stale = _load(row["stale_json"]) or []
+        stored = _load(row["sections_json"])
+        informational = stored.pop(INFORMATIONAL_KEY, []) if stored is not None else []
         return {
             "id": int(row["id"]),
             "created_at": str(row["created_at"]),
             "status": str(row["status"]),
             "text": row["text"],
-            "sections": _load(row["sections_json"]),
+            "sections": stored,
+            "informational": informational,
             "fallback": None if row["fallback"] is None else bool(row["fallback"]),
             "quota_before": _load(row["quota_before_json"]),
             "quota_after": _load(row["quota_after_json"]),

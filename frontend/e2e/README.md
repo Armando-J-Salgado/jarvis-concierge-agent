@@ -1,6 +1,6 @@
 # frontend/e2e
 
-Escenarios e2e del panel de TO-DOs (plan § 9) con Playwright, solo Chromium.
+Escenarios e2e del dashboard con Playwright, solo Chromium.
 
 - `todos.spec.ts`: (a) Refresh muestra los TO-DOs de Hoy y Mañana y la hora de lectura; (b) marcar, recargar (sigue marcado, "1 change to sync"), Sync (contador a 0, el TO-DO deja de verse, la acción aparece con deshacer); (c) desmarcar antes de sincronizar cancela el cambio, con teclado; (e) tras recargar, desmarcar cancela el cambio; (d) una orden por la barra se responde bajo la esfera; (f) ningún WebSocket que abre la página lleva el token en su URL (D-063). Corren en serie: cada una usa lo que dejó la anterior.
 
@@ -8,4 +8,6 @@ Escenarios e2e del panel de TO-DOs (plan § 9) con Playwright, solo Chromium.
 
 - `mail.spec.ts` (fase 4, plan § 7): (a) la orden "revisa mi correo" triajea el lote sembrado y la vista de limpieza muestra el resumen; (b) una pregunta sobre un correo dudoso se responde "Junk" y su regla propuesta se acepta, y Acciones la muestra como aceptada; (c) deshacer una papelera del triage desde Acciones; (d) Promotions: simular, excluir uno, aprobar, ejecutar, ver "Executed" y deshacer el lote (su botón desaparece). Los conteos de (d) se leen de la vista, no se fijan. Corren en serie y después de (a)–(c) el lote ya está escrito en el FakeBrain.
 
-Los datos (IDs ficticios, cassettes del FakeBrain) los escribe `backend/tests/seed_e2e.py` en una carpeta temporal. No se ejecuta sola: `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2` (o `-Phase 3`, o `-Phase 4`, que corre todos los escenarios) arranca el backend y pasa su URL en `JARVIS_E2E_BASE_URL`. Configuración: `frontend/playwright.config.ts`. Sin trazas ni informe HTML (el token viaja en las cabeceras de las trazas).
+- `summary.spec.ts` (fase 5, plan § 5): (a) "Daily summary" muestra "Preparing…", el botón queda deshabilitado (un segundo clic no hace un POST), el texto aparece en el subtítulo y Fechas y Noticias muestran sus lecturas; (b) "View summary" abre la vista con sus seis secciones en orden (Today, Important email, TO-DOs, Mail cleanup, News, Informational email) y un titular de Noticias es un enlace https; (c) Escape la cierra y el foco vuelve a "View summary". Corre en serie en su propio proyecto de Playwright (`summary`), que depende del proyecto `main` (todo lo demás) y va después de él, así sus lecturas no llenan la caché de TO-DOs antes de `todos.spec.ts`. La redacción es el cassette `summary.yaml` de `backend/tests/seed_e2e.py` (FakeBrain). Las lecturas que hace el resumen (TO-DOs, correo) pueden alterar el estado que `todos.spec.ts` espera al inicio; ver el reporte de la fase 5.
+
+Los datos (IDs ficticios, cassettes del FakeBrain) los escribe `backend/tests/seed_e2e.py` en una carpeta temporal. No se ejecuta sola: `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2` (o `-Phase 3`, `-Phase 4` o `-Phase 5`, que corre todos los escenarios) arranca el backend y pasa su URL en `JARVIS_E2E_BASE_URL`. Configuración: `frontend/playwright.config.ts`. Sin trazas ni informe HTML (el token viaja en las cabeceras de las trazas).

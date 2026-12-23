@@ -22,5 +22,19 @@ export default defineConfig({
     video: "off",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  // The daily summary reads the TO-DOs and the mail again, so it runs last: after every other
+  // scenario, so its reads cannot fill the TO-DOs cache before todos.spec.ts (phase 5, D-092).
+  projects: [
+    {
+      name: "main",
+      testIgnore: "**/summary.spec.ts",
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "summary",
+      testMatch: "**/summary.spec.ts",
+      dependencies: ["main"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+  ],
 });

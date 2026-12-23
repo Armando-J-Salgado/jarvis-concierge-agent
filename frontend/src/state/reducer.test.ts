@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DashboardEvent } from "../events/schema";
 import { parseDatesData } from "../dates/model";
 import { parseNewsData } from "../news/model";
+import { parseSummaryData } from "../summary/model";
 import { dashboardReducer, initialState, MAX_COMMAND_ERRORS, type DashboardState } from "./reducer";
 
 const TS = "2026-12-19T15:00:00Z";
@@ -415,5 +416,75 @@ describe("dashboardReducer: the mail panels", () => {
     });
 
     expect(state.mailCleanup).toEqual({ updated_at: null, writes_allowed: true, runs: [] });
+  });
+});
+
+describe("dashboardReducer: the daily summary", () => {
+  const RUNNING = { id: 4, status: "running", created_at: TS, sections: null, stale_sections: [] };
+  const DONE = { id: 4, status: "done", created_at: TS, text: "Good morning.", sections: null, stale_sections: [] };
+
+  function dispatchAction(state: DashboardState, action: Parameters<typeof dashboardReducer>[1]): DashboardState {
+    return dashboardReducer(state, action);
+  }
+
+  it("starts with no summary and nothing starting", () => {
+    const state = initialState("open");
+
+    expect(state.summary).toBeNull();
+    expect(state.summaryStarting).toBe(false);
+  });
+
+  it("keeps the button starting from the click until the summary is done", () => {
+    let state = dispatchAction(initialState("open"), { type: "summary-starting" });
+    expect(state.summaryStarting).toBe(true);
+
+    state = apply(state, event("panel", { panel: "summary", data: RUNNING }));
+    expect(state.summary?.status).toBe("running");
+    expect(state.summaryStarting).toBe(true);
+
+    state = apply(state, event("panel", { panel: "summary", data: DONE }));
+    expect(state.summary?.status).toBe("done");
+    expect(state.summary?.text).toBe("Good morning.");
+    expect(state.summaryStarting).toBe(false);
+  });
+
+  it("stops starting when the summary fails, so the button is active again", () => {
+    let state = dispatchAction(initialState("open"), { type: "summary-starting" });
+    state = apply(state, event("panel", { panel: "summary", data: { ...RUNNING, status: "failed", reason: "error" } }));
+
+    expect(state.summary?.status).toBe("failed");
+    expect(state.summaryStarting).toBe(false);
+  });
+
+  it("stops starting when a failed start is not a 409 (the POST was refused)", () => {
+    const state = dispatchAction(
+      dispatchAction(initialState("open"), { type: "summary-starting" }),
+      { type: "summary-start-failed" },
+    );
+
+    expect(state.summaryStarting).toBe(false);
+  });
+
+  it("reads GET /summary as the last summary, without ending a start the user just made", () => {
+    const loaded = dispatchAction(initialState("open"), { type: "summary-loaded", data: parseSummaryData(RUNNING) });
+    expect(loaded.summary?.status).toBe("running");
+    expect(loaded.summaryStarting).toBe(false);
+
+    const started = dispatchAction(
+      dispatchAction(initialState("open"), { type: "summary-starting" }),
+      { type: "summary-loaded", data: parseSummaryData({ status: "none" }) },
+    );
+    expect(started.summary?.status).toBe("none");
+    expect(started.summaryStarting).toBe(true);
+  });
+
+  it("does not change the four panels", () => {
+    const before = initialState("open");
+    const after = apply(before, event("panel", { panel: "summary", data: DONE }));
+
+    expect(after.todos).toBeNull();
+    expect(after.dates).toBeNull();
+    expect(after.news).toBeNull();
+    expect(after.mail).toBeNull();
   });
 });

@@ -260,3 +260,34 @@ def test_latest_is_none_before_the_first_summary(conn: sqlite3.Connection) -> No
     service, _, _ = _service(conn)
 
     assert service.latest() is None
+
+
+def test_informational_mail_is_listed_in_the_summary_and_never_sent_to_the_model(
+    conn: sqlite3.Connection,
+) -> None:
+    now = datetime.now(UTC)
+    conn.execute(
+        "INSERT INTO mail_seen (message_id, pass_id, klass, sender_name, sender, subject, snippet, "
+        "date_epoch, date, read_at) VALUES ('i1', 'p1', 'informational', 'Shop', "
+        "'shop@example.com', "
+        "'Winter sale', 'Snippet', ?, ?, NULL)",
+        (int(now.timestamp()), now.isoformat()),
+    )
+    prompts: list[str] = []
+
+    async def recording(prompt: str) -> str | None:
+        prompts.append(prompt)
+        return BRIEFING
+
+    service, _, _ = _service(conn, write=recording)
+    asyncio.run(service.run())
+
+    stored = service.latest()
+    assert stored is not None
+    assert stored["informational"] == [
+        {"sender": "Shop", "subject": "Winter sale", "date": stored["informational"][0]["date"]}
+    ]
+    assert stored["informational"][0]["date"].startswith(now.strftime("%Y-%m-%dT%H:%M"))
+    assert "Winter sale" not in prompts[0]
+    assert stored["sections"] is not None
+    assert "informational" not in stored["sections"]

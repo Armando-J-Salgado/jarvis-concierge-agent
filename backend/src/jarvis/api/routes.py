@@ -372,6 +372,7 @@ NO_SUMMARY: dict[str, Any] = {
     "fallback": None,
     "quota_before": None,
     "quota_after": None,
+    "informational": [],
     "stale_sections": [],
     "reason": None,
 }

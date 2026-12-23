@@ -22,7 +22,9 @@ Tras recargar, un TO-DO con cambio pendiente trae `original_status` (solo mientr
 
 **Resumen del triage** también va en esa vista. El botón **Inbox cleanup** no ocupa uno de los cuatro paneles.
 
-Botones **Daily summary** (deshabilitado hasta su fase), **Inbox cleanup** (siempre disponible) y los **Refresh** de los paneles, que se deshabilitan mientras Jarvis trabaja.
+**Resumen diario** (`src/components/Dashboard.tsx`, `src/components/SummaryView.tsx`, modelo en `src/summary/`; plan § 5, D-097): el botón **Daily summary** llama a `POST /summary`, muestra "Preparing…" y queda deshabilitado mientras hay uno en curso (también si el 409 `summary_running` viene del backend, sin error). Con `aria-live="polite"` el estado llega a los lectores de pantalla. Un resumen en `failed` devuelve el botón a su estado normal con un aviso corto. Al cargar, `GET /summary` recupera el último resumen; con uno `done`, **View summary** abre la vista "Summary" (un diálogo como "Inbox cleanup": Escape la cierra, el foco va al título al abrir y vuelve al botón al cerrar): las cinco secciones en orden con su detalle (los titulares son enlaces https), la lista "Informational email" de hoy, un aviso si salió de la plantilla de respaldo y un aviso dentro de cada sección cuya lectura falló. El texto del resumen llega al subtítulo como cualquier respuesta. Todo texto es plano.
+
+Botones **Inbox cleanup** (siempre disponible), **Daily summary** y los **Refresh** de los paneles, que se deshabilitan mientras Jarvis trabaja.
 
 ## Archivos clave
 
@@ -45,11 +47,14 @@ src/links/safeUrl.ts             safeHref: solo http(s) para los enlaces externo
 src/refresh/                     hook del Refresh por panel (usePanelRefresh), "updated X min ago" y el reloj inyectable
 src/mail/model.ts                forma de GET /mail, de GET /mail/cleanup, de su página de mensajes y de sus eventos `panel`
 src/components/CleanupView.tsx   la vista "Inbox cleanup" (diálogo): filas por categoría, revisión, exclusión, aprobación, ejecución y deshacer de lote
+src/summary/model.ts             forma de GET /summary y del evento `panel` `summary` (lectura tolerante, las cinco secciones, hora y aviso `stale`)
+src/components/SummaryView.tsx   la vista "Summary" (diálogo): las cinco secciones en orden, avisos de plantilla y de sección `stale`
 src/state/reducer.ts             también el panel de TO-DOs: cambio optimista y originales de los cambios pendientes
 playwright.config.ts             e2e: solo Chromium, baseURL del backend que arranca el script, sin trazas ni informe HTML
 e2e/todos.spec.ts                escenarios de plan § 9 (Refresh, marcar y sincronizar, cancelar, orden por la barra)
 e2e/dates-news.spec.ts           escenarios de plan § 7 (Refresh de Fechas y de Noticias, orden con Meet al instante, deshacer)
 e2e/mail.spec.ts                 escenarios de plan § 7 de la fase 4 (triage, pregunta y regla, deshacer la papelera, limpieza de Promotions)
+e2e/summary.spec.ts              escenarios de plan § 5 de la fase 5 (Preparing y un solo POST, texto en el subtítulo, View summary con sus cinco secciones, Escape)
 ```
 
 ## De dónde sale el token
@@ -91,6 +96,8 @@ Tests de las acciones de correo y Keep (desde `frontend/`): `npx vitest run src/
 
 Tests de la limpieza de la bandeja (desde `frontend/`): `npx vitest run src/mail src/components/CleanupView.test.tsx src/components/Dashboard.test.tsx`.
 
+Tests del resumen diario (desde `frontend/`): `npx vitest run src/summary src/components/SummaryView.test.tsx src/components/Dashboard.test.tsx src/state src/api`.
+
 Las pruebas unitarias no tocan el backend ni conectores: el WebSocket y la API son falsos (`src/test/fakeApi.ts`, `FakeSocket`). El plugin de Vite se prueba en `vite/jarvisDevPlugin.test.ts`. Vitest solo recoge `src/**` y `vite/**`; no recoge `e2e/`.
 
 ### E2E con Playwright
@@ -103,6 +110,7 @@ npx playwright install chromium       # una vez: descarga el navegador
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 2          # -Headed para ver el navegador
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 3          # Fechas, Noticias y, con los mismos datos, TO-DOs
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 4          # correo (mail.spec.ts), y todos los de las fases 2 y 3
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 5          # resumen diario (summary.spec.ts), y todos los de las fases 2 a 4
 ```
 
 El script reconstruye `dist/` si falta o es más viejo que `src/`, elige un puerto libre entre 8801 y 8810 (no toca el 8765 de un Jarvis real), prepara la carpeta temporal con `backend/tests/seed_e2e.py` (configuración de prueba con IDs ficticios, cassettes del FakeBrain y las bases observadas), arranca el backend con `JARVIS_BRAIN=fake` y lo detiene siempre. Códigos: 0 verde, 1 fallas, 2 entorno no listo. Para correr Playwright a mano con un backend ya arrancado: `JARVIS_E2E_BASE_URL=http://127.0.0.1:<puerto> npx playwright test`.

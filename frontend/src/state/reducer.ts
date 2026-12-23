@@ -7,6 +7,7 @@ import {
   type CleanupData,
   type MailSummary,
 } from "../mail/model";
+import { parseSummaryData, type SummaryData } from "../summary/model";
 import { parseTodosData, type TodoItem, type TodoStatus, type TodosData } from "../todos/model";
 
 export type ConnectionState = "connecting" | "open" | "reconnecting" | "unauthorized" | "no-token";
@@ -56,6 +57,13 @@ export interface DashboardState {
   mail: MailSummary | null;
   /** The inbox cleanup (GET /mail/cleanup, then the `mail_cleanup` panel event). Null until read. */
   mailCleanup: CleanupData | null;
+  /** The last daily summary (GET /summary, then the `summary` panel event). Null until read. */
+  summary: SummaryData | null;
+  /**
+   * True from the click on "Daily summary" until the summary is done or failed (or the start was
+   * refused for another reason). A 409 keeps it: a summary is already running (D-097).
+   */
+  summaryStarting: boolean;
 }
 
 export type DashboardAction =
@@ -68,7 +76,10 @@ export type DashboardAction =
   | { type: "dates-loaded"; data: DatesData }
   | { type: "news-loaded"; data: NewsData }
   | { type: "mail-loaded"; data: MailSummary }
-  | { type: "cleanup-loaded"; data: CleanupData };
+  | { type: "cleanup-loaded"; data: CleanupData }
+  | { type: "summary-loaded"; data: SummaryData }
+  | { type: "summary-starting" }
+  | { type: "summary-start-failed" };
 
 export function initialState(connection: ConnectionState): DashboardState {
   return {
@@ -93,7 +104,18 @@ export function initialState(connection: ConnectionState): DashboardState {
     newsReads: 0,
     mail: null,
     mailCleanup: null,
+    summary: null,
+    summaryStarting: false,
   };
+}
+
+/**
+ * A `summary` panel event: a running one keeps a start in progress; a done or failed one ends it.
+ * A GET (on load) only shows the last summary: it never ends a start the user just made.
+ */
+function applySummaryPanel(state: DashboardState, data: SummaryData): DashboardState {
+  const running = data.status === "running";
+  return { ...state, summary: data, summaryStarting: running && state.summaryStarting };
 }
 
 /** The TO-DO under this id in either list of the panel, or null. */
@@ -261,6 +283,9 @@ function applyEvent(state: DashboardState, event: DashboardEvent): DashboardStat
       if (event.payload.panel === "mail_cleanup") {
         return { ...state, mailCleanup: parseCleanupData(event.payload.data) };
       }
+      if (event.payload.panel === "summary") {
+        return applySummaryPanel(state, parseSummaryData(event.payload.data));
+      }
       return state;
     case "tool":
       return state;
@@ -289,5 +314,11 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return { ...state, mail: action.data };
     case "cleanup-loaded":
       return { ...state, mailCleanup: action.data };
+    case "summary-loaded":
+      return { ...state, summary: action.data };
+    case "summary-starting":
+      return { ...state, summaryStarting: true };
+    case "summary-start-failed":
+      return { ...state, summaryStarting: false };
   }
 }
