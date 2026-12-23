@@ -23,6 +23,7 @@ from jarvis.brain.base import ExactResult
 from jarvis.config.schemas import MailRules
 from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload
 from jarvis.mail.classify import BATCH_SIZE, BatchClassifier, classify_text
+from jarvis.mail.context import write_context
 from jarvis.mail.model import MailMessage
 from jarvis.mail.passes import MailPass, MailPasses, PassAlreadyOpenError
 from jarvis.mail.plan import Decision, PlannedWrite, decide, planned_writes
@@ -317,7 +318,9 @@ class MailTriageService:
             if not _executed(outcome):
                 result.status[message_id] = "failed"
                 continue
-            self._registry.record_executed(write.call, outcome.response, self._chat)
+            self._registry.record_executed(
+                write.call, outcome.response, self._chat, mail=write_context(plan.decision, write)
+            )
             result.kinds[write.kind] += 1
             if write.label is not None:
                 result.labels[message_id] = (*result.labels.get(message_id, ()), write.label)

@@ -21,6 +21,7 @@ ActionStatus = Literal[
     "failed",
     "answered",
     "dismissed",
+    "kept",
 ]
 QueueStatus = Literal["pending", "syncing", "done", "failed"]
 
@@ -67,17 +68,20 @@ class ActionRecord:
     answer: str | None = None
     # The inbox cleanup batch that wrote this action (plan phase 4, § 7); NULL on every other one.
     batch_id: str | None = None
+    # The reason of a mail action's decision: its class and origin, as plain text (D-091).
+    mail_reason: str | None = None
 
 
 _INSERT_ACTION = (
     "INSERT INTO actions (type, capability, description, call_json, inverse_json, status, "
     "created_at, updated_at, expires_at, calendar_id, event_id, message_id, sender, subject, "
-    "snippet, options_json, batch_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "snippet, options_json, batch_id, mail_reason) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 _ACTION_COLUMNS = (
     "SELECT id, type, capability, description, call_json, inverse_json, status, "
     "created_at, updated_at, expires_at, reason, calendar_id, event_id, message_id, sender, "
-    "subject, snippet, options_json, answer, batch_id FROM actions"
+    "subject, snippet, options_json, answer, batch_id, mail_reason FROM actions"
 )
 _SELECT_ACTION = f"{_ACTION_COLUMNS} WHERE id = ?"
 _SELECT_ACTIONS_BY_STATUS = f"{_ACTION_COLUMNS} WHERE status = ? ORDER BY id"
@@ -125,6 +129,7 @@ class ActionsRepository:
         snippet: str | None = None,
         options: tuple[str, ...] | None = None,
         batch_id: str | None = None,
+        mail_reason: str | None = None,
     ) -> ActionRecord:
         now = _now()
         cursor = self._conn.execute(
@@ -147,6 +152,7 @@ class ActionsRepository:
                 snippet,
                 json.dumps(list(options)) if options is not None else None,
                 batch_id,
+                mail_reason,
             ),
         )
         action_id = cursor.lastrowid
@@ -247,6 +253,7 @@ def _to_action(row: sqlite3.Row) -> ActionRecord:
         options=_options_of(row["options_json"]),
         answer=row["answer"],
         batch_id=row["batch_id"],
+        mail_reason=row["mail_reason"],
     )
 
 

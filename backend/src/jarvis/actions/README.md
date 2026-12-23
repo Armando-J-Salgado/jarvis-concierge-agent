@@ -15,9 +15,18 @@ brain = FakeBrain(cassettes, filter_, provenance, on_executed=registry.record_ex
 service = ActionsService(registry, brain, publish, clock=clock)
 ```
 
-- `registry.py` (`ActionsRegistry`, síncrono): `record_executed` (hook `PostToolUse`), `record_done(call, inverse, description=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event(calendar_id, event_id)` (consulta del filtro, D-072; el par se guarda en `actions.calendar_id` y `actions.event_id`), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`). Una escritura de correo con foto de la pasada (`trash_message`, D-085) recibe la inversa con las etiquetas que la pasada leyó antes (`previous_labels`, `MailPasses.labels_before`); sin foto, no es deshacible. Una inversa puede ser un lote de dos llamadas (`untrash_message` y poner `INBOX`), y se guarda como lista JSON. Una edición de calendario (`update_event`, D-068) recibe su inversa al registrarse, con la foto que tenía el evento antes (`previous_photo`, que `app.py` toma de `EventPhotos.lookup`); `inverse_for` no la arma, porque después de la escritura la foto ya es la nueva.
-- `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`. El deshacer corre con `undo=True` (D-086): en production, las inversas de correo pasan sin pasada abierta, solo las llamadas del lote.
+- `mail_context.py` (D-091): `MailContext(verb, sender, subject, reason)` (la forma del texto de una acción de correo), `sender_text` (nombre visible o dirección), `clip_subject` (espacios colapsados, 120 caracteres, `(no subject)` si está vacío) y `mail_verb(call)` (el verbo de una escritura de Gmail: `Moved to trash`, `Restored from trash`, `Marked as read`, `Moved to inbox`…).
+- `registry.py` (`ActionsRegistry`, síncrono): `record_executed(call, response, ctx, *, batch_id=None, mail=None)` (hook `PostToolUse`; `mail` es el contexto de una escritura de correo que da la pasada o la limpieza), `record_done(call, inverse, description=None, *, mail=None)` (registro de la sincronización de TO-DOs y de la creación y finalización de proyectos, con la inversa que arma quien llama y, si se pasa, la descripción con el nombre), `is_jarvis_event(calendar_id, event_id)` (consulta del filtro, D-072; el par se guarda en `actions.calendar_id` y `actions.event_id`), `propose(call)` y `propose_calls(calls)` (propuesta de un lote, plan § 7), `get`, `transition`, `set_inverse`, y la lista de respuestas en contexto exact (`start_exact`, `take_exact` → lista en orden de ejecución, `inverse_for`). Una escritura de correo con foto de la pasada (`trash_message`, D-085) recibe la inversa con las etiquetas que la pasada leyó antes (`previous_labels`, `MailPasses.labels_before`); sin foto, no es deshacible. Una inversa puede ser un lote de dos llamadas (`untrash_message` y poner `INBOX`), y se guarda como lista JSON. Una edición de calendario (`update_event`, D-068) recibe su inversa al registrarse, con la foto que tenía el evento antes (`previous_photo`, que `app.py` toma de `EventPhotos.lookup`); `inverse_for` no la arma, porque después de la escritura la foto ya es la nueva.
+- `service.py` (`ActionsService`, asíncrono): `undo`, `accept`, `reject`, `keep`, `keep_all` y `expire_stale`. Usa el registro y el cerebro. Publica cada cambio con `publish(ActionChange)`. El deshacer corre con `undo=True` (D-086): en production, las inversas de correo pasan sin pasada abierta, solo las llamadas del lote.
 - `changes.py`: `ActionChange`, el mensaje que reciben ambos al publicar. Vive aparte para que el registro no importe el servicio (que importa el registro). `jarvis.actions.service` lo re-exporta.
+
+## Contexto de las acciones de correo y Keep (fase 4, D-091)
+
+- **Texto.** Una escritura de correo tiene `description` = su verbo (`Moved to trash`, `Marked as read`, `Labeled <etiqueta>`, `Restored from trash`), y guarda `sender` (nombre visible o dirección), `subject` (120) y `mail_reason`. La UI compone `verbo · remitente — asunto · motivo`. Una acción sin esos datos conserva la descripción genérica.
+- **Origen.** El remitente y el asunto salen de la lectura de la misma pasada (`MailMessage`), nunca del modelo. El motivo sale de la decisión (`mail/context.py`): `<clase> rule` (una regla), `Promotions`/`Social` (la categoría de Gmail: el atajo de D-089 o la segunda señal de D-081), `<clase>` (el modelo) y `label rule` (una etiqueta propia). Una respuesta a una duda guarda `answered: <respuesta>`.
+- **Escrituras del chat.** No tienen decisión, así que no tienen motivo. Si la pasada abierta leyó el mensaje (`ActionsRegistry(observed_message=MailPasses.message_of)`), toman remitente y asunto de esa lectura.
+- **Keep (estado `kept`).** Solo una acción `executed` en `done`, con inversa y fuera de un lote, pasa a `kept` (`ActionsService.keep`, con su evento `action`). Después ya no se deshace (`undo` responde `invalid_state`), y sale de `GET /actions`. Los demás casos responden: `invalid_state`, `not_undoable` o `batch` (una acción de lote se decide por lote). `ActionsService.keep_all()` hace lo mismo con todas las visibles y devuelve cuántas. Ninguna de las dos llama a un conector, y no tocan preguntas ni propuestas.
+- **Evento.** `ActionChange` lleva `sender`, `subject` y `mail_reason` (`change_of(record, status, reason)`), y el evento `action` los expone (`null` fuera de correo).
 
 ## Lotes de la limpieza de correo (fase 4, § 7)
 
@@ -40,6 +49,7 @@ Entradas: una escritura permitida nace `done` (hook); una propuesta nace `pendin
 
 ```
 done ──undo ok──────────▶ undone
+done ──keep─────────────▶ kept             (D-091: ya no se deshace)
 done ──undo falla───────▶ undo_failed
 accepted ──undo ok──────▶ undone
 accepted ──undo falla───▶ undo_failed
@@ -56,7 +66,7 @@ Transiciones permitidas (`ALLOWED_TRANSITIONS`, cualquier otra se rechaza sin to
 
 | Desde | Hacia |
 | --- | --- |
-| `done` | `undone`, `undo_failed` |
+| `done` | `undone`, `undo_failed`, `kept` |
 | `accepted` | `undone`, `undo_failed` |
 | `undo_failed` | `undone`, `undo_failed` (reintentar) |
 | `pending` | `accepted`, `rejected`, `expired`, `failed` |
@@ -84,7 +94,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 ## Publicación (D-050)
 
-`publish` recibe un `ActionChange(action_id, action_type, status, capability, description, reason)` por cada cambio. Nunca incluye `call_json`, la inversa ni valores del input.
+`publish` recibe un `ActionChange(action_id, action_type, status, capability, description, reason, sender, subject, mail_reason)` por cada cambio. Nunca incluye `call_json`, la inversa ni valores del input. `sender`, `subject` y `mail_reason` solo tienen valor en las acciones de correo (D-091): el evento `action` los expone como texto plano y nunca van a los logs.
 
 - **Servicio:** cada transición (deshacer, aceptar, rechazar, caducar). Puede ser síncrono o `Awaitable`; si falla, se loguea y el cambio de estado ya está hecho.
 - **Registro (`ActionsRegistry(..., publish=...)`, síncrono):** el alta de una acción `done` (hook `record_executed`) y el alta de una propuesta `pending` (`propose`). Es un callable síncrono opcional; sin él, el registro no publica. Si falla, el alta ya está hecha: se loguea el nombre de la excepción y nada más, y no se propaga al hook.
@@ -107,7 +117,8 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 - `describe.py`: `clip_name`, `named`, `describe_todo_status`, `describe_notion_write` (los nombres de las descripciones, F-03).
 - `changes.py`: `ActionChange`.
 - `service.py`: `ActionsService`, `ActionOutcome`.
-- Persistencia: `jarvis.store.repositories.ActionsRepository` (`transition`, `set_inverse`).
+- `mail_context.py`: `MailContext`, `mail_verb`, `clip_subject`, `sender_text`.
+- Persistencia: `jarvis.store.repositories.ActionsRepository` (`transition`, `set_inverse`; `mail_reason` desde la migración 10).
 
 ## Cómo probar
 
@@ -116,6 +127,7 @@ Desde `backend/`:
 ```powershell
 uv run pytest tests/test_mail_rule_proposals.py tests/test_mail_answers.py tests/test_store_questions.py
 uv run pytest tests/test_actions_registry.py tests/test_actions_describe.py tests/test_actions_service.py tests/test_actions_publish.py tests/test_store.py
+uv run pytest tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py
 ```
 
 Usan FakeBrain con cassettes escritas en `tmp_path`, el filtro real, SQLite en `tmp_path` y un reloj falso (`tests/support_actions.py`). Ninguna prueba toca conectores ni la cuenta.

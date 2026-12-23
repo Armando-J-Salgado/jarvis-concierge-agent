@@ -8,7 +8,8 @@ Triage de correo (fase 4, D-079 a D-086). Clasifica el correo nuevo de Gmail en 
 - `rules.py`: `evaluate(message, rules) -> RuleVerdict(klass, labels, matched)`. Puro. Precedencia de clase: `always_important` > `junk` > `informational_only` > `offers_of_interest` (informativo). Las `labels` son aparte de la clase. `matched` nombra reglas (`junk[0]`), nunca contenido.
 - `plan.py`: decisión por mensaje, en código (D-081, D-084). `decide(...)` → `Decision(klass, source, labels, skipped)`; `planned_writes(decision, label_ids)` → las llamadas de Gmail (`trash_message`, `update_message_labels` con `removeLabelIds:["UNREAD"]`, `label_message`) y las etiquetas que Gmail no tiene.
 - `classify.py`: lo que lee Haiku (D-080). `classify_text(messages)`: instrucción fija en inglés y un JSON por mensaje (`id`, remitente-dirección, asunto, fragmento, fecha, categoría), escapado; el cuerpo nunca va. `BatchClassifier`: acepta las clases de `mail_classes` solo para los ids del lote en curso (esquema cerrado).
-- `passes.py`: la pasada de correo (D-079, ver abajo).
+- `passes.py`: la pasada de correo (D-079, ver abajo). `MailPasses.message_of(id)` da la primera lectura de un mensaje (remitente, asunto y etiquetas) a las acciones del chat (D-091).
+- `context.py`: el contexto de cada escritura de correo (D-091): `write_context(decision, write)` (triage, limpieza) y `answer_context(message, call, answer)` (respuesta a una duda). Ver "Contexto de las acciones".
 - `store.py`: estado en SQLite (migración 7): `mail_state` (una fila: marca, IDs vistos, conteos, `more`, etiquetas que faltan) y `mail_triage` (una fila por mensaje decidido: id, clase, origen `rule|model|fallback`, etiquetas aplicadas, estado `done|failed|unclassified`). No guarda remitente ni asunto: para mostrar un dudoso después se vuelve a leer por id (minimización).
 - `service.py`: `MailTriageService`, la pasada completa (ver "Flujo").
 - `handlers.py`: las herramientas locales `mail_read`, `mail_triage` y `mail_classes` (`mcp__jarvis__*`).
@@ -125,6 +126,21 @@ Desde `backend/` (FakeBrain y el filtro real; nunca Gmail):
 uv run pytest tests/test_mail_cleanup_store.py tests/test_mail_cleanup_decide.py tests/test_mail_cleanup_service.py tests/test_mail_cleanup_triage_skip.py tests/test_actions_cleanup_batches.py tests/test_api_mail_cleanup.py
 uv run pytest -m integration tests/integration/test_mail_cleanup_e2e.py
 ```
+
+## Contexto de las acciones (D-091)
+
+Cada escritura de correo que corre (triage, limpieza y respuestas) se registra con su contexto: el verbo (`Moved to trash`, `Marked as read`, `Labeled <etiqueta>`), el remitente y el asunto de su mensaje leído en la pasada, y el motivo de la decisión:
+
+| Caso | Motivo (`mail_reason`) |
+| --- | --- |
+| Papelera por una regla `junk` | `junk rule` |
+| Papelera por el atajo de Promociones (D-089) o por la segunda señal (D-081) | `Promotions` (la categoría de Gmail) |
+| Leído de Social en la limpieza (D-089) | `Social` |
+| Leído o importante por el modelo | `informational` o `important` |
+| Etiqueta propia | `label rule` |
+| Respuesta a una duda | `answered: important`, `answered: informational` o `answered: junk` |
+
+El remitente y el asunto salen de la lectura de la misma pasada, nunca del modelo. Lo que queda en la base local y se muestra como texto plano; nunca va a los logs.
 
 ## Cómo probar
 

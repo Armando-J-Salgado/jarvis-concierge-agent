@@ -40,6 +40,7 @@ from jarvis.mail.cleanup_store import (
     CleanupStore,
     Phase,
 )
+from jarvis.mail.context import write_context
 from jarvis.mail.model import MailMessage
 from jarvis.mail.passes import MailPass, MailPasses, PassAlreadyOpenError
 from jarvis.mail.plan import Decision, PlannedWrite
@@ -100,6 +101,7 @@ class _Job:
     message_id: str
     writes: tuple[PlannedWrite, ...]
     missing: tuple[str, ...]
+    decision: Decision
 
 
 class CleanupService:
@@ -437,7 +439,7 @@ class CleanupService:
                 continue
             decision = Decision(message, row.klass, row.source, row.labels)
             plan = cleanup_plan(decision, page.label_ids)
-            jobs.append(_Job(message.id, plan.writes, plan.missing))
+            jobs.append(_Job(message.id, plan.writes, plan.missing, decision))
         return jobs
 
     async def _write_batch(self, category: Category, chunk: Sequence[_Job]) -> None:
@@ -453,7 +455,11 @@ class CleanupService:
             outcome = outcomes[index] if index < len(outcomes) else None
             if outcome is not None and _executed(outcome):
                 self._registry.record_executed(
-                    write.call, outcome.response, self._chat, batch_id=batch_id
+                    write.call,
+                    outcome.response,
+                    self._chat,
+                    batch_id=batch_id,
+                    mail=write_context(job.decision, write),
                 )
                 changes += 1
             else:

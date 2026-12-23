@@ -14,13 +14,16 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from jarvis.actions.changes import ActionChange
+from jarvis.actions.changes import ActionChange, change_of
+from jarvis.actions.mail_context import MailContext, clip_subject, mail_verb, sender_text
+from jarvis.mail.model import MailMessage
 from jarvis.store.repositories import ActionRecord, ActionsRepository, ActionStatus
 from jarvis.tools.catalog import CATALOG, ToolSpec
 from jarvis.tools.model import Context, FilterContext, Kind, ToolCall
 from jarvis.tools.names import (
     CALENDAR_DELETE_EVENT,
     EVENT_PROPOSE,
+    GMAIL_PREFIX,
     PROJECT_CREATE,
     PROJECT_FINISH,
     TODO_SET_STATUS,
@@ -31,6 +34,9 @@ from jarvis.tools.responses import CALENDAR_PRIMARY, canonical_calendar_id
 
 # Lookup of the labels a Gmail message had before a write, read in the open mail pass (D-085).
 LabelsBefore = Callable[[str], tuple[str, ...] | None]
+# The message a Gmail read of the open mail pass returned, for the sender and subject of a chat
+# write (D-091). None when the pass did not read it.
+ObservedMessage = Callable[[str], MailMessage | None]
 
 Clock = Callable[[], datetime]
 Publisher = Callable[[ActionChange], object]
@@ -69,6 +75,8 @@ ALLOWED_TRANSITIONS: frozenset[tuple[ActionStatus, ActionStatus]] = frozenset(
         # A question is answered or dismissed (D-082, D-087); its answer runs as an executed action.
         ("pending", "answered"),
         ("pending", "dismissed"),
+        # The user keeps a done action: it leaves the panel and cannot be undone any more (D-091).
+        ("done", "kept"),
     }
 )
 
@@ -192,11 +200,13 @@ class ActionsRegistry:
         principal: Callable[[], str | None] | None = None,
         previous_photo: EventPhotoLookup | None = None,
         previous_labels: LabelsBefore | None = None,
+        observed_message: ObservedMessage | None = None,
     ) -> None:
         """``principal`` gives the id of the user's own calendar when it is known (D-072), so that
         "primary" and that id count as the same calendar. Without it, "primary" is only itself.
         ``previous_photo`` reads the photo of an event before an edit, for its inverse (D-068).
-        ``previous_labels`` reads the labels a Gmail message had in the open mail pass (D-085)."""
+        ``previous_labels`` reads the labels a Gmail message had in the open mail pass (D-085).
+        ``observed_message`` gives the sender and subject of a chat mail write (D-091)."""
         self._repo = repo
         self._clock = clock
         self._catalog = catalog
@@ -205,18 +215,27 @@ class ActionsRegistry:
         self._principal = principal
         self._previous_photo = previous_photo
         self._previous_labels = previous_labels
+        self._observed_message = observed_message
         self._exact: list[ExactResult] = []
         self._logger = logging.getLogger(ACTIONS_LOGGER)
 
     # ---- hook: PostToolUse (called by ToolGate for every allowed call) -----
 
     def record_executed(
-        self, call: ToolCall, response: Any, ctx: FilterContext, *, batch_id: str | None = None
+        self,
+        call: ToolCall,
+        response: Any,
+        ctx: FilterContext,
+        *,
+        batch_id: str | None = None,
+        mail: MailContext | None = None,
     ) -> None:
-        """Register an allowed write or delete. ``batch_id`` groups the actions of an inbox cleanup
-        batch (plan phase 4, § 7). Never raises: errors are logged without content."""
+        """Register an allowed write or delete. ``batch_id`` groups the actions of an inbox
+        cleanup batch (plan phase 4, § 7). ``mail`` is the context of a mail write from its decision
+        (D-091); without it, a Gmail write takes the sender and subject from the open pass. Never
+        raises: errors are logged without content."""
         try:
-            self._record(call, response, ctx, batch_id)
+            self._record(call, response, ctx, batch_id, mail)
         except Exception as exc:
             self._logger.error(
                 "could not record an executed action",
@@ -224,7 +243,12 @@ class ActionsRegistry:
             )
 
     def _record(
-        self, call: ToolCall, response: Any, ctx: FilterContext, batch_id: str | None
+        self,
+        call: ToolCall,
+        response: Any,
+        ctx: FilterContext,
+        batch_id: str | None,
+        mail: MailContext | None,
     ) -> None:
         if call.name in QUEUED_LOCAL_TOOLS:
             return
@@ -240,20 +264,44 @@ class ActionsRegistry:
             return
         inverses = as_calls(self._inverse_at_record(spec, call, response))
         calendar_id, event_id = _event_pair(_single(inverses))
+        context = mail if mail is not None else self._observed_context(call)
         record = self._repo.add(
             action_type="executed",
             capability=str(spec.capability),
-            description=self._description_of(call, spec),
+            description=(context.verb if context is not None else self._description_of(call, spec)),
             call_json=canonical_call_json(call),
             inverse_json=canonical_calls_json(inverses) if inverses else None,
             status="done",
             calendar_id=calendar_id,
             event_id=event_id,
             batch_id=batch_id,
+            sender=context.sender if context is not None else None,
+            subject=context.subject if context is not None else None,
+            mail_reason=context.reason if context is not None else None,
         )
         # A batch's actions are not announced one by one: the cleanup panel shows the batch (D-049).
         if batch_id is None:
             self._announce(record)
+
+    def _observed_context(self, call: ToolCall) -> MailContext | None:
+        """The mail context of a chat write on a message the open pass read (D-091). A chat write
+        has no decision, so it has no reason. None for any other call, or when the pass did not
+        read the message."""
+        verb = mail_verb(call) if call.name.startswith(GMAIL_PREFIX) else None
+        message_id = call.input.get("messageId")
+        if verb is None or self._observed_message is None or not isinstance(message_id, str):
+            return None
+        try:
+            message = self._observed_message(message_id)
+        except Exception:
+            return None
+        if message is None:
+            return None
+        return MailContext(
+            verb=verb,
+            sender=sender_text(message.display_name, message.sender),
+            subject=clip_subject(message.subject),
+        )
 
     def _inverse_at_record(
         self, spec: ToolSpec, call: ToolCall, response: Any
@@ -300,10 +348,13 @@ class ActionsRegistry:
         call: ToolCall,
         inverse: ToolCall | tuple[ToolCall, ...] | None,
         description: str | None = None,
+        *,
+        mail: MailContext | None = None,
     ) -> None:
         """Register a write that the TO-DO sync or a project operation made in Notion, with the
         inverse it built. ``description`` names what was done (F-03); without it the generic
-        phrase of the tool is used.
+        phrase of the tool is used. ``mail`` is the context of a mail write (D-091): its verb is the
+        description when none is given.
 
         The sync knows the previous values (the cache), which the connector does not return, so
         it passes the inverse. Never raises: a failure only logs the exception name.
@@ -314,16 +365,21 @@ class ActionsRegistry:
                 raise ValueError("only catalogued writes can be recorded as done")
             inverses = as_calls(inverse)
             calendar_id, event_id = _event_pair(_single(inverses))
+            fallback = mail.verb if mail is not None else None
             record = self._repo.add(
                 action_type="executed",
                 capability=str(spec.capability),
                 description=description
+                or fallback
                 or DESCRIPTIONS.get(call.name, _DEFAULT_DESCRIPTIONS[spec.kind]),
                 call_json=canonical_call_json(call),
                 inverse_json=canonical_calls_json(inverses) if inverses else None,
                 status="done",
                 calendar_id=calendar_id,
                 event_id=event_id,
+                sender=mail.sender if mail is not None else None,
+                subject=mail.subject if mail is not None else None,
+                mail_reason=mail.reason if mail is not None else None,
             )
         except Exception as exc:
             self._logger.error(
@@ -338,7 +394,7 @@ class ActionsRegistry:
         if self._publish is None:
             return
         try:
-            self._publish(_change_of(record))
+            self._publish(change_of(record, record.status, None))
         except Exception as exc:
             self._logger.error(
                 "could not publish an action change",
@@ -481,6 +537,10 @@ class ActionsRegistry:
         """The actions an inbox cleanup batch wrote, in the order they ran."""
         return self._repo.list_by_batch(batch_id)
 
+    def keepable_records(self) -> list[ActionRecord]:
+        """The done actions Keep can settle, in order (D-091)."""
+        return [record for record in self._repo.list_by_status("done") if is_keepable(record)]
+
     def get(self, action_id: int) -> ActionRecord | None:
         return self._repo.get(action_id)
 
@@ -502,17 +562,6 @@ class ActionsRegistry:
     def set_inverse(self, action_id: int, inverse_json: str) -> bool:
         calendar_id, event_id = _event_pair_of_json(inverse_json)
         return self._repo.set_inverse(action_id, inverse_json, calendar_id, event_id)
-
-
-def _change_of(record: ActionRecord) -> ActionChange:
-    return ActionChange(
-        action_id=record.id,
-        action_type=record.action_type,
-        status=record.status,
-        capability=record.capability,
-        description=record.description,
-        reason=None,
-    )
 
 
 def _inverse_of(
@@ -555,3 +604,13 @@ def _event_pair_of_json(inverse_json: str) -> tuple[str | None, str | None]:
     except ValueError:
         return None, None
     return _event_pair(inverse)
+
+
+def is_keepable(record: ActionRecord) -> bool:
+    """A done executed write with an inverse, outside a cleanup batch: what the panel offers to
+    keep (D-091). A batch is kept or undone as a whole, by the cleanup view."""
+    return (
+        record.action_type == "executed"
+        and record.inverse_json is not None
+        and record.batch_id is None
+    )

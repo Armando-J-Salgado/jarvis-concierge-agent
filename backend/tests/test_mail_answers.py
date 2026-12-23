@@ -164,6 +164,10 @@ async def test_junk_moves_the_message_to_the_trash_records_it_and_proposes_the_d
     assert ("executed", "done") in [tuple(r) for r in executed]
     proposal = [r for r in conn.execute("SELECT description FROM actions WHERE type = 'proposed'")]
     assert [tuple(r) for r in proposal] == [('Add to junk: sender "@shop.example.net"',)]
+    context = conn.execute(
+        "SELECT description, sender, mail_reason FROM actions WHERE type = 'executed'"
+    ).fetchone()
+    assert tuple(context) == ("Moved to trash", "shop@shop.example.net", "answered: junk")
 
 
 async def test_the_trash_is_recorded_with_its_inverse_back_to_the_inbox(

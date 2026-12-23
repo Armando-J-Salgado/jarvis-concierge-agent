@@ -31,6 +31,12 @@ MAX_COMMAND_LENGTH = 4000
 MAIL_BLOCKED_CODE = "mail_not_released"
 MAIL_BLOCKED_REASON = "mail is not released for this profile"
 UNDOABLE_STATUSES: frozenset[str] = frozenset({"done", "accepted", "undo_failed"})
+KEPT_REASON = "the action was kept, so it can no longer be undone"
+KEEP_REASONS: dict[str, str] = {
+    "invalid_state": "only a done action of the chat or the mail can be kept",
+    "not_undoable": "the action has no inverse, so it cannot be kept",
+    "batch": "an action of a cleanup batch is kept or undone by the cleanup view",
+}
 ALL_STATUSES: tuple[ActionStatus, ...] = get_args(ActionStatus)
 
 protected = APIRouter(dependencies=[Depends(require_token)])
@@ -116,6 +122,17 @@ class ActionOut(BaseModel):
     snippet: str | None = None
     options: list[str] | None = None
     answer: str | None = None
+    # A mail action's reason of its decision (D-091), as plain text. NULL on every other action.
+    mail_reason: str | None = None
+
+
+class KeepOut(BaseModel):
+    id: int
+    status: str
+
+
+class KeptAllOut(BaseModel):
+    kept: int
 
 
 def _cleanup_http(exc: CleanupError) -> HTTPException:
@@ -156,6 +173,7 @@ def _action_out(record: ActionRecord) -> ActionOut:
         snippet=record.snippet,
         options=list(record.options) if record.options is not None else None,
         answer=record.answer,
+        mail_reason=record.mail_reason,
     )
 
 
@@ -169,6 +187,13 @@ async def post_command(body: CommandIn, services: ServicesDep) -> AcceptedOut:
 
 @protected.post("/actions/{action_id}/undo", status_code=202, response_model=AcceptedOut)
 async def post_undo(action_id: int, services: ServicesDep) -> AcceptedOut:
+    record = services.actions_repo.get(action_id)
+    if record is not None and record.status == "kept":
+        # A kept action is final: the user gave its change a Keep (D-091). Nothing is queued.
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "invalid_state", "reason": KEPT_REASON},
+        )
     return _accepted(lambda: services.queue.enqueue_undo(action_id))
 
 
@@ -205,6 +230,23 @@ async def post_reject(action_id: int, services: ServicesDep) -> AcceptedOut:
     return _accepted(lambda: services.queue.enqueue_reject(action_id))
 
 
+@protected.post("/actions/{action_id}/keep", response_model=KeepOut)
+async def post_keep(action_id: int, services: ServicesDep) -> KeepOut:
+    """Keeps a done action (D-091): it leaves the panel and can no longer be undone. Only a done,
+    undoable action outside a cleanup batch is kept; anything else answers 409. No connector runs,
+    so the answer is immediate and not queued."""
+    outcome = await services.actions.keep(action_id)
+    if not outcome.ok:
+        raise _keep_http(outcome.reason)
+    return KeepOut(id=action_id, status="kept")
+
+
+@protected.post("/actions/keep-all", response_model=KeptAllOut)
+async def post_keep_all(services: ServicesDep) -> KeptAllOut:
+    """Keeps every done, undoable action outside a cleanup batch (D-091). Answers how many."""
+    return KeptAllOut(kept=await services.actions.keep_all())
+
+
 @protected.post("/session/reset", status_code=202, response_model=AcceptedOut)
 async def post_session_reset(services: ServicesDep) -> AcceptedOut:
     return _accepted(services.queue.enqueue_reset_session)
@@ -231,8 +273,12 @@ async def get_actions(
         ]
         records.sort(key=lambda record: record.id)
     # The actions of an inbox cleanup batch are shown by the cleanup view, one batch at a time,
-    # not one by one here (plan phase 4, § 7).
-    return [_action_out(record) for record in records if record.batch_id is None]
+    # not one by one here (plan phase 4, § 7). A kept action has left the panel (D-091).
+    return [
+        _action_out(record)
+        for record in records
+        if record.batch_id is None and record.status != "kept"
+    ]
 
 
 @protected.get("/quota")
@@ -429,6 +475,19 @@ async def get_health(request: Request) -> dict[str, str]:
         "brain": services.settings.brain,
         "version": __version__,
     }
+
+
+def _keep_http(reason: str | None) -> HTTPException:
+    """The HTTP answer of a refused Keep: 404 for a missing action, 500 for a failure, 409 else."""
+    if reason == "not_found":
+        return HTTPException(status_code=404, detail="the action does not exist")
+    if reason == "internal_error":
+        return HTTPException(status_code=500, detail="the action could not be kept")
+    code = reason or "state_changed"
+    return HTTPException(
+        status_code=409,
+        detail={"code": code, "reason": KEEP_REASONS.get(code, "the action cannot be kept now")},
+    )
 
 
 def _is_undoable(record: ActionRecord) -> bool:
