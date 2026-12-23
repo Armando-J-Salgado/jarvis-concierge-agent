@@ -8,13 +8,18 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Voz en el backend | terminada | Coder | `feature/voz-backend` | #64 | 2026-12-23 | Whisper `small` con WER 0 en 5/5 frases y 2.57 s de transcripción media; Kokoro tarda ~1 s por frase; carga de modelos en 5–6 s. `small.en` sin evaluar |
-| 2 · Esfera 3D | en curso | Coder | `feature/esfera-3d` | — | 2026-12-23 | Dos encargos: la esfera con su selector de colores, y luego botones y paneles (D-106) |
+| 2 · Esfera 3D | en curso | Coder | `feature/esfera-3d` | — | 2026-12-23 | Esfera y selector de colores listos y revisados en el navegador; en curso botones y paneles (D-106) |
 | 3 · Micrófono y voz en el dashboard | pendiente | Coder | `feature/voz-dashboard` | — | 2026-12-23 | |
 | 4 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
 
 Cuota al 2026-12-23 (12:58): 5 h 0 % · semanal 20 %.
 
 ## Bloqueos y dudas abiertas
+
+**Para el usuario, al volver (2026-12-23):**
+- `.claude/agents/coder.md` dice que los textos de la UI van en español (D-014), pero D-051 los puso en inglés. Lo aclaro en cada encargo. ¿Corrijo el archivo?
+
+**Demás pendientes:**
 
 - Después de la fase 7 va la limpieza del rezago de correo (D-099). Son 3 857 no leídos, por categoría.
 - Los 10 correos de prueba de `jarvis-test` están en la bandeja real, así que el triage de production los procesa y puede marcarlos leídos. El usuario puede borrarlos cuando ya no se necesiten.
