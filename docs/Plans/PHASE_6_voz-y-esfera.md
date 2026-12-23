@@ -37,6 +37,19 @@ Fecha: 2026-12-23 · Estado: aprobado por el usuario (2026-12-23) · Plan genera
   - **Esfera densa que se aparta del cursor** (Scrollhaus "Particle Sphere Repel").
   - **Ondas del micrófono** (CodeShack "AI Voice Command Ripple"): anillos que nacen en el borde y se expanden apagándose mientras escucha. La esfera además se expande con el volumen de la voz.
   - La esfera es **original**: código propio inspirado en las cuatro, sin copiar código y sin la representación de J.A.R.V.I.S. de Marvel (diseño § 6).
+**URLs de las referencias (D-101):**
+
+| Referencia | URL | Qué se toma |
+| --- | --- | --- |
+| Principal: `jarvis-ai-orb-web-animation` (MIT) | https://cyber1443.github.io/jarvis-ai-orb-web-animation/ (código en https://github.com/cyber1443/jarvis-ai-orb-web-animation) | La estructura completa de la esfera y sus estados |
+| "Particle Orb CSS" (CodePen) | https://codepen.io/natewiley/pen/GgONKy/ | Partículas en órbita |
+| "Particle Sphere Repel" (Scrollhaus) | https://scrollhaus.ai/templates/3d/particle-sphere/ | Esfera densa y apartamiento del cursor |
+| "AI Voice Command Ripple" (CodeShack) | https://codeshack.io/ai-voice-command-ripple-canvas-js/ | Ondas al escuchar |
+
+Notas de lo observado:
+- **Principal:** Three.js con `ShaderMaterial`, puntos de Fibonacci (660, 460 o 165 según el tamaño), núcleo Fresnel `pow(1 - dot(N,V), 2.35)`, halo con un sprite de gradiente radial, `AdditiveBlending`, lerp de 0.08 por cuadro hacia el destino del estado y `dt` limitado a 0.05 s.
+- **Ondas de CodeShack:** Canvas 2D. Cada 120 ms nace un anillo en el borde del botón con velocidad aleatoria de 3 a 5 px por cuadro; `alpha` baja 0.015 por cuadro y el anillo se dibuja con `lineWidth` 3.
+
 - **Colores (D-102):**
   - por defecto, **verde neón con aqua**;
   - configurables desde un selector en el dashboard con dos colores (principal y secundario) y algunos presets;
