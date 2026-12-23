@@ -28,6 +28,7 @@ Un `reason` es una frase fija en inglés; el `rule` dice qué capa decidió (ver
 - Cada llamada autorizada pasa **una sola vez** (`ExactBudget` en `tools/model.py`, creado por orden). El cupo se gasta solo si la decisión final es `allow`; una prohibición, un guard o el perfil que la rechazan no lo gastan.
 - `run_exact` nunca lanza. Un error, un cliente que no arranca o un turno que excede `timeout` (segundos, por defecto `DEFAULT_EXACT_TIMEOUT` = 60) dejan sus llamadas como `not_executed`. Se loguea solo el motivo (`timeout` o el nombre de la excepción).
 - Lo usan `ExactCollector` y `drain_exact` de `hooks.py`: el colector recibe `(call, response)` de cada `PostToolUse` y lo acomoda en su ranura.
+- **Cuota en los lotes (D-010, fase 4):** cada `Quota` del turno de un lote exacto se entrega al callback `on_quota(QuotaInfo)` que `SdkBrain` y `FakeBrain` reciben al construirse (`drain_exact(..., on_quota=...)`). `api/app.py` lo conecta al bus con `quota_event` (el mismo evento que una orden del chat), así que `bus.last_quota` y la barra de cuota están al día durante un simulacro o una ejecución larga de correo, y la pausa al 90 % ve la cuota actual. Sin `on_quota` el lote no publica nada.
 - **Lo autorizado se ejecuta, no lo del modelo (D-059).** El modelo elige la herramienta; los argumentos que corren y pasan las capas 4 y 5 son siempre los autorizados. `ExactBudget.choose` toma la llamada autorizada: la idéntica si tiene cupo; si no, la primera de la lista con el mismo nombre que aún tenga cupo; si no hay ninguna, la llamada queda sin reemplazo y la capa `context` la rechaza. En `sdk.py`, el `PreToolUse` devuelve `updatedInput` con el input autorizado solo en `EXACT` (en chat nunca se reescribe) y guarda la elección por `tool_use_id`, para que el `PostToolUse` registre la llamada autorizada. `ToolGate.decide` hace la elección en ambos brains. Los logs no llevan argumentos (D-050).
 - `run_missing_once_more` (`base.py`) reintenta **una vez**, en un lote nuevo, solo las llamadas que quedaron `not_executed` (nunca las `failed`); el resultado final sale en el orden original del lote.
 - La instrucción del modelo (`sdk.py`, `_exact_instruction`) está fija en inglés, enumera las llamadas en orden con sus argumentos JSON y pide no envolverlos en una clave ni en un string (D-059). El cliente es efímero, como antes; no toca el hilo de la conversación. `run` con `EXACT` (una sola llamada o un lote) sigue por la misma vía.
@@ -109,6 +110,7 @@ Desde `backend/` (PowerShell):
 
 ```powershell
 uv run pytest tests/test_brain_base.py tests/test_brain_quota.py tests/test_brain_hooks.py   # contrato, cuota, adaptadores
+uv run pytest tests/test_api_quota_exact.py   # la cuota de un lote exacto llega a bus.last_quota
 uv run pytest tests/test_brain_fake.py                                                       # FakeBrain con cassettes
 uv run pytest tests/test_brain_session.py tests/test_brain_sdk.py                            # sesión y SdkBrain con cliente simulado (incluye on_executed)
 uv run pytest tests/test_brain_local_tools.py tests/test_tools_exact_batch.py tests/test_tools_local.py   # lote exacto, herramientas locales y su servidor
