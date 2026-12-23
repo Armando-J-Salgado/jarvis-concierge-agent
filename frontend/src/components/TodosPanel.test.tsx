@@ -134,12 +134,14 @@ describe("TodosPanel: lists", () => {
     expect(document.querySelector("img")).toBeNull();
   });
 
-  it("labels each checkbox with the name of its TO-DO", async () => {
+  it("names the buttons of each TO-DO after it", async () => {
     renderPanel(
       fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
     );
 
-    expect(await screen.findByRole("checkbox", { name: "Pagar luz" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Start Pagar luz" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Finish Pagar luz" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   it("shows the local time of the last read as Updated HH:MM", async () => {
@@ -155,12 +157,10 @@ describe("TodosPanel: changing a status", () => {
     const api = renderPanel(
       fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
     );
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
-    fireEvent.click(checkbox);
-
-    expect(checkbox.checked).toBe(true);
     expect(api.setTodoStatus).toHaveBeenCalledWith("a", "finished");
+    expect(screen.getByRole("button", { name: "Reopen Pagar luz" })).toBeTruthy();
     expect(screen.getByText("1 change to sync")).toBeTruthy();
   });
 
@@ -175,22 +175,21 @@ describe("TodosPanel: changing a status", () => {
     expect(screen.getByText("1 change to sync")).toBeTruthy();
   });
 
-  it("unchecking before the sync returns the TO-DO to its original status and cancels the change", async () => {
+  it("reopening before the sync returns the TO-DO to its original status and cancels the change", async () => {
     const api = renderPanel(
       fakeApi({ getTodos: vi.fn(async () => data({ today: [item({ id: "a", name: "Pagar luz" })] })) }),
     );
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-    fireEvent.click(checkbox);
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
-    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "Reopen Pagar luz" }));
 
     expect(api.setTodoStatus).toHaveBeenLastCalledWith("a", "pending");
-    expect(checkbox.checked).toBe(false);
     expect(screen.queryByText("1 change to sync")).toBeNull();
     expect(screen.getByText("0 changes to sync")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Finish Pagar luz" })).toBeTruthy();
   });
 
-  it("unchecking a TO-DO that was in progress returns it to in progress", async () => {
+  it("reopening a TO-DO that was in progress returns it to in progress", async () => {
     const api = renderPanel(
       fakeApi({
         getTodos: vi.fn(async () =>
@@ -198,12 +197,26 @@ describe("TodosPanel: changing a status", () => {
         ),
       }),
     );
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-    fireEvent.click(checkbox);
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
-    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "Reopen Pagar luz" }));
 
     expect(api.setTodoStatus).toHaveBeenLastCalledWith("a", "in_progress");
+  });
+
+  it("pauses an in-progress TO-DO to pending", async () => {
+    const api = renderPanel(
+      fakeApi({
+        getTodos: vi.fn(async () =>
+          data({ today: [item({ id: "a", name: "Pagar luz", status: "in_progress" })] }),
+        ),
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pause Pagar luz" }));
+
+    expect(api.setTodoStatus).toHaveBeenCalledWith("a", "pending");
+    expect(screen.getByText("1 change to sync")).toBeTruthy();
   });
 
   it("keeps a checked TO-DO in Today while its change waits to sync (D-062)", async () => {
@@ -218,9 +231,10 @@ describe("TodosPanel: changing a status", () => {
       }),
     );
 
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+    expect(await screen.findByText("Finished")).toBeTruthy();
+    expect(screen.getByText("To sync")).toBeTruthy();
     expect(screen.getByText("1 change to sync")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Finish Pagar luz" })).toBeNull();
   });
 
   it("unchecking after a reload returns the status the payload carries (D-062)", async () => {
@@ -242,14 +256,14 @@ describe("TodosPanel: changing a status", () => {
         ),
       }),
     );
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-    expect(checkbox.disabled).toBe(false);
+    const reopen = (await screen.findByRole("button", { name: "Reopen Pagar luz" })) as HTMLButtonElement;
+    expect(reopen.disabled).toBe(false);
 
-    fireEvent.click(checkbox);
+    fireEvent.click(reopen);
 
     expect(api.setTodoStatus).toHaveBeenCalledWith("a", "in_progress");
-    expect(checkbox.checked).toBe(false);
     expect(screen.getByText("0 changes to sync")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reopen Pagar luz" })).toBeNull();
   });
 
   it("waits for the original status when the payload does not carry it", async () => {
@@ -264,8 +278,8 @@ describe("TodosPanel: changing a status", () => {
       }),
     );
 
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-    expect(checkbox.disabled).toBe(true);
+    const reopen = (await screen.findByRole("button", { name: "Reopen Pagar luz" })) as HTMLButtonElement;
+    expect(reopen.disabled).toBe(true);
   });
 
   it("corrects the optimistic change when the request fails, from the cache", async () => {
@@ -276,12 +290,10 @@ describe("TodosPanel: changing a status", () => {
       }),
     });
     renderPanel(api);
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-
-    fireEvent.click(checkbox);
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
     expect(await screen.findByRole("alert")).toBeTruthy();
-    await waitFor(() => expect(checkbox.checked).toBe(false));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Finish Pagar luz" })).toBeTruthy());
     expect(screen.getByText("0 changes to sync")).toBeTruthy();
   });
 });
@@ -307,7 +319,7 @@ describe("TodosPanel: Sync", () => {
         ),
       }),
     );
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Pagar luz" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Sync" }));
 
@@ -327,7 +339,7 @@ describe("TodosPanel: Sync", () => {
 });
 
 describe("TodosPanel: production without writes (D-028)", () => {
-  it("shows the reason and disables the checks and Sync when a write is refused", async () => {
+  it("shows the reason and removes the buttons and Sync when a write is refused", async () => {
     const refused = new ApiError(403, "todos_notion is not released for production (D-028)", WRITES_BLOCKED_CODE);
     const api = renderPanel(
       fakeApi({
@@ -337,13 +349,12 @@ describe("TodosPanel: production without writes (D-028)", () => {
         }),
       }),
     );
-    const checkbox = (await screen.findByRole("checkbox", { name: "Pagar luz" })) as HTMLInputElement;
-
-    fireEvent.click(checkbox);
+    fireEvent.click(await screen.findByRole("button", { name: "Finish Pagar luz" }));
 
     expect(await screen.findByText("todos_notion is not released for production (D-028)")).toBeTruthy();
     expect(api.setTodoStatus).toHaveBeenCalledTimes(1);
-    expect(checkbox.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Finish Pagar luz" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start Pagar luz" })).toBeNull();
     expect((screen.getByRole("button", { name: "Sync" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

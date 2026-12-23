@@ -4,9 +4,10 @@ import { useApi, useDashboard } from "../state/contexts";
 import { REFRESH_FAILED } from "../refresh/usePanelRefresh";
 import { changesText, formatUpdatedAt, type TodoItem, type TodoStatus } from "../todos/model";
 import { Button } from "../ui/Button";
-import { CARD, GROUP_HEADING } from "../ui/classes";
+import { GROUP_HEADING } from "../ui/classes";
 import { RefreshIcon } from "../ui/icons";
 import { Panel } from "./Panel";
+import { TodoCard } from "./TodoCard";
 
 /**
  * The TO-DOs panel (plan § 9). It reads the cache when it opens (GET /todos) and then follows the
@@ -189,7 +190,7 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
       {items.length === 0 && <p className="text-sm text-slate-500">{empty}</p>}
       <ul className="flex flex-col gap-1.5">
         {items.map((todo) => (
-          <TodoRow
+          <TodoCard
             key={todo.id}
             todo={todo}
             blocked={blocked}
@@ -202,46 +203,3 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
   );
 }
 
-interface TodoRowProps {
-  todo: TodoItem;
-  blocked: boolean;
-  /** The status Notion had before this session's change; unknown after a reload. */
-  original: TodoStatus | undefined;
-  onChange: (todoId: string, status: TodoStatus) => void;
-}
-
-function TodoRow({ todo, blocked, original, onChange }: TodoRowProps) {
-  const checked = todo.status === "finished";
-  // Unchecking returns the status Notion had. Without it (after a reload) the check waits.
-  const checkDisabled = blocked || (checked && original === undefined);
-  const inputId = `todo-${todo.id}`;
-
-  return (
-    <li className={`flex flex-col gap-1 ${CARD}`}>
-      <div className="flex items-start gap-2">
-        <input
-          id={inputId}
-          type="checkbox"
-          checked={checked}
-          disabled={checkDisabled}
-          onChange={() => onChange(todo.id, checked ? (original ?? "pending") : "finished")}
-          className="mt-1 size-4 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-        />
-        <label htmlFor={inputId} className="min-w-0 flex-1 text-slate-100 break-words">
-          {todo.name}
-        </label>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 pl-6 text-xs">
-        {todo.project !== null && <span className="text-slate-400">{todo.project}</span>}
-        {todo.overdue && <span className="rounded bg-rose-500/20 px-1.5 text-rose-200">Overdue</span>}
-        {todo.status === "in_progress" && <span className="text-accent">In progress</span>}
-        {todo.pending_sync && <span className="text-amber-200">to sync</span>}
-        {todo.status === "pending" && !blocked && (
-          <Button aria-label={`Start ${todo.name}`} onClick={() => onChange(todo.id, "in_progress")}>
-            Start
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}
