@@ -559,3 +559,37 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión:
   - **Contexto en las acciones de correo:** cada acción de correo (triage, respuesta a una duda y lote de limpieza) guarda localmente el nombre del remitente (o su dirección si no hay nombre), el asunto recortado y el motivo: la clase y su origen (regla, categoría de Gmail o modelo), por ejemplo "Promotions", "junk rule" o "informational". El panel los muestra como texto plano, por ejemplo: `Moved to trash · PedidosYa — ¿Regalo de último momento? · Promotions`. Nada de eso va a los logs.
   - **Keep:** toda acción ejecutada que se pueda deshacer, de cualquier capacidad, tiene un botón **Keep**. Pasa la acción al estado `kept`: deja de mostrarse en el panel de Acciones y ya no se puede deshacer, porque el cambio queda permanente. **Keep all** hace lo mismo con todas las ejecutadas visibles. No toca preguntas ni propuestas pendientes, que siguen pidiendo su respuesta. Keep no llama a ningún conector.
+
+### D-092 · Frescura del resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Cada resumen relee siempre el calendario, los TO-DOs de Notion y el correo nuevo (triage). Las noticias se releen solo si su última lectura tiene más de 3 h; si no, se reusa la caché.
+
+### D-093 · Cómo nombra el resumen a los correos importantes
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Una frase por correo importante, "remitente: de qué trata", escrita con el asunto y el fragmento. Nunca se usa el cuerpo completo.
+
+### D-094 · La limpieza del rezago va después de la fase 5
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
+
+### D-095 · El resumen se arma en código y el modelo solo redacta
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Armado:** el backend junta las cinco secciones (fechas de hoy, correos importantes, TO-DOs de hoy, limpieza de correo, titulares) como JSON con topes por sección.
+  - **Redacción:** la hace Sonnet en el contexto `summary`, sin ninguna herramienta, con los datos delimitados y escapados.
+  - **Validación:** el texto trae las marcas `[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]`. El código comprueba que estén en orden y que el largo esté entre 300 y 450 palabras.
+  - **Respaldo:** si la validación falla, el texto sale de una plantilla determinista y se anota `fallback: true`.
+  - El contenido de los datos es dato, nunca instrucción.
+
+### D-096 · El triage guarda los datos de los correos importantes e informativos
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Qué se guarda:** remitente, asunto, fragmento y fecha de los correos `important` e `informational` de cada pasada, solo en la base local y nunca en los logs.
+  - **"Importantes de hoy":** los de las pasadas de las últimas 24 h que siguen sin leer según la última lectura.
+
+### D-097 · Un resumen a la vez, guardado y con su consumo medido
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Guardado:** cada resumen queda en SQLite con su texto, sus secciones, `fallback`, la fecha y la cuota antes y después (5 h y 7 días).
+  - **Uno a la vez:** `POST /summary` responde 409 si hay uno en curso.
+  - **Medición:** la medición real del cierre de la fase 5 se registra en este archivo.
