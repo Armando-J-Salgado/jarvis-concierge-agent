@@ -2,6 +2,10 @@
 
 :root {
   color-scheme: dark;
+  /* The orb palette (D-102, D-106). Set from the saved palette at start by src/orb/palette.ts. */
+  --jv-primary: #39ff88;
+  --jv-secondary: #22e6ff;
+  --jv-accent: #39ff88;
 }
 
 body {

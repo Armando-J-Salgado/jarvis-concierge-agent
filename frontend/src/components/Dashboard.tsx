@@ -7,9 +7,12 @@ import { ActionsPanel } from "./ActionsPanel";
 import { CleanupView } from "./CleanupView";
 import { CommandBar } from "./CommandBar";
 import { DatesPanel } from "./DatesPanel";
+import { Orb } from "../orb/Orb";
+import { OrbColors } from "../orb/OrbColors";
+import { usePalette } from "../orb/palette";
+import { orbStateFromStatus } from "../orb/states";
 import { NewsPanel } from "./NewsPanel";
 import { QuotaBar } from "./QuotaBar";
-import { Sphere } from "./Sphere";
 import { SummaryView } from "./SummaryView";
 import { TodosPanel } from "./TodosPanel";
 
@@ -21,13 +24,12 @@ const CONNECTION_TEXT: Record<ConnectionState, string | null> = {
   "no-token": "No session token in this page. Open the dashboard from the Jarvis server.",
 };
 
-const THINKING_STATES = new Set(["queued", "thinking", "acting"]);
-
 export function Dashboard() {
   const api = useApi();
   const { state, dispatch } = useDashboard();
   const connectionText = CONNECTION_TEXT[state.connection];
-  const thinking = THINKING_STATES.has(state.status.state);
+  const orbState = orbStateFromStatus(state.status.state);
+  const { palette, setPalette } = usePalette();
   // The inbox cleanup is a view of its own, not one of the four panels (plan phase 4, § 7).
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -142,9 +144,10 @@ export function Dashboard() {
           <NewsPanel className="flex-[1]" />
         </div>
 
-        <section aria-label="Jarvis" className="flex flex-col items-center justify-center gap-6">
-          <Sphere thinking={thinking} />
-          <div className="min-h-16 max-w-xl text-center">
+        <section aria-label="Jarvis" className="relative flex min-h-0 min-w-0 flex-col gap-4">
+          <Orb state={orbState} palette={palette} className="flex-1" />
+          <OrbColors palette={palette} onChange={setPalette} />
+          <div className="min-h-16 max-w-xl self-center text-center">
             <p aria-live="polite" className="text-lg text-slate-100">
               {state.reply}
             </p>
