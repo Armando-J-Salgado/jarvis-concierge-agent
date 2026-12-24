@@ -86,7 +86,8 @@ def _todos(section: Mapping[str, Any], cap: int) -> str:
         parts = []
         for item in section["items"][:cap]:
             project = f", {item['project']}" if item["project"] else ""
-            parts.append(f"{item['name']} ({item['status']}{project})")
+            late = ", overdue" if item.get("days_overdue") else ""
+            parts.append(f"{item['name']} ({item['status']}{project}{late})")
         text = _listed(
             f"You have {section['total']} TO-DOs for today or overdue", parts, section["total"]
         )

@@ -12,7 +12,8 @@ News panel. Reading the cache never searches the web.
 
 - Call `mcp__jarvis__news_read`. Pass `topic` with the name of the topic that the user means, as
   it is written in the configuration; leave it out for all topics.
-- Read the headlines from that answer. Say each headline with its source (the `source` field).
+- Read the headlines from that answer. Say each headline with its source (the `source` field),
+  by the name of the publication ("Yahoo Finance"), never as a web address.
   Give the link only when the user asks for it.
 - The answer is read aloud, so keep it short. For one topic, say its headlines. For the news in
   general (no topic named), say only the first headline of each topic, in one short sentence each,

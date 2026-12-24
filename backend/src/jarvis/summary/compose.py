@@ -49,10 +49,15 @@ saying how many are left. Connect sections when the data supports it, such as a 
 task about the same subject. Open with one sentence that captures the shape of the day, and end \
 the last section with one concrete suggestion of where to start. Use short sentences, one idea \
 each, because the text is heard, not read. For the news, pick the two or three headlines that \
-matter most and say them in your own words with their source. Never state a cause, a link or a \
+matter most and say them in your own words with their source, by the name of the publication \
+("Yahoo Finance") and never as a web address. Never state a cause, a link or a \
 judgement the data does not support.
 
-If a section has no items, write one short sentence for it, such as "No events today.".
+Call things by their name, never only by a date or a position. In [[todos]], days_overdue says \
+how late a task is (0 means it is not overdue) and overdue is how many are late: take it from \
+there, never from the name of the task.
+If a section has no items, write one short sentence for it, such as "No events today.", and do \
+not repeat that nothing happened in other words.
 If a section is marked stale, say that its information is from the last reading.
 Aim for about 185 words in total, never fewer than 130 or more than 240, not counting the \
 markers. Write nothing before the first marker or after the last section."""
