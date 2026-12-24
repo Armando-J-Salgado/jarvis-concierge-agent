@@ -723,3 +723,22 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 | `small.en` | 0.040 | 4 de 5 | 2.76 s |
 
 - Decisión: se queda `small`. `small.en` no transcribe mejor y su ventaja (0.06 s) no se nota. La carpeta `models/whisper-small-en/` (464 MB) no se usa y se puede borrar.
+
+### D-114 · Grabar una orden silencia también el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-100
+- Decisión: Si el resumen termina mientras el usuario graba o dicta una orden, no se lee en voz alta, ni después. Queda en pantalla y en "View summary".
+
+### D-115 · El micrófono es solo el icono, con ondas al hablar
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-107
+- Contexto: Al usuario no le gusta el círculo con contorno y relleno sombreado sobre la esfera.
+- Decisión:
+  - Sobre la esfera se ve solo el icono, sin contorno, relleno ni desenfoque, en todos los estados. Una sombra suave detrás del trazo lo mantiene legible sobre las partículas. El área de clic sigue siendo de 56 px.
+  - Mientras se graba, del icono salen ondas con los colores de la esfera (`--jv-primary` y `--jv-secondary`), más grandes y visibles cuanto más fuerte se habla.
+  - ⓧ sigue el mismo estilo: solo el icono.
+  - El anillo de foco se mantiene, solo al navegar con teclado (accesibilidad).
+  - Con `prefers-reduced-motion`, las ondas son un anillo fijo cuya opacidad sigue el volumen.
+
+### D-116 · Los paneles se reparten la altura según su contenido
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-106
+- Contexto: El reparto fijo 3:2 hacía aparecer scroll en un panel aunque al otro le sobrara espacio.
+- Decisión: En pantallas anchas, cada columna reparte la altura según el contenido de sus dos paneles. Si los dos caben, ninguno tiene scroll y la columna se llena en proporción 3:2. Si no caben, solo entonces hay scroll dentro de la lista, y cada panel conserva un mínimo de la columna: 45 % el de arriba y 38 % el de abajo. La página nunca tiene scroll vertical.
