@@ -110,3 +110,13 @@ export function PauseIcon({ size = 14 }: { size?: number }) {
     </StrokeIcon>
   );
 }
+
+/** A keyboard: type an order. */
+export function KeyboardIcon({ size }: { size?: number }) {
+  return (
+    <StrokeIcon size={size}>
+      <rect x="1.5" y="4" width="13" height="8" rx="1.5" />
+      <path d="M4 6.5h.01M6.5 6.5h.01M9 6.5h.01M11.5 6.5h.01M4.5 9.5h7" />
+    </StrokeIcon>
+  );
+}

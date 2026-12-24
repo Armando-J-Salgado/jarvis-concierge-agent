@@ -104,6 +104,7 @@ describe("dashboard with the WebSocket", () => {
       socket().onopen?.();
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Type an order" }));
     fireEvent.change(screen.getByLabelText("Order for Jarvis"), { target: { value: "hola" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 

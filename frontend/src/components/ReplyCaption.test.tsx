@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { ReplyCaption, type ReplyCaptionProps } from "./ReplyCaption";
 
 const base: ReplyCaptionProps = {
@@ -94,5 +94,35 @@ describe("ReplyCaption", () => {
     const { container } = caption({ reply: "Only once." });
 
     expect(container.textContent?.split("Only once.").length).toBe(2);
+  });
+});
+
+describe("ReplyCaption: Type instead (D-112)", () => {
+  it("offers Type instead under a microphone notice that asks to type the order", () => {
+    const onTypeInstead = vi.fn();
+    caption({ notice: "No microphone found. Connect one, or type your order.", onTypeInstead });
+
+    fireEvent.click(screen.getByRole("button", { name: "Type instead" }));
+
+    expect(onTypeInstead).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers it under a voice that is off, and not while the voice loads", () => {
+    const { rerender } = caption({
+      unavailable: "Voice is off: the voice models are not installed. Type your order.",
+      onTypeInstead: vi.fn(),
+    });
+    expect(screen.getByRole("button", { name: "Type instead" })).toBeTruthy();
+
+    rerender(<ReplyCaption {...base} unavailable="Voice loading…" onTypeInstead={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Type instead" })).toBeNull();
+  });
+
+  it("does not offer it while the order bar is already open, or without a handler", () => {
+    const { rerender } = caption({ notice: "Microphone blocked. Type your order.", barOpen: true, onTypeInstead: vi.fn() });
+    expect(screen.queryByRole("button", { name: "Type instead" })).toBeNull();
+
+    rerender(<ReplyCaption {...base} notice="Microphone blocked. Type your order." />);
+    expect(screen.queryByRole("button", { name: "Type instead" })).toBeNull();
   });
 });

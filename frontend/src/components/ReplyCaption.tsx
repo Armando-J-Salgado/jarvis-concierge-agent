@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { VoicePhase } from "../voice/useVoice";
+import { Button } from "../ui/Button";
 
 /** Answers longer than this are read as a scrollable block, left aligned (D-107). */
 export const SHORT_REPLY = 160;
@@ -20,6 +21,15 @@ export interface ReplyCaptionProps {
   spokenOrder: string | null;
   /** An error of the last order (rose, as before). */
   error: string | null;
+  /** Whether the order bar is shown: then "Type instead" is not offered (D-112). */
+  barOpen?: boolean;
+  /** Opens the order bar. Without it, no "Type instead" button is shown. */
+  onTypeInstead?: () => void;
+}
+
+/** The notices that tell the user to type the order (the microphone, the voice). */
+function asksToType(text: string | null): boolean {
+  return text !== null && /type your order/i.test(text);
 }
 
 function clock(totalSeconds: number): string {
@@ -42,6 +52,8 @@ export function ReplyCaption({
   reply,
   spokenOrder,
   error,
+  barOpen = false,
+  onTypeInstead,
 }: ReplyCaptionProps) {
   const recording = phase === "listening" || phase === "starting" || phase === "transcribing";
   const speaking = !recording && sentence !== null;
@@ -49,12 +61,14 @@ export function ReplyCaption({
   const quiet = recording || speaking;
   const fallback = !recording && !speaking && reply === "" ? unavailable : null;
   const long = reply.length > SHORT_REPLY;
+  const offerTyping =
+    onTypeInstead !== undefined && !barOpen && (asksToType(notice) || asksToType(fallback));
 
   let body: ReactNode;
   if (phase === "listening") {
     body = (
       <>
-        <p className="text-lg text-slate-100">{`Listening… ${clock(seconds)} / ${clock(MAX_SECONDS)}`}</p>
+        <p className="font-sans text-lg text-slate-100 tabular-nums">{`Listening… ${clock(seconds)} / ${clock(MAX_SECONDS)}`}</p>
         <p className="text-xs text-slate-400">Space or Enter sends, Esc cancels</p>
       </>
     );
@@ -63,14 +77,14 @@ export function ReplyCaption({
   } else if (phase === "transcribing") {
     body = <p className="text-lg text-slate-100">Transcribing…</p>;
   } else if (speaking) {
-    body = <p className="text-lg text-slate-100">{sentence}</p>;
+    body = <p className="font-display text-lg text-slate-100">{sentence}</p>;
   } else if (fallback !== null) {
-    body = <p className="text-lg text-amber-200">{fallback}</p>;
+    body = <p className="font-sans text-lg text-amber-200">{fallback}</p>;
   } else {
     body = long ? (
-      <p className="w-full text-left text-base text-slate-100">{reply}</p>
+      <p className="font-display w-full text-left text-base text-slate-100">{reply}</p>
     ) : (
-      <p className="text-lg text-slate-100">{reply}</p>
+      <p className="font-display text-lg text-slate-100">{reply}</p>
     );
   }
 
@@ -85,7 +99,7 @@ export function ReplyCaption({
         {body}
       </div>
       {notice !== null && (
-        <p role="status" className="mt-2 text-sm text-amber-200">
+        <p role="status" className="font-sans mt-2 text-sm text-amber-200">
           {notice}
         </p>
       )}
@@ -93,6 +107,13 @@ export function ReplyCaption({
         <p role="alert" className="mt-2 text-sm text-rose-300">
           {error}
         </p>
+      )}
+      {offerTyping && onTypeInstead !== undefined && (
+        <div className="mt-2 flex justify-center">
+          <Button variant="ghost" onClick={onTypeInstead}>
+            Type instead
+          </Button>
+        </div>
       )}
     </div>
   );

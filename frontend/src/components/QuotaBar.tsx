@@ -21,7 +21,7 @@ function clampPercent(pct: number | null): number {
 
 export function QuotaBar({ quota }: { quota: QuotaPayload | null }) {
   if (!hasQuotaData(quota)) {
-    return <p className="text-xs text-slate-400">quota: no data</p>;
+    return <p className="text-xs text-slate-400">Plan usage appears after the first order</p>;
   }
   const level = worstLevel(quota.five_hour_pct, quota.seven_day_pct);
   const reset = formatResetTime(quota.five_hour_resets_at);
@@ -33,7 +33,7 @@ export function QuotaBar({ quota }: { quota: QuotaPayload | null }) {
       data-level={level}
       className={`flex items-center gap-3 text-xs ${TEXT_CLASS[level]}`}
     >
-      <p className="min-w-0 flex-1">
+      <p className="min-w-0 flex-1 tabular-nums">
         {`5h ${formatPercent(quota.five_hour_pct)} · weekly ${formatPercent(quota.seven_day_pct)}`}
         {reset !== null ? ` · resets ${reset}` : ""}
       </p>

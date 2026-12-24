@@ -3,6 +3,7 @@
 // is always granted, so the recording needs no prompt. The spoken order is the FakeSTT's transcript
 // ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences.
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 30_000;
 const SPOKEN_ORDER = "open my mail for today";
@@ -128,6 +129,7 @@ test("with the voice muted nothing is spoken, the full answer shows, and the mut
   await muteToggle(page).click();
   await expect(page.getByRole("button", { name: "Unmute voice", exact: true })).toBeVisible();
 
+  await openOrderBar(page);
   await page.getByRole("textbox", { name: "Order for Jarvis" }).fill("open my mail for today");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(FULL_ANSWER)).toBeVisible({ timeout: READ_TIMEOUT });

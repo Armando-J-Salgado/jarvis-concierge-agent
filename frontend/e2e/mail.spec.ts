@@ -3,6 +3,7 @@
 // scenarios run in order: the triage creates the questions and the trash that the next ones answer
 // and undo, and the cleanup of Promotions runs last.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 15_000;
 const TRIAGE_ORDER = "revisa mi correo";
@@ -35,6 +36,7 @@ async function openCleanup(page: Page): Promise<void> {
 test("the triage order of the seeded mail shows its counts in the cleanup view", async ({ page }) => {
   await openDashboard(page);
 
+  await openOrderBar(page);
   await page.getByLabel("Order for Jarvis").fill(TRIAGE_ORDER);
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText(TRIAGE_REPLY)).toBeVisible({ timeout: READ_TIMEOUT });
