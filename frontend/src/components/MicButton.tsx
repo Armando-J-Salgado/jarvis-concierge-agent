@@ -14,12 +14,13 @@ export function MicButton({ voice }: { voice: UseVoice }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   // Whether ⓧ had the focus: when it goes away with the focus, the focus goes to the microphone.
   const closeHadFocus = useRef(false);
-  const { phase, sentence, available } = voice;
+  const { phase, speech, available } = voice;
   const recording = phase === "listening";
   const busy = phase === "starting" || phase === "transcribing";
   const unavailable = available.status !== "ready";
   const message = availabilityMessage(available);
-  const speaking = sentence !== null && phase === "idle";
+  // ⓧ also shows while the voice prepares the answer: it stops that too (D-117).
+  const speaking = speech.phase !== "idle" && phase === "idle";
   const closeLabel = phase === "listening" || phase === "starting" ? "Cancel recording" : speaking ? "Stop speaking" : null;
 
   useEffect(() => {

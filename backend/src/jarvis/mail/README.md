@@ -46,7 +46,7 @@ Resumen (`summary` de `mail_read`, en inglés): `Marked N as read, moved M to tr
   `{"updated_at": str | null, "status": "none"|"done"|"failed"|"no_baseline", "counts": {"read", "trashed", "labeled", "doubtful", "important"}, "more": bool, "missing_labels": [str]}`.
 - `POST /mail/triage` (202, `{"days"?: 1..60}`): encola la pasada. Production sin `mail` → `409 {"detail": {"code": "mail_not_released", ...}}`, sin llamar al cerebro.
 - `mail_read` (local): el cuerpo de `GET /mail` más `summary`. Nunca lee Gmail.
-- `mail_triage` (local, `{"days"?}`): agenda la pasada después de la orden (D-048). Error claro si el perfil no libera `mail`.
+- `mail_triage` (local, `{"days"?}`): pide a la orden que espere la pasada (D-118): corre después del primer turno, no es cancelable ni tiene tope (escribe en Gmail; la orden la espera hasta el final) y el segundo turno responde con el resultado; una pasada `failed` es una lectura fallida. Error claro si el perfil no libera `mail`, y entonces no hay segundo turno.
 - `mail_classes` (local, solo en el contexto `mail`): `{"classes":[{"id","class"}]}` con `class` en `important|informational|junk|doubtful`. Responde `{"accepted", "ignored": {"unknown", "repeated", "invalid"}}`. No escribe nada en Gmail.
 
 ## Preguntas y respuestas (feature 3, D-082, D-087)
@@ -81,7 +81,7 @@ passes.close()  # siempre; una pasada cerrada no registra ni escribe
 ```
 
 - **Primera lectura gana.** Un mensaje guarda los `labelIds` de su primera lectura: es la foto de la inversa de una papelera (D-085).
-- **Cada orden del chat abre su pasada** mientras dura (`CommandQueue(order_scope=...)`, D-086), en staging y en production con `mail` liberado. Lo que la orden lee queda observado; una escritura sobre un mensaje no leído en esa orden se rechaza. La pasada se cierra aunque la orden falle.
+- **Cada turno de una orden del chat abre su pasada** mientras dura (`CommandQueue(order_scope=...)`, D-086; con D-118 cada turno tiene la suya, y la pasada del triage se abre fuera de ellas), en staging y en production con `mail` liberado. Lo que la orden lee queda observado; una escritura sobre un mensaje no leído en esa orden se rechaza. La pasada se cierra aunque la orden falle.
 - **Deshacer fuera de una pasada (D-086).** La inversa de una acción que Jarvis ejecutó corre en production sin pasada, solo como lote de deshacer (`ExactBudget(undo=True)`, `BrainRequest.undo`). Admite: `untrash_message`, `update_message_labels` (quitar o poner `UNREAD`, o `INBOX` como segundo paso de un deshacer de papelera, D-085) y las etiquetas propias. Nunca `trash_message`.
 - **Staging** guarda la foto de `label:jarvis-test`, así una papelera del chat en el sandbox también se puede deshacer.
 

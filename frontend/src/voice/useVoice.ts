@@ -8,7 +8,7 @@ import { ApiError, describeError, type VoiceStatus } from "../api/client";
 import { useApi, useDashboard, useDashboardEvents } from "../state/contexts";
 import { CAPTURE_RATE, createVoiceAudio, type Capture, type VoiceAudio } from "./audio";
 import { voiceKeyAction, type KeyTarget } from "./keys";
-import { createSpeaker, type Speaker } from "./speaker";
+import { createSpeaker, type Speaker, type SpeechState } from "./speaker";
 import { encodeWav } from "./wav";
 
 export type VoicePhase = "idle" | "starting" | "listening" | "transcribing";
@@ -34,8 +34,11 @@ export interface UseVoiceOptions {
 
 export interface UseVoice {
   phase: VoicePhase;
-  /** The sentence that sounds now, or null. */
-  sentence: string | null;
+  /**
+   * What the voice does: idle, preparing an answer (its text is held), or speaking it. `progress`
+   * is the share of the answer that has sounded; `textShown` is false while the text is held.
+   */
+  speech: SpeechState;
   /** A short message for the user; cleared when a recording starts or an order is sent. */
   notice: string | null;
   /** The seconds recorded so far. */
@@ -130,7 +133,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const phaseRef = useRef<VoicePhase>("idle");
   const [available, setAvailableState] = useState<VoiceStatus>({ status: "loading", reason: null });
   const availableRef = useRef(available);
-  const [sentence, setSentence] = useState<string | null>(null);
+  const [speech, setSpeech] = useState<SpeechState>({ phase: "idle", textShown: true, progress: 0 });
   // A notice belongs to the orders sent when it appeared: a new order (typed, spoken or the
   // summary) ends it, because the count moves on (D-107).
   const [noticeState, setNoticeState] = useState<{ text: string; sent: number } | null>(null);
@@ -211,7 +214,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
         }),
       audio,
       accepting,
-      onSentence: setSentence,
+      onState: setSpeech,
       onNotice: (text) => showNotice(text),
     });
     speakerRef.current = speaker;
@@ -391,7 +394,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const getLevel = useCallback(() => audio.level(), [audio]);
 
   // Keys: Space or Enter sends, Escape cancels or silences, while the voice is busy (D-107).
-  const speaking = sentence !== null;
+  const speaking = speech.phase !== "idle";
   useEffect(() => {
     const active = phase === "starting" || phase === "listening" || speaking;
     if (!active) {
@@ -437,7 +440,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
 
   return {
     phase,
-    sentence,
+    speech,
     notice,
     seconds,
     muted,

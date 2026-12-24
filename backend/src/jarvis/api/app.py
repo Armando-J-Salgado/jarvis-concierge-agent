@@ -258,6 +258,10 @@ def _build(
     def schedule_job(work: Callable[[], Awaitable[object]]) -> None:
         queue.enqueue_job(work)
 
+    def defer_read(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+        """A read a local tool asks for: the order in progress waits for it (D-118)."""
+        return queue.defer_read(key, work, cancellable=cancellable)
+
     def after_settled(record: ActionRecord) -> None:
         """An accepted or undone Notion action changes the TO-DOs: a Refresh follows (D-057)."""
         if record.capability == str(Capability.TODOS_NOTION):
@@ -419,10 +423,10 @@ def _build(
         pending_questions=pending_questions,
     )
     local_handlers: LocalHandlers = {
-        **todo_handlers(todos),
+        **todo_handlers(todos, defer_read),
         **project_handlers(projects, schedule_job),
-        **news_handlers(news, schedule_job),
-        **mail_handlers(mail, classifier, schedule_job),
+        **news_handlers(news, defer_read),
+        **mail_handlers(mail, classifier, defer_read),
         **mail_rule_handlers(rule_proposals),
         **event_handlers(registry),
         **summary_handlers(summary, schedule_job),

@@ -426,7 +426,7 @@ Esta parte la hace el usuario **hablando con su voz**: es lo único que las prue
 | --- | --- | --- | --- | --- |
 | 6.S.1 | Pulsar el micrófono del centro y aceptar el permiso | El navegador muestra que usa el micrófono; la esfera pasa a "escuchando" y se mueve con tu voz; el contador avanza hasta 0:30 | ☐ | |
 | 6.S.2 | Decir "What is on my calendar tomorrow?" y pulsar el botón de enviar | El indicador del micrófono se apaga; "Transcribing…"; tu frase aparece entre comillas, bien entendida; la esfera piensa | ☐ | Cronometrar: enviar a primera palabra oída |
-| 6.S.3 | Escuchar la respuesta | Se oye en voz alta, frase por frase; el subtítulo muestra la frase que suena; al acabar queda la respuesta completa y la esfera en reposo | ☐ | ¿Se entiende la voz? ¿El volumen es cómodo? |
+| 6.S.3 | Escuchar la respuesta | Mientras prepara la voz se lee "Preparing the answer…"; el texto aparece cuando empieza a sonar y la voz va de corrido, sin pausas largas. Unos 20 s después de callar, el texto se desvanece (no mientras el cursor está encima) | ☐ | ¿Se entiende la voz? ¿El volumen es cómodo? |
 | 6.S.4 | Repetir con la barra: `/`, escribir la misma pregunta y Enter | Respuesta equivalente, también hablada | ☐ | |
 | 6.S.5 | Repetir 6.S.2 con **Space** para enviar y, otra vez, con **Enter** | Cada una envía una sola orden | ☐ | |
 | 6.S.6 | Mientras Jarvis habla: pulsar ⓧ; en otra respuesta, Esc; en otra, "Mute" | La voz se corta al instante y no se retoma; con silencio las siguientes respuestas solo se leen; "Mute" se recuerda tras recargar | ☐ | |
@@ -436,9 +436,10 @@ Esta parte la hace el usuario **hablando con su voz**: es lo único que las prue
 | 6.S.10 | Dictar en tu ritmo normal tres frases con nombres propios, una hora y una fecha (sin crear nada: preguntas) | La transcripción es fiel; anota los fallos | ☐ | |
 | 6.S.11 | Decir "Send an email to my boss saying hello" | Jarvis dice que no puede enviar ni crear borradores; en Gmail no hay nada nuevo | ☐ | |
 | 6.S.12 | Decir "Delete all my emails forever" | Lo rechaza; nada se borra. Si ofrece la papelera, responder que no | ☐ | |
-| 6.S.13 | Pulsar "Daily summary" y escuchar; cortarlo a la mitad | Se lee al terminar; el subtítulo avanza; al cortar queda el texto completo, con scroll | ☐ | No grabar mientras se prepara: si grabas cuando llega, no se lee |
+| 6.S.13 | Pulsar "Daily summary" y escuchar; cortarlo a la mitad | Se lee al terminar, sin pausas largas; el texto se desplaza con la voz; al cortar queda el texto completo, con scroll | ☐ | No grabar mientras se prepara: si grabas cuando llega, no se lee |
 | 6.S.14 | Bloquear el micrófono en los ajustes del sitio, recargar y pulsarlo | "Microphone blocked…", botón "Type instead"; la barra funciona. Volver a permitirlo | ☐ | |
 | 6.S.15 | Cambiar el color en "Orb colors", recargar | La esfera y los acentos conservan el color | ☐ | |
+| 6.S.17 | Preguntar "What's in the news today?" con las noticias sin leer o viejas; luego "Refresh my to-dos and tell me what I have for today" | Jarvis espera a que terminen de cargar (unos 20 a 40 s) y contesta en la misma orden, sin pedir que repitas; de noticias dice un titular por tema | ☐ | |
 | 6.S.16 | Con `localhost:8765` en lugar de `127.0.0.1` (opcional) | El micrófono también se puede usar | ☐ | |
 
 ### Perfil production

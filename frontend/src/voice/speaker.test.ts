@@ -1,9 +1,17 @@
-import { describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
 import type { DashboardEvent } from "../events/schema";
-import type { VoiceAudio } from "./audio";
+import type { Clip, VoiceAudio } from "./audio";
 import { AudioDecodeError } from "./errors";
-import { BLOCKED_NOTICE, UNAVAILABLE_NOTICE, createSpeaker, type SpeakerOptions } from "./speaker";
+import {
+  BLOCKED_NOTICE,
+  HOLD_MS,
+  LEAD_SECONDS,
+  UNAVAILABLE_NOTICE,
+  createSpeaker,
+  type SpeakerOptions,
+  type SpeechState,
+} from "./speaker";
 
 const TS = "2026-12-23T15:00:00Z";
 
@@ -11,333 +19,447 @@ function ev(type: DashboardEvent["type"], payload: unknown, commandId: string | 
   return { v: 1, type, command_id: commandId, ts: TS, payload } as DashboardEvent;
 }
 const text = (delta: string, id = "c1") => ev("text", { delta }, id);
+const done = (id = "c1") => ev("done", { session_id: null }, id);
 const status = (state: string, id: string | null = "c1") => ev("status", { state, position: null }, id);
 
-/** Lets the pending promises run (the speaker works through promises). */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
+/** A sentence of `length` characters (capitals, so that the next sentence does not join it). */
+function sentence(length: number, letter = "A"): string {
+  return `${letter.repeat(length - 1)}.`;
 }
 
-interface Playing {
-  wav: ArrayBuffer;
+/** Six sentences of 190 characters: three chunks of 381 characters each, 600 in all with the last word. */
+function longAnswer(): string {
+  return `${["A", "B", "C", "D", "E", "F"].map((letter) => sentence(190, letter)).join(" ")} Z`;
+}
+
+interface Play {
+  seconds: number;
+  when: number;
   signal: AbortSignal;
   end(): void;
-  fail(error: unknown): void;
-}
-
-/** Audio that holds each sentence until the test ends it, or until the speaker aborts it. */
-function fakeAudio(overrides: Partial<VoiceAudio> = {}) {
-  const plays: Playing[] = [];
-  const audio = {
-    unlock: vi.fn(async () => true),
-    startCapture: vi.fn(),
-    level: () => 0,
-    play: vi.fn<(wav: ArrayBuffer, signal: AbortSignal) => Promise<void>>(
-      (wav, signal) =>
-        new Promise<void>((resolve, reject) => {
-          plays.push({ wav, signal, end: resolve, fail: reject });
-          signal.addEventListener("abort", () => resolve());
-        }),
-    ),
-    ...overrides,
-  };
-  return { audio: audio as unknown as VoiceAudio, plays, mock: audio };
 }
 
 interface Harness {
-  speakerOptions: SpeakerOptions;
-  sentences: (string | null)[];
+  speaker: ReturnType<typeof createSpeaker>;
+  states: SpeechState[];
   notices: string[];
-  requests: string[];
+  requests: { text: string; signal: AbortSignal }[];
+  plays: Play[];
   accepting: { value: boolean };
-  audio: ReturnType<typeof fakeAudio>;
+  unlock: { value: boolean };
 }
 
-function harness(
-  overrides: { speak?: SpeakerOptions["speak"]; audio?: Partial<VoiceAudio>; accepting?: boolean } = {},
-): Harness {
-  const sentences: (string | null)[] = [];
+interface HarnessOptions {
+  /** How long the engine takes to make a text, in ms. */
+  delay?: (text: string) => number;
+  /** The length of the audio of a text, in seconds (1 by default). */
+  seconds?: (text: string) => number;
+  /** A status the engine refuses a text with, or null. */
+  refuse?: (text: string) => number | null;
+  accepting?: boolean;
+  speakOverride?: SpeakerOptions["speak"];
+}
+
+/** The tests run with fake timers: the engine's delays, the sound clock and the 45 s hold move with `settle`. */
+function harness(options: HarnessOptions = {}): Harness {
+  const states: SpeechState[] = [];
   const notices: string[] = [];
-  const requests: string[] = [];
-  const accepting = { value: overrides.accepting ?? true };
-  const audio = fakeAudio(overrides.audio);
-  const speakerOptions: SpeakerOptions = {
-    speak:
-      overrides.speak ??
-      (async (sentence) => {
-        requests.push(sentence);
-        return new ArrayBuffer(8);
-      }),
-    audio: audio.audio,
-    accepting: () => accepting.value,
-    onSentence: (sentence) => sentences.push(sentence),
-    onNotice: (notice) => notices.push(notice),
+  const requests: { text: string; signal: AbortSignal }[] = [];
+  const plays: Play[] = [];
+  const accepting = { value: options.accepting ?? true };
+  const unlock = { value: true };
+  // The sound clock runs on the fake clock, in seconds from the start of the test.
+  const started = Date.now();
+
+  const audio = {
+    unlock: vi.fn(async () => unlock.value),
+    decode: vi.fn(async (wav: ArrayBuffer): Promise<Clip> => {
+      if (wav.byteLength === 0) {
+        throw new AudioDecodeError();
+      }
+      return { seconds: wav.byteLength / 100 };
+    }),
+    now: () => (Date.now() - started) / 1000,
+    schedule: vi.fn(
+      (clip: Clip, when: number, signal: AbortSignal) =>
+        new Promise<void>((resolve) => {
+          plays.push({ seconds: clip.seconds, when, signal, end: resolve });
+          signal.addEventListener("abort", () => resolve());
+        }),
+    ),
+    level: () => 0,
+    startCapture: vi.fn(),
   };
-  return { speakerOptions, sentences, notices, requests, accepting, audio };
+
+  const speak: SpeakerOptions["speak"] =
+    options.speakOverride ??
+    (async (spoken, signal) => {
+      requests.push({ text: spoken, signal });
+      await new Promise<void>((resolve) => {
+        const timer = window.setTimeout(resolve, options.delay?.(spoken) ?? 0);
+        signal.addEventListener("abort", () => {
+          window.clearTimeout(timer);
+          resolve();
+        });
+      });
+      if (signal.aborted) {
+        throw new DOMException("aborted", "AbortError");
+      }
+      const refused = options.refuse?.(spoken) ?? null;
+      if (refused !== null) {
+        throw new ApiError(refused, "refused");
+      }
+      const seconds = options.seconds?.(spoken) ?? 1;
+      return new ArrayBuffer(Math.round(seconds * 100));
+    });
+
+  const speaker = createSpeaker({
+    speak,
+    audio: audio as unknown as VoiceAudio,
+    accepting: () => accepting.value,
+    onState: (state) => states.push(state),
+    onNotice: (notice) => notices.push(notice),
+    clock: () => Date.now(),
+  });
+  return { speaker, states, notices, requests, plays, accepting, unlock };
 }
 
-describe("createSpeaker: what is spoken", () => {
-  it("asks for each complete sentence and plays them in order", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
+/** Lets the pending promises and the timers due within `ms` run. */
+async function settle(ms = 0): Promise<void> {
+  await vi.advanceTimersByTimeAsync(ms);
+}
 
-    speaker.handle(text("First one. Second one. Third"));
-    await settle();
-    expect(h.requests).toEqual(["First one.", "Second one."]);
-    h.audio.plays[0]?.end();
-    await settle();
-    expect(h.audio.plays[1]?.wav).toBeDefined();
-    h.audio.plays[1]?.end();
-    await settle();
-    expect(h.sentences).toEqual(["First one.", "Second one.", null]);
+function last(h: Harness): SpeechState {
+  const state = h.states[h.states.length - 1];
+  if (state === undefined) {
+    throw new Error("no state yet");
+  }
+  return state;
+}
+
+describe("createSpeaker: when the voice starts", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("asks for at most one sentence in advance", async () => {
+  it("asks for nothing while a short answer streams, and holds its text", async () => {
     const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
+    h.speaker.handle(text("Short one."));
+    await settle(10);
 
-    speaker.handle(text("A. B. C. D. "));
-    await settle();
-
-    expect(h.requests).toEqual(["A.", "B."]);
-    expect(h.audio.plays).toHaveLength(1);
-  });
-
-  it("flushes the unfinished sentence when the order is done", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-
-    speaker.handle(text("Almost done"));
-    speaker.handle(ev("done", { session_id: null }));
-    await settle();
-
-    expect(h.requests).toEqual(["Almost done"]);
-  });
-
-  it("flushes on error of the same command, and on idle", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("Partial one"));
-    speaker.handle(ev("error", { kind: "internal_error", message: "x" }));
-    speaker.handle(text("Partial two", "c2"));
-    speaker.handle(status("idle", null));
-    await settle();
-
-    expect(h.requests).toEqual(["Partial one", "Partial two"]);
-  });
-
-  it("does not flush on queued, but does on thinking or acting of another order", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("Waiting"));
-    speaker.handle(status("queued", "c2"));
-    await settle();
     expect(h.requests).toEqual([]);
-
-    speaker.handle(status("thinking", "c2"));
-    await settle();
-    expect(h.requests).toEqual(["Waiting"]);
+    expect(last(h)).toEqual({ phase: "preparing", textShown: false, progress: 0 });
   });
 
-  it("speaks an answer of a job that publishes no done, from its one delta", async () => {
+  it("starts a short answer (up to 600 characters) only when all its chunks are generated", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text(`${sentence(300)} ${sentence(250, "B")} `));
+    h.speaker.handle(done());
+    await settle(50);
+    expect(h.requests).toHaveLength(1);
+    expect(h.plays).toHaveLength(0);
+
+    await settle(200);
+    expect(h.requests).toHaveLength(2);
+    expect(h.plays).toHaveLength(2);
+  });
+
+  it("asks for a chunk as soon as it is full, while the answer still streams", async () => {
     const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
+    // The third sentence is complete once the next word starts: then the first two are a full chunk.
+    h.speaker.handle(text(`${sentence(199)} ${sentence(199, "B")} ${sentence(199, "C")} Z`));
+    await settle(10);
 
-    speaker.handle(text("Good morning. You have two meetings.", "job9"));
-    speaker.handle(status("idle", null));
-    await settle();
-
-    expect(h.requests).toEqual(["Good morning.", "You have two meetings."]);
+    expect(h.requests.map((request) => request.text)).toEqual([`${sentence(199)} ${sentence(199, "B")}`]);
   });
 
-  it("plays two answers one after the other, in order", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
+  it("starts a long answer when the rest fits in the audio that is ready (1.3 times, measured speed)", async () => {
+    // Three chunks of 381 characters, each 1 s to make and 1 s long. After the first one: 762
+    // characters left at 1 s per 381 = 2 s, times 1.3 = 2.6 s, more than the 1 s ready. After the
+    // second one: 1.3 s against 2 s ready, so the voice starts with two chunks.
+    const h = harness({ delay: () => 1000, seconds: () => 1 });
+    h.speaker.handle(text(longAnswer()));
+    h.speaker.handle(done());
+    await settle(1000);
+    expect(h.plays).toHaveLength(0);
 
-    speaker.handle(text("Old answer", "c1"));
-    speaker.handle(text("New answer. X", "c2"));
-    await settle();
-    expect(h.requests).toEqual(["Old answer", "New answer."]);
-    h.audio.plays[0]?.end();
-    await settle();
-
-    expect(h.audio.plays[1]?.wav).toBeDefined();
-    expect(h.sentences).toEqual(["Old answer", "New answer."]);
+    await settle(1000);
+    expect(h.plays).toHaveLength(2);
+    await settle(1000);
+    expect(h.plays).toHaveLength(3);
   });
 
-  it("does not cut a sentence that sounds when a background status arrives", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("Still talking. Yes"));
-    await settle();
+  it("starts a long answer as soon as the ready audio is long enough for the rest", async () => {
+    const h = harness({ delay: () => 1000, seconds: () => 10 });
+    h.speaker.handle(text(longAnswer()));
+    h.speaker.handle(done());
+    await settle(1000);
 
-    speaker.handle(status("thinking", "job"));
-    await settle();
-
-    expect(h.audio.plays[0]?.signal.aborted).toBe(false);
+    expect(h.plays).toHaveLength(1);
   });
 
-  it("does not speak a text that arrives while the user is recording, and drops that order", async () => {
+  it("schedules the clips one after the other on the sound clock, with no gap", async () => {
+    const h = harness({ seconds: () => 2 });
+    h.speaker.handle(text(`${sentence(300)} ${sentence(300, "B")} `));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.plays).toHaveLength(2);
+    const [first, second] = h.plays;
+    expect(first?.when).toBeCloseTo(LEAD_SECONDS, 1);
+    expect(second?.when).toBeCloseTo((first?.when ?? 0) + (first?.seconds ?? 0), 1);
+  });
+
+  it("asks for one chunk at a time, the next one when the last one is made", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text(longAnswer()));
+    h.speaker.handle(done());
+    await settle(50);
+    expect(h.requests).toHaveLength(1);
+
+    await settle(100);
+    expect(h.requests).toHaveLength(2);
+  });
+});
+
+describe("createSpeaker: the text is held until the voice starts", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("shows the text when the first clip starts, not before", async () => {
+    const h = harness({ seconds: () => 3 });
+    h.speaker.handle(text("Good morning."));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.plays).toHaveLength(1);
+    expect(last(h).textShown).toBe(false);
+    expect(last(h).phase).toBe("speaking");
+
+    await settle(LEAD_SECONDS * 1000);
+    expect(last(h).textShown).toBe(true);
+  });
+
+  it("shows the text at once when the voice is off", () => {
     const h = harness({ accepting: false });
-    const speaker = createSpeaker(h.speakerOptions);
+    h.speaker.handle(text("Silent answer."));
 
-    speaker.handle(text("Ignored. "));
-    h.accepting.value = true;
-    speaker.handle(text("Still ignored. "));
-    await settle();
-
+    expect(last(h)).toEqual({ phase: "idle", textShown: true, progress: 0 });
     expect(h.requests).toEqual([]);
   });
-});
 
-describe("createSpeaker: streaming and the unlock", () => {
-  it("asks for the next sentence as soon as it is complete, while the current one sounds", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("One. T"));
-    await settle();
-    expect(h.requests).toEqual(["One."]);
-
-    speaker.handle(text("wo. Three. X"));
-    await settle();
-
-    expect(h.audio.plays).toHaveLength(1);
-    expect(h.requests).toEqual(["One.", "Two."]);
-  });
-
-  it("asks the browser to unlock the sound before each sentence", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("A. B. X"));
-    await settle();
-    h.audio.plays[0]?.end();
-    await settle();
-    h.audio.plays[1]?.end();
-    await settle();
-
-    expect(h.audio.mock.unlock).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("createSpeaker: stop", () => {
-  it("aborts the sentence that sounds and the request ahead, empties the queue and drops the order", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("One. Two. Three. X"));
-    await settle();
-    const first = h.audio.plays[0];
-
-    speaker.stop();
-    await settle();
-    speaker.handle(text(" Four. "));
-    await settle();
-
-    expect(first?.signal.aborted).toBe(true);
-    expect(h.requests).toEqual(["One.", "Two."]);
-    expect(h.sentences.at(-1)).toBeNull();
-  });
-
-  it("is idempotent and says nothing when there was nothing to say", () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-
-    speaker.stop();
-    speaker.stop();
-
-    expect(h.sentences).toEqual([]);
-    expect(h.notices).toEqual([]);
-  });
-
-  it("does not report its own abort as an error", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("Long answer. X"));
-    await settle();
-
-    speaker.stop();
-    await settle();
-
-    expect(h.notices).toEqual([]);
-  });
-
-  it("stops everything when disposed", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    speaker.handle(text("Talking. More"));
-    await settle();
-
-    speaker.dispose();
-    speaker.handle(text("Late. "));
-    await settle();
-
-    expect(h.audio.plays[0]?.signal.aborted).toBe(true);
-    expect(h.requests).toEqual(["Talking."]);
-  });
-});
-
-describe("createSpeaker: errors", () => {
-  it("skips a sentence the backend refuses with 400 or 500, and goes on", async () => {
-    const h = harness({
-      speak: async (sentence) => {
-        if (sentence === "Bad.") {
-          throw new ApiError(400, "HTTP 400", "invalid_text");
-        }
-        return new ArrayBuffer(8);
-      },
-    });
-    const speaker = createSpeaker(h.speakerOptions);
-
-    speaker.handle(text("Bad. Good. X"));
-    await settle();
-    h.audio.plays[0]?.end();
-    await settle();
-
-    expect(h.audio.plays).toHaveLength(1);
-    expect(h.notices).toEqual([]);
-    expect(h.audio.plays[0]?.wav.byteLength).toBe(8);
-  });
-
-  it("skips a sentence whose WAV cannot be decoded", async () => {
-    const h = harness();
-    const speaker = createSpeaker(h.speakerOptions);
-    (h.audio.mock.play as unknown as Mock).mockImplementationOnce(async () => {
-      throw new AudioDecodeError();
-    });
-
-    speaker.handle(text("Broken. Fine. X"));
-    await settle();
-    h.audio.plays[0]?.end();
-    await settle();
-
-    expect(h.notices).toEqual([]);
-    expect(h.requests).toEqual(["Broken.", "Fine."]);
-  });
-
-  it("stops and gives one notice when the voice cannot speak", async () => {
-    const h = harness({
-      speak: async () => {
-        throw new ApiError(503, "HTTP 503", "voice_not_ready");
-      },
-    });
-    const speaker = createSpeaker(h.speakerOptions);
-
-    speaker.handle(text("Hello. Again. X"));
-    await settle();
+  it("shows the text at once when the generation fails, with the notice", async () => {
+    const h = harness({ refuse: () => 503 });
+    h.speaker.handle(text("Will fail."));
+    h.speaker.handle(done());
+    await settle(10);
 
     expect(h.notices).toEqual([UNAVAILABLE_NOTICE]);
-    expect(h.sentences.at(-1)).toBeNull();
+    expect(last(h).textShown).toBe(true);
+    expect(last(h).phase).toBe("idle");
   });
 
-  it("stops with the blocked notice when the browser does not unlock the sound", async () => {
-    const h = harness({ audio: { unlock: vi.fn(async () => false) } });
-    const speaker = createSpeaker(h.speakerOptions);
-
-    speaker.handle(text("Hello. X"));
-    await settle();
+  it("shows the text at once when the browser refuses the sound", async () => {
+    const h = harness();
+    h.unlock.value = false;
+    h.speaker.handle(text("Blocked."));
+    h.speaker.handle(done());
+    await settle(10);
 
     expect(h.notices).toEqual([BLOCKED_NOTICE]);
-    expect(h.audio.plays).toEqual([]);
+    expect(last(h).textShown).toBe(true);
+  });
+
+  it("shows the text after 45 s if the voice still waits", async () => {
+    const h = harness({ delay: () => 1_000_000 });
+    h.speaker.handle(text("Slow answer."));
+    h.speaker.handle(done());
+    await settle(HOLD_MS - 1);
+    expect(last(h).textShown).toBe(false);
+
+    await settle(1);
+    expect(last(h)).toEqual({ phase: "preparing", textShown: true, progress: 0 });
+  });
+
+  it("shows the text at once when the user stops, and asks for nothing more", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text(`${sentence(300)} ${sentence(300, "B")} `));
+    h.speaker.handle(done());
+    await settle(10);
+    const firstRequest = h.requests[0];
+
+    h.speaker.stop();
+    await settle(500);
+
+    expect(last(h)).toEqual({ phase: "idle", textShown: true, progress: 0 });
+    expect(firstRequest?.signal.aborted).toBe(true);
+    expect(h.requests).toHaveLength(1);
+    expect(h.plays).toHaveLength(0);
+  });
+
+  it("never speaks the rest of an answer that the user cut, even one already scheduled", async () => {
+    const h = harness({ seconds: () => 5 });
+    h.speaker.handle(text("Long reply. "));
+    h.speaker.handle(done());
+    await settle(10);
+    // The whole answer is scheduled: it has left the line, but it still sounds.
+    expect(h.plays).toHaveLength(1);
+
+    h.speaker.stop();
+    h.speaker.handle(text("More of it.", "c1"));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.requests).toHaveLength(1);
+    expect(last(h)).toEqual({ phase: "idle", textShown: true, progress: 0 });
+  });
+
+  it("never speaks the rest of an answer that the user cut", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text("First part. "));
+    h.speaker.stop();
+    h.speaker.handle(text("second part.", "c1"));
+    h.speaker.handle(done());
+    await settle(500);
+
+    expect(h.requests).toEqual([]);
+    expect(last(h).textShown).toBe(true);
+  });
+});
+
+describe("createSpeaker: what is said", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says nothing and shows the text at once for an answer of symbols only", async () => {
+    const h = harness();
+    h.speaker.handle(text("** -- ** `` "));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.requests).toEqual([]);
+    expect(last(h)).toEqual({ phase: "idle", textShown: true, progress: 0 });
+  });
+
+  it("skips a chunk the engine refuses with 400 or 500, and says the rest", async () => {
+    const h = harness({ refuse: (spoken) => (spoken.startsWith("A") ? 400 : null) });
+    h.speaker.handle(text(`${sentence(300)} ${sentence(300, "B")} `));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.plays).toHaveLength(1);
+    expect(h.notices).toEqual([]);
+  });
+
+  it("skips a recording the browser cannot decode", async () => {
+    const h = harness({ speakOverride: async () => new ArrayBuffer(0) });
+    h.speaker.handle(text("Broken audio."));
+    h.speaker.handle(done());
+    await settle(10);
+
+    expect(h.plays).toHaveLength(0);
+    expect(h.notices).toEqual([]);
+    expect(last(h).textShown).toBe(true);
+  });
+
+  it("speaks two answers one after the other, in order", async () => {
+    const h = harness({ seconds: () => 2 });
+    h.speaker.handle(text("First answer."));
+    h.speaker.handle(done("c1"));
+    h.speaker.handle(text("Second answer.", "c2"));
+    h.speaker.handle(done("c2"));
+    await settle(10);
+
+    expect(h.requests.map((request) => request.text)).toEqual(["First answer.", "Second answer."]);
+    expect(h.plays).toHaveLength(2);
+    expect(h.plays[1]?.when).toBeCloseTo((h.plays[0]?.when ?? 0) + 2, 1);
+  });
+
+  it("drops the answer in progress when a new order starts, and speaks the new one", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text("Old answer."));
+    h.speaker.handle(done("c1"));
+    await settle(10);
+    h.speaker.stop();
+    h.speaker.handle(text("New answer.", "c2"));
+    h.speaker.handle(done("c2"));
+    await settle(200);
+
+    expect(h.requests.map((request) => request.text)).toEqual(["Old answer.", "New answer."]);
+    expect(h.plays).toHaveLength(1);
+    expect(h.requests[0]?.signal.aborted).toBe(true);
+  });
+
+  it("flushes the unfinished sentence when a job of another command starts or the orders go idle", async () => {
+    const h = harness();
+    h.speaker.handle(text("Almost done"));
+    h.speaker.handle(status("thinking", "c2"));
+    await settle(10);
+    expect(h.requests.map((request) => request.text)).toEqual(["Almost done"]);
+
+    h.speaker.handle(text("A summary without done.", "job9"));
+    h.speaker.handle(status("idle", null));
+    await settle(10);
+    expect(h.requests.map((request) => request.text)).toEqual(["Almost done", "A summary without done."]);
+  });
+
+  it("does not flush on queued, nor on the thinking of its own command", async () => {
+    const h = harness();
+    h.speaker.handle(text("Waiting"));
+    h.speaker.handle(status("queued", "c2"));
+    h.speaker.handle(status("thinking", "c1"));
+    await settle(10);
+
+    expect(h.requests).toEqual([]);
+  });
+
+  it("flushes on error of the same command", async () => {
+    const h = harness();
+    h.speaker.handle(text("Partial"));
+    h.speaker.handle(ev("error", { kind: "internal_error", message: "x" }));
+    await settle(10);
+
+    expect(h.requests.map((request) => request.text)).toEqual(["Partial"]);
+  });
+
+  it("reports the progress as the characters that sounded, and idle when the voice ends", async () => {
+    const h = harness({ seconds: () => 1 });
+    h.speaker.handle(text(`${sentence(300)} ${sentence(300, "B")} `));
+    h.speaker.handle(done());
+    await settle(LEAD_SECONDS * 1000 + 10);
+    expect(last(h).progress).toBe(0);
+
+    h.plays[0]?.end();
+    await settle(10);
+    expect(last(h).progress).toBeCloseTo(0.5, 2);
+
+    h.plays[1]?.end();
+    await settle(10);
+    expect(last(h)).toEqual({ phase: "idle", textShown: true, progress: 1 });
+  });
+
+  it("says nothing after dispose, and cuts what is pending", async () => {
+    const h = harness({ delay: () => 100 });
+    h.speaker.handle(text("Pending."));
+    h.speaker.handle(done());
+    h.speaker.dispose();
+    h.speaker.handle(text("Later.", "c2"));
+    h.speaker.handle(done("c2"));
+    await settle(500);
+
+    expect(h.requests.map((request) => request.text)).toEqual(["Pending."]);
+    expect(h.requests[0]?.signal.aborted).toBe(true);
+    expect(h.plays).toHaveLength(0);
   });
 });

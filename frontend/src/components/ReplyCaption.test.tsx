@@ -1,11 +1,14 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpeechState } from "../voice/speaker";
 import { ReplyCaption, type ReplyCaptionProps } from "./ReplyCaption";
+
+const idle: SpeechState = { phase: "idle", textShown: true, progress: 0 };
 
 const base: ReplyCaptionProps = {
   phase: "idle",
   seconds: 0,
-  sentence: null,
+  speech: idle,
   notice: null,
   unavailable: null,
   reply: "",
@@ -17,7 +20,22 @@ function caption(overrides: Partial<ReplyCaptionProps>) {
   return render(<ReplyCaption {...base} {...overrides} />);
 }
 
-describe("ReplyCaption", () => {
+/** The element that fades: the wrapper of the answer, found from its text or its notice. */
+function fadingWrapper(container: HTMLElement): HTMLElement {
+  const wrapper = container.firstElementChild?.firstElementChild;
+  if (!(wrapper instanceof HTMLElement)) {
+    throw new Error("no fading wrapper");
+  }
+  return wrapper;
+}
+
+async function passSeconds(seconds: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(seconds * 1000);
+  });
+}
+
+describe("ReplyCaption: what it shows", () => {
   it("shows the recording with its clock and the key hint", () => {
     caption({ phase: "listening", seconds: 7 });
 
@@ -33,31 +51,37 @@ describe("ReplyCaption", () => {
     expect(screen.getByText("Transcribing…")).toBeTruthy();
   });
 
-  it("shows only the sentence that sounds, with the spoken order above it", () => {
-    caption({ sentence: "Second one.", reply: "First one. Second one.", spokenOrder: "open my mail" });
+  it("holds the text while the answer is prepared: the spoken order, and 'Preparing the answer…' only", () => {
+    const { container } = caption({
+      speech: { phase: "preparing", textShown: false, progress: 0 },
+      reply: "The whole answer, not yet.",
+      spokenOrder: "open my mail",
+    });
 
-    expect(screen.getByText("Second one.")).toBeTruthy();
     expect(screen.getByText("“open my mail”")).toBeTruthy();
-    expect(screen.queryByText("First one. Second one.")).toBeNull();
+    expect(screen.getByText("Preparing the answer…")).toBeTruthy();
+    expect(screen.queryByText("The whole answer, not yet.")).toBeNull();
+    expect(container.textContent).not.toContain("The whole answer");
   });
 
-  it("shows the whole short answer, centred, and turns its live region off while it speaks", () => {
-    const { container, rerender } = caption({ reply: "Done." });
-    expect(screen.getByText("Done.").className).toContain("text-lg");
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("Done.");
+  it("shows the whole answer while it speaks, and turns its live region off", () => {
+    const { container } = caption({
+      speech: { phase: "speaking", textShown: true, progress: 0.2 },
+      reply: "Done.",
+    });
 
-    rerender(<ReplyCaption {...base} reply="Done." sentence="Done." />);
+    expect(screen.getByText("Done.").className).toContain("text-lg");
     expect(container.querySelector('[aria-live="off"]')).not.toBeNull();
   });
 
-  it("shows a long answer small, left aligned and scrollable", () => {
-    const long = "word ".repeat(40).trim();
-    const { container } = caption({ reply: long });
-
-    const text = screen.getByText(long);
-    expect(text.className).toContain("text-base");
-    expect(text.className).toContain("text-left");
+  it("shows a short answer centred, and a long one small, left aligned and scrollable", () => {
+    const { rerender, container } = caption({ reply: "Done." });
+    expect(screen.getByText("Done.").className).toContain("text-lg");
     expect(container.firstElementChild?.className).toContain("overflow-y-auto");
+
+    const long = "word ".repeat(40).trim();
+    rerender(<ReplyCaption {...base} reply={long} />);
+    expect(screen.getByText(long).className).toContain("text-left");
   });
 
   it("keeps a fixed height that scales between 4 and 15 rem narrow, and 7 to 14 rem wide", () => {
@@ -66,6 +90,14 @@ describe("ReplyCaption", () => {
 
     expect(className).toContain("h-[clamp(4rem,22dvh,15rem)]");
     expect(className).toContain("lg:h-[clamp(7rem,22dvh,14rem)]");
+  });
+
+  it("keeps 18 px of padding on each side, so the text stays 32 px from the side panels with the grid gap", () => {
+    const { container } = caption({ reply: "Done." });
+    const className = container.firstElementChild?.className ?? "";
+
+    expect(className).toContain("px-[18px]");
+    expect(className).toContain("max-w-xl");
   });
 
   it("keeps the top of a long answer reachable, and clamps the spoken order to two lines", () => {
@@ -124,5 +156,162 @@ describe("ReplyCaption: Type instead (D-112)", () => {
 
     rerender(<ReplyCaption {...base} notice="Microphone blocked. Type your order." />);
     expect(screen.queryByRole("button", { name: "Type instead" })).toBeNull();
+  });
+});
+
+describe("ReplyCaption: the answer fades (D-119)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("fades a silent answer after clamp(20 s, 60 ms × characters, 90 s): 100 characters take 20 s", async () => {
+    const { container } = caption({ reply: "x".repeat(100) });
+
+    await passSeconds(19.5);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    await passSeconds(1);
+    expect(fadingWrapper(container).className).toContain("invisible");
+    expect(fadingWrapper(container).className).toContain("opacity-0");
+  });
+
+  it("fades a long silent answer later: 1000 characters take 60 s", async () => {
+    const { container } = caption({ reply: "x".repeat(1000) });
+
+    await passSeconds(59);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    await passSeconds(1);
+    expect(fadingWrapper(container).className).toContain("invisible");
+  });
+
+  it("fades a spoken answer 20 s after the voice ends, not while it speaks", async () => {
+    const { container, rerender } = caption({
+      speech: { phase: "speaking", textShown: true, progress: 0.5 },
+      reply: "Spoken answer.",
+    });
+    await passSeconds(60);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    rerender(<ReplyCaption {...base} speech={idle} reply="Spoken answer." />);
+    await passSeconds(19.5);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    await passSeconds(0.5);
+    expect(fadingWrapper(container).className).toContain("invisible");
+  });
+
+  it("does not run the time while the pointer is on the caption", async () => {
+    const { container } = caption({ reply: "Hover me.".repeat(10) });
+    const caption0 = container.firstElementChild;
+    if (!(caption0 instanceof HTMLElement)) {
+      throw new Error("no caption");
+    }
+
+    fireEvent.mouseEnter(caption0);
+    await passSeconds(60);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    fireEvent.mouseLeave(caption0);
+    await passSeconds(19.5);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+
+    await passSeconds(0.5);
+    expect(fadingWrapper(container).className).toContain("invisible");
+  });
+
+  it("does not run the time while the focus is on the caption", async () => {
+    const { container } = caption({ reply: "Focused.".repeat(10) });
+    const button = screen.queryByRole("button");
+    expect(button).toBeNull();
+    const caption0 = container.firstElementChild;
+    if (!(caption0 instanceof HTMLElement)) {
+      throw new Error("no caption");
+    }
+    caption0.setAttribute("tabindex", "-1");
+
+    fireEvent.focus(caption0);
+    await passSeconds(60);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+  });
+
+  it("does not run the time while the user records", async () => {
+    const { container, rerender } = caption({ reply: "Recording test.".repeat(10) });
+    rerender(<ReplyCaption {...base} phase="listening" seconds={1} reply={"Recording test.".repeat(10)} />);
+    await passSeconds(60);
+    expect(screen.getByText("Listening… 0:01 / 0:30")).toBeTruthy();
+
+    rerender(<ReplyCaption {...base} reply={"Recording test.".repeat(10)} />);
+    await passSeconds(19);
+    expect(fadingWrapper(container).className).not.toContain("invisible");
+  });
+
+  it("never fades an error, nor the notice that the voice is off", async () => {
+    const { container } = caption({ error: "Server busy", reply: "" });
+    await passSeconds(120);
+    expect(screen.getByRole("alert").textContent).toBe("Server busy");
+    expect(container.querySelector(".invisible")).toBeNull();
+
+    const other = caption({ unavailable: "Voice is off: the voice models are not installed. Type your order." });
+    await passSeconds(120);
+    expect(other.container.querySelector(".invisible")).toBeNull();
+    expect(screen.getByText("Voice is off: the voice models are not installed. Type your order.")).toBeTruthy();
+  });
+
+  it("fades a passing notice with the answer", async () => {
+    const { container } = caption({ notice: "Jarvis cannot speak right now. Answers stay as text.", reply: "Answer." });
+    await passSeconds(20);
+
+    expect(fadingWrapper(container).className).toContain("invisible");
+  });
+});
+
+describe("ReplyCaption: the text follows the voice", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("moves the text in step with the progress of the voice", () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
+    HTMLElement.prototype.scrollTo = scrollTo;
+    const long = "word ".repeat(80).trim();
+
+    const { rerender } = caption({ reply: long, speech: { phase: "speaking", textShown: true, progress: 0.5 } });
+
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 400, behavior: "smooth" });
+    rerender(<ReplyCaption {...base} reply={long} speech={{ phase: "speaking", textShown: true, progress: 1 }} />);
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 800, behavior: "smooth" });
+
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+  });
+
+  it("leaves the scroll to the user once the user has scrolled", () => {
+    const scrollTo = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
+    HTMLElement.prototype.scrollTo = scrollTo;
+    const long = "word ".repeat(80).trim();
+
+    const { container, rerender } = caption({ reply: long, speech: { phase: "speaking", textShown: true, progress: 0.2 } });
+    scrollTo.mockClear();
+    const root = container.firstElementChild;
+    if (!(root instanceof HTMLElement)) {
+      throw new Error("no caption");
+    }
+    fireEvent.wheel(root);
+    rerender(<ReplyCaption {...base} reply={long} speech={{ phase: "speaking", textShown: true, progress: 0.6 }} />);
+
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
+    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
   });
 });

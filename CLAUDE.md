@@ -79,9 +79,10 @@ _(Se completan a medida que cada feature los agrega.)_
 | Evaluación real de la voz (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/voice_eval.py` (`--download-small-en` para comparar con `small.en`) |
 | Tests de la esfera 3D (frontend) | desde `frontend/`: `npx vitest run src/orb src/components/Dashboard.test.tsx` |
 | Tests de botones y paneles (frontend) | desde `frontend/`: `npx vitest run src/ui src/components/Panel.test.tsx` |
-| Tests de la voz en el dashboard (frontend) | desde `frontend/`: `npx vitest run src/voice src/components/MicButton.test.tsx src/components/MicWaves.test.tsx src/components/micWaveMath.test.ts src/components/ReplyCaption.test.tsx src/components/VoiceToggle.test.tsx` |
+| Tests de la voz en el dashboard (frontend) | desde `frontend/`: `npx vitest run src/voice src/components/MicButton.test.tsx src/components/MicWaves.test.tsx src/components/micWaveMath.test.ts src/components/ReplyCaption.test.tsx src/components/captionFade.test.ts src/components/VoiceToggle.test.tsx` |
 | Tests de las tarjetas de Actions y TO-DOs y de la barra para escribir (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/ActionCard.test.tsx src/components/TodoCard.test.tsx src/components/CommandBar.test.tsx src/components/Dashboard.test.tsx` |
 | Vista previa de la esfera (desarrollo, sin backend) | desde `frontend/`: `npm run dev` y abrir `http://localhost:5173/orb-preview.html?state=speaking&level=0.6` |
+| Tests de las órdenes que esperan datos frescos (D-118) | desde `backend/`: `uv run pytest tests/test_api_command_queue_reads.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_news_wait_e2e.py`) |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |

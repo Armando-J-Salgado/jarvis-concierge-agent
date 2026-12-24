@@ -1,21 +1,20 @@
 /**
  * The 3D orb: an r3f canvas that is loaded lazily (its own chunk with three.js). It draws the
  * rig with the simulation of each frame. Its own requestAnimationFrame loop asks for at most 60
- * frames a second (15 in reduced motion) and stops while the page is hidden (plan § 5, D-105).
+ * frames a second (20 while it thinks, 15 in reduced motion, D-117) and stops while the page is
+ * hidden (plan § 5, D-105).
  */
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type * as THREE from "three";
 import type { OrbPalette } from "./palette";
-import { chooseQuality, FrameWatch, nextFrame, type OrbQuality } from "./quality";
+import { chooseQuality, FrameWatch, frameGapMs, nextFrame, type OrbQuality } from "./quality";
 import { OrbRig } from "./rig";
 import { clampDt, type OrbState } from "./states";
 import { createSim, stepSimulation, type PointerInput, type SimState } from "./simulation";
 
 const FOV_DEGREES = 45;
 const CAMERA_Z = 3.75;
-const FRAME_GAP_MS = 1000 / 60;
-const REDUCED_FRAME_GAP_MS = 1000 / 15;
 
 export interface OrbSceneProps {
   state: OrbState;
@@ -88,15 +87,15 @@ function OrbContent(props: OrbSceneProps) {
     invalidate();
   }, [camera, distance, invalidate]);
 
-  // One loop of our own: it asks for a frame at most 60 times a second (15 in reduced motion), and
-  // stops while the page is hidden. Coming back, the first gap is skipped, so there is no jump.
+  // One loop of our own: it asks for a frame at most 60 times a second (20 while the orb thinks,
+  // 15 in reduced motion), and stops while the page is hidden. The gap is read on every refresh, so
+  // a change of state does not restart the loop; the simulation runs on the real time between frames.
   useEffect(() => {
-    const gap = reduced ? REDUCED_FRAME_GAP_MS : FRAME_GAP_MS;
     let frame = 0;
     let lastRequest = Number.NEGATIVE_INFINITY;
     const tick = (now: number): void => {
       frame = requestAnimationFrame(tick);
-      const step = nextFrame(lastRequest, now, gap);
+      const step = nextFrame(lastRequest, now, frameGapMs(latest.current.state, latest.current.reduced));
       lastRequest = step.last;
       if (step.draw) {
         invalidate();
@@ -127,7 +126,7 @@ function OrbContent(props: OrbSceneProps) {
       document.removeEventListener("visibilitychange", onVisibility);
       stop();
     };
-  }, [invalidate, reduced]);
+  }, [invalidate]);
 
   useFrame(() => {
     const now = performance.now();

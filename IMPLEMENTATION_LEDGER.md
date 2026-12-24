@@ -11,11 +11,13 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | 2 · Esfera 3D | terminada | Coder | `feature/esfera-3d` | #66 | 2026-12-23 | Esfera, selector de colores y rediseño de botones y paneles (D-106), revisados en el navegador |
 | 3 · Micrófono y voz en el dashboard | terminada | Coder | `feature/voz-dashboard` | #69 | 2026-12-23 | Tres encargos: la voz (D-107), los paneles Actions y TO-DOs (D-110, D-111), y tipografía, barra oculta y arreglos de la UI (D-108, D-109, D-112) |
 | 4 · Cierre de la fase | en revisión | Orchestrator + Reviewer | `feature/cierre-fase-6` | #70, #71 (a `master`, sin mergear) | 2026-12-23 | Reviewer: apta con observaciones, 6 fallas menores corregidas (`tools/qa-analysis/reports/phase6-2026-12-23.md`). Micrófono sin círculo y altura de los paneles listos (D-115, D-116). Falta la prueba del usuario con su voz (`SMOKE_MANUAL.md`, Fase 6) |
+| 5 · Observaciones de la prueba de voz | en revisión | Coder (2) | `feature/voz-observaciones` | #73 | 2026-12-23 | Voz sin pausas y texto con el primer sonido (D-117), órdenes que esperan los datos frescos (D-118), subtítulo con margen y desvanecido (D-119). Con Claude y voz reales: noticias sin nada guardado, 42 s hasta la voz (20 s de búsqueda); calendario, 8.4 s; TO-DOs con refresh, 30 s; pausa máxima entre trozos, 0.12 s. Falta que el usuario lo pruebe |
 
-Cuota al 2026-12-23 (19:40): 5 h 13 % · semanal 24 %.
+Cuota al 2026-12-23 (20:40): 5 h 25 % · semanal 26 %.
 
 ## Bloqueos y dudas abiertas
 
+- Palabra de activación (después de la fase 6, decidido por el usuario el 2026-12-23): el usuario podría cambiarle el nombre a Jarvis, así que el diseño debe permitir otra frase. Candidatos: openWakeWord (modelo "hey jarvis" listo, solo uso no comercial) o un detector de vocabulario abierto. Interruptor apagado por defecto e indicador visible.
 - Límites aceptados de la voz (fase 6):
   - mientras transcribe no se puede cancelar;
   - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.

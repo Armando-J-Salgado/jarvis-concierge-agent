@@ -3,6 +3,8 @@
  * or after the first frames prove too slow. Pure apart from the input it is given.
  */
 
+import type { OrbState } from "./states";
+
 export type OrbQuality = "normal" | "low";
 
 export const PARTICLE_COUNT: Record<OrbQuality, number> = { normal: 2500, low: 1000 };
@@ -85,4 +87,18 @@ export function nextFrame(last: number, now: number, gap: number): FrameStep {
     return { draw: false, last };
   }
   return { draw: true, last: Math.max(base + gap, now - gap) };
+}
+
+/** The frame gap at 60 frames a second, and at 20 while the orb thinks or prepares the voice (D-117). */
+export const FRAME_GAP_MS = 1000 / 60;
+export const THINKING_FRAME_GAP_MS = 1000 / 20;
+/** Reduced motion draws 15 frames a second whatever the state. */
+export const REDUCED_FRAME_GAP_MS = 1000 / 15;
+
+/** The time between the frames the orb draws. */
+export function frameGapMs(state: OrbState, reduced: boolean): number {
+  if (reduced) {
+    return REDUCED_FRAME_GAP_MS;
+  }
+  return state === "thinking" ? THINKING_FRAME_GAP_MS : FRAME_GAP_MS;
 }

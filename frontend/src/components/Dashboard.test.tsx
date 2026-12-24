@@ -175,7 +175,9 @@ describe("Dashboard: the voice", () => {
         stop: async () => new Float32Array(1600),
         cancel: () => undefined,
       })),
-      play: vi.fn(async () => undefined),
+      decode: vi.fn(async () => ({ seconds: 1 })),
+      now: () => 0,
+      schedule: vi.fn(async () => undefined),
       level: () => 0,
     };
     render(
@@ -302,7 +304,9 @@ describe("Dashboard: the order bar (D-112)", () => {
         stop: async () => new Float32Array(1600),
         cancel: () => undefined,
       })),
-      play: vi.fn(async () => undefined),
+      decode: vi.fn(async () => ({ seconds: 1 })),
+      now: () => 0,
+      schedule: vi.fn(async () => undefined),
       level: () => 0,
     };
     render(

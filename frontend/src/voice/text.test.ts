@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SPOKEN, createSentenceFeed, speakable } from "./text";
+import { MAX_SPOKEN, createChunkFeed, createSentenceFeed, speakable } from "./text";
 
 /** Feeds the deltas one by one and collects every sentence, flush included. */
 function speakAll(...deltas: string[]): string[] {
@@ -119,5 +119,52 @@ describe("createSentenceFeed", () => {
     feed.push("Unfinished thought");
     expect(feed.flush()).toEqual(["Unfinished thought"]);
     expect(feed.flush()).toEqual([]);
+  });
+});
+
+/** Feeds the deltas one by one and collects every chunk, flush included. */
+function chunksOf(...deltas: string[]): string[] {
+  const feed = createChunkFeed();
+  const out: string[] = [];
+  for (const delta of deltas) {
+    out.push(...feed.push(delta));
+  }
+  out.push(...feed.flush());
+  return out;
+}
+
+describe("createChunkFeed", () => {
+  it("joins whole sentences into one chunk while they fit in 400 characters", () => {
+    expect(chunksOf("One sentence. Another one. ")).toEqual(["One sentence. Another one."]);
+  });
+
+  it("starts a new chunk when the next sentence would pass 400 characters, and never cuts a sentence", () => {
+    const first = `${"A".repeat(199)}.`;
+    const second = `${"B".repeat(198)}.`;
+    const third = `${"C".repeat(50)}.`;
+    const chunks = chunksOf(`${first} ${second} ${third}`);
+
+    expect(chunks).toEqual([`${first} ${second}`, third]);
+    for (const chunk of chunks) {
+      expect(chunk.length).toBeLessThanOrEqual(400);
+    }
+  });
+
+  it("emits a full chunk while the answer is still streaming", () => {
+    const feed = createChunkFeed();
+    const sentence = `${"X".repeat(238)}.`;
+    expect(feed.push(`${sentence} `)).toEqual([]);
+    expect(feed.push(`${sentence} `)).toEqual([]);
+    // The second sentence is complete now, but it does not fit next to the first: the first is full.
+    expect(feed.push(`${sentence} `)).toEqual([sentence]);
+  });
+
+  it("keeps the order and returns the rest at the end", () => {
+    expect(chunksOf("First. ", "Second. ", "Third")).toEqual(["First. Second. Third"]);
+  });
+
+  it("returns nothing for an empty answer or one of symbols only", () => {
+    expect(chunksOf("")).toEqual([]);
+    expect(chunksOf("** -- ** `` ")).toEqual([]);
   });
 });

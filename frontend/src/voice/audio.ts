@@ -13,13 +13,29 @@ export interface Capture {
   cancel(): void;
 }
 
+/** A decoded recording: its length in seconds, and the browser buffer to play. */
+export interface Clip {
+  readonly seconds: number;
+}
+
+class DecodedClip implements Clip {
+  constructor(
+    readonly seconds: number,
+    readonly buffer: AudioBuffer,
+  ) {}
+}
+
 export interface VoiceAudio {
   /** Resumes the AudioContext; true if it is "running" within 250 ms. Never waits without a limit. */
   unlock(): Promise<boolean>;
   /** Asks for the microphone and starts recording. May reject with the getUserMedia DOMException. */
   startCapture(): Promise<Capture>;
-  /** Plays a WAV recording; resolves when it ends or when the signal aborts. Rejects if it cannot be decoded. */
-  play(wav: ArrayBuffer, signal: AbortSignal): Promise<void>;
+  /** Decodes a WAV recording; its length comes from the recording. Rejects with AudioDecodeError. */
+  decode(wav: ArrayBuffer): Promise<Clip>;
+  /** The sound clock in seconds (the AudioContext time): where a clip is scheduled from. */
+  now(): number;
+  /** Plays a clip from `when` on the sound clock; resolves when it ends or when the signal aborts. */
+  schedule(clip: Clip, when: number, signal: AbortSignal): Promise<void>;
   /** The level from 0 to 1: the microphone while recording, else the sound, else 0. */
   level(): number;
 }
@@ -195,20 +211,31 @@ export function createVoiceAudio(): VoiceAudio {
       return { stop: () => capture.stop(), cancel: () => capture.cancel() };
     },
 
-    async play(wav: ArrayBuffer, signal: AbortSignal): Promise<void> {
+    async decode(wav: ArrayBuffer): Promise<Clip> {
       const ctx = getContext();
-      let buffer: AudioBuffer;
       try {
-        buffer = await ctx.decodeAudioData(wav.slice(0));
+        const buffer = await ctx.decodeAudioData(wav.slice(0));
+        return new DecodedClip(buffer.duration, buffer);
       } catch {
         throw new AudioDecodeError();
       }
-      if (signal.aborted) {
-        return;
+    },
+
+    now(): number {
+      return context?.currentTime ?? 0;
+    },
+
+    schedule(clip: Clip, when: number, signal: AbortSignal): Promise<void> {
+      const ctx = getContext();
+      if (!(clip instanceof DecodedClip)) {
+        return Promise.reject(new Error("the clip was not decoded by this audio"));
       }
-      await new Promise<void>((resolve) => {
+      if (signal.aborted) {
+        return Promise.resolve();
+      }
+      return new Promise<void>((resolve) => {
         const source = ctx.createBufferSource();
-        source.buffer = buffer;
+        source.buffer = clip.buffer;
         source.connect(output ?? ctx.destination);
         const finish = (): void => {
           signal.removeEventListener("abort", onAbort);
@@ -220,14 +247,14 @@ export function createVoiceAudio(): VoiceAudio {
           try {
             source.stop();
           } catch {
-            // Already stopped: nothing to cut.
+            // Not started yet, or already stopped: nothing to cut.
           }
           finish();
         };
         source.onended = finish;
         signal.addEventListener("abort", onAbort);
         playing += 1;
-        source.start();
+        source.start(when);
       });
     },
 

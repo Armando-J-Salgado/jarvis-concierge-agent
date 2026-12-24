@@ -742,3 +742,23 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-106
 - Contexto: El reparto fijo 3:2 hacía aparecer scroll en un panel aunque al otro le sobrara espacio.
 - Decisión: En pantallas anchas, cada columna reparte la altura según el contenido de sus dos paneles. Si los dos caben, ninguno tiene scroll y la columna se llena en proporción 3:2. Si no caben, solo entonces hay scroll dentro de la lista, y cada panel conserva un mínimo de la columna: 45 % el de arriba y 38 % el de abajo. La página nunca tiene scroll vertical.
+
+### D-117 · Jarvis habla cuando la respuesta completa está lista, y entonces muestra el texto
+2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: vigente · Precisa: D-107
+- Contexto: El usuario leía la respuesta antes de oírla y el audio llegaba cortado, con pausas largas. Medido en su PC: generar un segundo de voz toma 0.35 s con el dashboard cerrado, 0.80 s con la esfera 3D en pantalla y unos 2.2 s en su prueba, con el cerebro trabajando a la vez. Hablar frase por frase no puede ser continuo.
+- Decisión:
+  - **Respuestas:** se genera todo el audio antes de empezar. Mientras tanto no se muestra el texto: la esfera sigue en "thinking" y el subtítulo dice "Preparing the answer…". Al estar listo, aparece el texto completo y suena sin pausas.
+  - **Textos largos** (más de 600 caracteres, como el resumen diario): empiezan cuando lo ya generado alcanza para que el resto llegue a tiempo, según la velocidad medida en ese momento y con margen. Esperar el audio completo del resumen tomaría minutos.
+  - **Nunca se pierde el texto:** en silencio, sin voz, con un fallo, al pulsar ⓧ o `Esc`, o tras 45 s de espera, se muestra de inmediato.
+  - **Trozos:** el texto se pide en trozos de hasta 400 caracteres cortados al final de una frase, no frase por frase.
+  - **Esfera:** baja a 20 cuadros por segundo mientras piensa o prepara la voz, para dejarle CPU.
+
+### D-118 · Una orden que pide datos frescos espera a que lleguen
+2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: vigente · Precisa: D-048, D-057
+- Contexto: Al preguntar por las noticias con la caché vacía, Jarvis pedía el Refresh y respondía que preguntara después. Los titulares llegaron 18 s más tarde.
+- Decisión: Cuando una orden pide `news_refresh`, `todos_refresh` o `mail_triage`, esa misma orden espera: termina el primer turno del cerebro, corre la lectura y el cerebro responde en un segundo turno con los datos nuevos. El texto del primer turno posterior al pedido no se muestra ni se dice. Hay una sola espera por orden; si la lectura falla, Jarvis lo dice y responde con lo que tenga. Sigue habiendo una orden a la vez (D-048), y cuándo pedir datos frescos no cambia (D-057). El botón Refresh y el resumen diario siguen igual.
+- Motivo: es el mismo resultado que un subagente que lea y avise, sin abrir otra sesión ni gastar más contexto.
+
+### D-119 · El subtítulo desaparece solo y no toca los paneles
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-107
+- Decisión: La respuesta se desvanece 20 s después de que Jarvis termina de hablar. Sin voz, el tiempo depende del largo: de 20 a 90 s. No desaparece mientras el cursor o el foco están encima. Los errores se quedan hasta la siguiente orden. El subtítulo es más angosto y deja al menos 32 px a cada panel.
