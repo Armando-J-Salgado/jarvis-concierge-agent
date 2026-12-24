@@ -33,9 +33,16 @@ class _Strict(BaseModel):
 # ---- payloads ----------------------------------------------------------------
 
 
+# The part of the work an ``acting`` status names, in simple terms (D-121). A fixed literal: it
+# never carries content (D-095).
+Step = Literal["calendar", "mail", "todos", "news", "writing"]
+
+
 class StatusPayload(_Strict):
     state: Literal["idle", "queued", "thinking", "acting"]
     position: int | None
+    # Only with ``acting`` from a read or from the daily summary; None everywhere else (v stays 1).
+    step: Step | None = None
 
 
 class TextPayload(_Strict):
