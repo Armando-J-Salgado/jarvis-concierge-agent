@@ -55,7 +55,16 @@ from jarvis.dates.photos import EventPhotos
 from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
-from jarvis.events.schema import Clock, QuotaEvent, TextEvent, TextPayload, utc_now
+from jarvis.events.schema import (
+    Clock,
+    QuotaEvent,
+    StatusEvent,
+    StatusPayload,
+    Step,
+    TextEvent,
+    TextPayload,
+    utc_now,
+)
 from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
 from jarvis.mail.cleanup import CleanupService
@@ -403,6 +412,16 @@ def _build(
             )
         )
 
+    def progress(step: Step) -> None:
+        """The part of the daily summary that starts now (D-121): the status names it."""
+        bus.publish(
+            StatusEvent(
+                command_id=current_command_id(),
+                ts=now(),
+                payload=StatusPayload(state="acting", position=None, step=step),
+            )
+        )
+
     def pending_questions() -> int:
         return sum(
             1 for record in repo.list_by_status("pending") if record.action_type == "question"
@@ -421,6 +440,7 @@ def _build(
         clock=now,
         quota=lambda: _quota_json(bus.last_quota),
         pending_questions=pending_questions,
+        progress=progress,
     )
     local_handlers: LocalHandlers = {
         **todo_handlers(todos, defer_read),

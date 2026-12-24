@@ -2,9 +2,10 @@
 
 The model gets the assembled sections as escaped JSON between ``<data>`` and ``</data>``, in the
 ``summary`` context, which runs no tool. Its answer must carry the five markers once each and in
-order, with 300 to 450 words outside the markers. A wrong answer gets one retry with the "rewrite
-to fit" instruction; if that also breaks the rules, the deterministic template answers and the
-result is marked ``fallback``. Nothing here logs the text or the data (D-050).
+order, with 130 to 240 words outside the markers (D-122; the aim is about 185). A wrong answer
+gets one retry with the "rewrite to fit" instruction; if that also breaks the rules, the
+deterministic template answers and the result is marked ``fallback``. Nothing here logs the text
+or the data (D-050).
 """
 
 import json
@@ -18,8 +19,8 @@ from jarvis.summary.assemble import SECTION_ORDER
 from jarvis.summary.template import render
 from jarvis.tools.model import Context
 
-MIN_WORDS = 300
-MAX_WORDS = 450
+MIN_WORDS = 130
+MAX_WORDS = 240
 MARKER_PATTERN = re.compile(r"\[\[(dates|mail|todos|cleanup|news)\]\]")
 _WORD = re.compile(r"\S+")
 
@@ -39,17 +40,27 @@ and use each marker exactly once:
 [[cleanup]] what the mail triage did and the questions waiting for the user
 [[news]] the headlines by topic
 
-In [[mail]], write one sentence per email in the form "Sender: what it is about", using its \
-subject and snippet. Never quote or invent the body of an email.
+You are a thoughtful assistant who has read everything and tells the user what matters, the way a \
+good colleague would over coffee. Do not list the data item by item. Group related items, count \
+them, and say what they have in common: "Three tasks are overdue: A, B and C. Two of them belong \
+to the same project." and never "A from project X is overdue, start there; B is overdue and in \
+progress." Put the most important thing of each section first and leave out the minor ones, \
+saying how many are left. Connect sections when the data supports it, such as a meeting and a \
+task about the same subject. Open with one sentence that captures the shape of the day, and end \
+the last section with one concrete suggestion of where to start. Use short sentences, one idea \
+each, because the text is heard, not read. For the news, pick the two or three headlines that \
+matter most and say them in your own words with their source. Never state a cause, a link or a \
+judgement the data does not support.
+
 If a section has no items, write one short sentence for it, such as "No events today.".
 If a section is marked stale, say that its information is from the last reading.
-Aim for about 380 words in total, never fewer than 300 or more than 450, not counting the \
+Aim for about 185 words in total, never fewer than 130 or more than 240, not counting the \
 markers. Write nothing before the first marker or after the last section."""
 
 REWRITE_INSTRUCTION = """\
 Rewrite to fit: the last answer broke the rules. Write the whole briefing again with the five \
-markers, each once and in order, with about 380 words outside the markers (never fewer than 300 \
-or more than 450)."""
+markers, each once and in order, with about 185 words outside the markers (never fewer than 130 \
+or more than 240)."""
 
 Writer = Callable[[str], Awaitable[str | None]]
 
