@@ -23,14 +23,14 @@ El contenedor lleva `data-state` y `data-renderer="3d" | "2d"`. El canvas va con
 | Archivo | Qué hace |
 | --- | --- |
 | `Orb.tsx` | Elige 3D o 2D, carga la escena con `React.lazy` (chunk aparte), error boundary, anuncio del estado, hueco `center`. |
-| `OrbScene.tsx` | Canvas de r3f: `frameloop="demand"`, DPR 1 a 2, cámara fov 45 en z 3.75 (más lejos si el aspecto es < 1), bucle propio de `requestAnimationFrame` con `nextFrame` (60 cuadros por segundo, 15 en reduced motion; pausa con `document.hidden`), calidad y pérdida de contexto. |
+| `OrbScene.tsx` | Canvas de r3f: `frameloop="demand"`, DPR 1 a 2, cámara fov 45 en z 3.75 (más lejos si el aspecto es < 1), bucle propio de `requestAnimationFrame` con `nextFrame` (60 cuadros por segundo, 20 mientras piensa o prepara la voz (D-117), 15 en reduced motion; el ritmo se lee en cada cuadro con `frameGapMs`; pausa con `document.hidden`), calidad y pérdida de contexto. |
 | `rig.ts` | Los objetos de three.js (partículas, anillos en su grupo propio sin giro, órbita, filamentos, halo, ondas). Se crean una vez por calidad; por cuadro solo cambian uniforms y transformaciones. Libera geometrías y materiales. |
 | `shaders.ts` | El GLSL propio: partículas con profundidad, temblor al hablar y apartamiento del cursor; halo difuso en el centro, sin disco ni borde, para que se vea solo el icono del micrófono (D-115); anillos en arcos o guiones por ángulo (cobertura); órbita con nodo y estelas; filamentos titilantes; ondas. |
 | `simulation.ts` | Un cuadro de la animación como datos puros: transición de estados, fases acumuladas, nivel suavizado, cursor, ondas y los valores de cada cuadro. |
 | `states.ts` | Los estados y sus destinos (tabla de § 5), `targetFor` (reduced motion), `approach` (`1 - exp(-5 dt)`), `clampLevel`, `clampDt` (0.05 s), `smoothLevel` (subida 18, bajada 7). |
 | `particles.ts` | Fibonacci sobre la esfera con semilla fija (sin `Math.random`), variación radial de ±5 % y desplazamiento angular de hasta 0.6 de la distancia media; tamaño por semilla (1.4 a 2.6 px, 8 % brillantes de 4 a 5 px); órbitas con inclinación ±1.3 y nodo; filamentos. |
 | `ripples.ts` | Ondas del micrófono: nacen en el borde solo al escuchar, máximo 12, se apagan antes de radio 1.5. |
-| `quality.ts` | Calidad inicial (baja con 4 hilos o menos o con renderer por software: SwiftShader, llvmpipe, Microsoft Basic Render); `FrameWatch` (baja una vez si, tras 10 cuadros de calentamiento, los 90 siguientes pasan de 24 ms en media; no mide en reduced motion); `nextFrame` (el ritmo de cuadros: 1 ms de tolerancia y el resto se arrastra, así 60 Hz y 144 Hz dan 60 cuadros por segundo). |
+| `quality.ts` | Calidad inicial (baja con 4 hilos o menos o con renderer por software: SwiftShader, llvmpipe, Microsoft Basic Render); `FrameWatch` (baja una vez si, tras 10 cuadros de calentamiento, los 90 siguientes pasan de 24 ms en media; no mide en reduced motion); `nextFrame` (el ritmo de cuadros: 1 ms de tolerancia y el resto se arrastra, así 60 Hz y 144 Hz dan 60 cuadros por segundo); `frameGapMs(state, reduced)`: 60, 20 en `thinking`, 15 con reduced motion. |
 | `palette.ts` | `PRESETS`, `derivePalette` (núcleo al 80 % con blanco; acento aclarado hasta 4.5:1 sobre `#0b1220`), `loadPalette` / `savePalette` (`localStorage`, clave `jarvis.orb.palette`, nunca lanza), `applyPaletteVars` (variables CSS de `:root`) y `usePalette`. |
 | `OrbColors.tsx` | Botón "Orb colors" (esquina superior derecha) y su panel angosto (`role="dialog"`, 11 rem): dos selectores de color y cuatro presets en una columna, con `aria-pressed`. Escape y el clic fuera lo cierran; con Escape el foco vuelve al botón. |
 | `PreviewView.tsx`, `preview.tsx` | La vista previa de desarrollo (ver abajo). |
@@ -64,7 +64,7 @@ Solo la sirve Vite en desarrollo: no entra en el build (`npm run build`), porque
 
 ## Rendimiento
 
-El bucle pide un cuadro como mucho cada 16.7 ms (60 fps) con 1 ms de tolerancia, sin que el jitter de un monitor de 60 Hz baje el ritmo, y lo mismo en 144 Hz. La calidad baja a 1000 partículas solo si el equipo es pobre, si el renderer es por software o si, pasados los 10 primeros cuadros de compilación de shaders, los 90 siguientes van en media por encima de 24 ms.
+El bucle pide un cuadro como mucho cada 16.7 ms (60 fps; 50 ms, 20 fps, mientras la esfera piensa o prepara la voz) con 1 ms de tolerancia, sin que el jitter de un monitor de 60 Hz baje el ritmo, y lo mismo en 144 Hz. La calidad baja a 1000 partículas solo si el equipo es pobre, si el renderer es por software o si, pasados los 10 primeros cuadros de compilación de shaders, los 90 siguientes van en media por encima de 24 ms.
 
 ## Cómo probar
 

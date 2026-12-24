@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseQuality, FrameWatch, isSoftwareRenderer, nextFrame, PARTICLE_COUNT } from "./quality";
+import { chooseQuality, FrameWatch, frameGapMs, isSoftwareRenderer, nextFrame, PARTICLE_COUNT } from "./quality";
 
 /** Runs a loop of monitor refreshes on a simulated clock for `ms` and counts the frames drawn. */
 function drawsIn(ms: number, period: number, jitter: number, gap: number): number {
@@ -132,5 +132,22 @@ describe("FrameWatch", () => {
       asked = watch.add(16) || asked;
     }
     expect(asked).toBe(false);
+  });
+});
+
+describe("frameGapMs", () => {
+  it("draws 60 frames a second in the other states", () => {
+    expect(frameGapMs("idle", false)).toBeCloseTo(1000 / 60, 5);
+    expect(frameGapMs("speaking", false)).toBeCloseTo(1000 / 60, 5);
+    expect(frameGapMs("listening", false)).toBeCloseTo(1000 / 60, 5);
+  });
+
+  it("draws 20 frames a second while the orb thinks (D-117)", () => {
+    expect(frameGapMs("thinking", false)).toBeCloseTo(1000 / 20, 5);
+  });
+
+  it("draws 15 frames a second in reduced motion, whatever the state", () => {
+    expect(frameGapMs("idle", true)).toBeCloseTo(1000 / 15, 5);
+    expect(frameGapMs("thinking", true)).toBeCloseTo(1000 / 15, 5);
   });
 });
