@@ -700,3 +700,24 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-112 · La barra para escribir está oculta hasta que se pide
 2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-021
 - Decisión: El dashboard abre sin la barra. Se muestra con el botón "Type an order" o la tecla `/`, y se oculta con "Hide" o `Esc`. Sigue abierta entre órdenes hasta que se oculta. La barra de cuota queda siempre visible.
+
+### D-113 · Latencia y disco de la voz; se queda Whisper `small`
+2026-12-23 · Decidió: Claude (según D-104) · Estado: vigente
+- Medición en esta PC (CPU, sin GPU), con una orden corta en inglés dicha por una voz sintética:
+
+| Qué | Resultado |
+| --- | --- |
+| Transcribir (en el dashboard, 3 pasadas) | 3.6 a 4.2 s |
+| Sintetizar la primera frase | 1.6 a 2.4 s |
+| Desde enviar hasta oír la primera frase, sin contar al cerebro real | 5.4 a 6.8 s |
+| Cargar los modelos al arrancar | 5 a 7 s |
+| Disco de `models/` en uso | 802 MB (`whisper-small` 464, `kokoro` 338) |
+
+- Comparación (`scripts/voice_eval.py`, 5 frases):
+
+| Modelo | WER medio | Frases exactas | Latencia media |
+| --- | --- | --- | --- |
+| `small` | 0.000 | 5 de 5 | 2.82 s |
+| `small.en` | 0.040 | 4 de 5 | 2.76 s |
+
+- Decisión: se queda `small`. `small.en` no transcribe mejor y su ventaja (0.06 s) no se nota. La carpeta `models/whisper-small-en/` (464 MB) no se usa y se puede borrar.
