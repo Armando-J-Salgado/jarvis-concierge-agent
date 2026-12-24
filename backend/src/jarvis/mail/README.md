@@ -46,7 +46,7 @@ Resumen (`summary` de `mail_read`, en inglés): `Marked N as read, moved M to tr
   `{"updated_at": str | null, "status": "none"|"done"|"failed"|"no_baseline", "counts": {"read", "trashed", "labeled", "doubtful", "important"}, "more": bool, "missing_labels": [str]}`.
 - `POST /mail/triage` (202, `{"days"?: 1..60}`): encola la pasada. Production sin `mail` → `409 {"detail": {"code": "mail_not_released", ...}}`, sin llamar al cerebro.
 - `mail_read` (local): el cuerpo de `GET /mail` más `summary`. Nunca lee Gmail.
-- `mail_triage` (local, `{"days"?}`): pide a la orden que espere la pasada (D-118): corre después del primer turno, no es cancelable (escribe en Gmail) y el segundo turno responde con el resultado; una pasada `failed` es una lectura fallida. Error claro si el perfil no libera `mail`, y entonces no hay segundo turno.
+- `mail_triage` (local, `{"days"?}`): pide a la orden que espere la pasada (D-118): corre después del primer turno, no es cancelable ni tiene tope (escribe en Gmail; la orden la espera hasta el final) y el segundo turno responde con el resultado; una pasada `failed` es una lectura fallida. Error claro si el perfil no libera `mail`, y entonces no hay segundo turno.
 - `mail_classes` (local, solo en el contexto `mail`): `{"classes":[{"id","class"}]}` con `class` en `important|informational|junk|doubtful`. Responde `{"accepted", "ignored": {"unknown", "repeated", "invalid"}}`. No escribe nada en Gmail.
 
 ## Preguntas y respuestas (feature 3, D-082, D-087)

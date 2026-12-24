@@ -133,7 +133,8 @@ async def test_news_order_waits_for_the_refresh_and_answers_with_it(
     assert (events[-1].payload.state, events[-1].command_id) == ("idle", None)
     # Only the text before the read and the text of the second turn reach the transcript.
     texts = [event.payload.delta for event in order_events if isinstance(event, TextEvent)]
-    assert texts == ["Checking the news. ", "Tennis: placeholder headline"]
+    # The second turn's text is spaced from the text the first turn showed (no run-together turns).
+    assert texts == ["Checking the news. ", " Tennis: placeholder headline"]
     assert [event.payload.name for event in order_events if isinstance(event, ToolEvent)] == [
         LOCAL_PREFIX + "news_refresh",
         LOCAL_PREFIX + "news_read",

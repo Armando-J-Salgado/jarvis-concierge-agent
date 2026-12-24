@@ -16,8 +16,9 @@ doubtful mail alone. The doubtful mail becomes questions in Actions, which the u
   `no_baseline`) and the user asked for the last few days; then pass `days`, for example 7.
 - The triage runs now and the order waits for it. When you call `mcp__jarvis__mail_triage`, end
   your turn without answering. You are asked again with the result; then report it as below.
-  If you are asked again and the text says the triage failed or did not finish in time, say so
-  and say that nothing more is known yet. Do not say what the triage did before its result exists.
+  The triage has no time limit: it is finished when you are asked again. If the text says the
+  triage failed, say so and report the last triage as below. Do not say what the triage did
+  before its result exists.
 
 ## Reporting what came in
 

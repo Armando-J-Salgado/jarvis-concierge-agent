@@ -14,7 +14,6 @@ from jarvis.api.command_queue import (
     READ_ALREADY_TEXT,
     READ_SCHEDULED_TEXT,
     READ_STARTED_TEXT,
-    STILL_RUNNING_TEXT,
     CommandQueue,
 )
 from jarvis.brain.base import BrainEvent, BrainRequest, Done, Error, Status, Text
@@ -198,7 +197,7 @@ async def test_a_read_is_awaited_and_only_the_second_turn_answer_is_shown() -> N
     assert rig.replies == [READ_STARTED_TEXT]
     assert rig.log == ["turn", "news_refresh start", "news_refresh end", "turn"]
     assert "news_refresh finished" in rig.brain.requests[1]
-    assert _texts(events) == ["Checking. ", "Headlines: A"]
+    assert _texts(events) == ["Checking. ", " Headlines: A"]
     assert [done.payload.session_id for done in _dones(events)] == ["s2"]
     assert [state for state, _ in _states(events)] == [
         "queued",
@@ -338,7 +337,7 @@ async def test_the_wait_covers_the_whole_set_of_reads() -> None:
     assert "todos_refresh cancelled" in rig.log
 
 
-async def test_a_read_that_cannot_be_cancelled_is_awaited_and_no_second_turn_runs() -> None:
+async def test_a_read_that_cannot_be_cancelled_has_no_cap_and_the_order_answers_with_it() -> None:
     rig = Rig(read_wait=0.05)
     rig.brain.script(
         [
@@ -351,14 +350,70 @@ async def test_a_read_that_cannot_be_cancelled_is_awaited_and_no_second_turn_run
             ),
             Done(session_id=None),
         ],
+        [Text(delta="mail done"), Done(session_id=None)],
         [Text(delta="second order"), Done(session_id=None)],
     )
 
     events = await rig.run(ORDER, "hola")
 
-    assert rig.brain.requests == [ORDER, "hola"]
-    assert _texts(events) == [STILL_RUNNING_TEXT, "second order"]
-    assert rig.log == ["turn", "mail_triage start", "mail_triage end", "turn"]
+    assert rig.brain.requests == [ORDER, rig.brain.requests[1], "hola"]
+    assert "mail_triage finished" in rig.brain.requests[1]
+    assert _texts(events) == ["mail done", "second order"]
+    assert rig.log == ["turn", "mail_triage start", "mail_triage end", "turn", "turn"]
+
+
+async def test_a_non_cancellable_read_does_not_count_against_the_wait_of_the_others() -> None:
+    rig = Rig(read_wait=0.05)
+    rig.brain.script(
+        [
+            _ask(
+                rig.queue,
+                rig.replies,
+                "mail_triage",
+                _read(rig.log, "mail_triage", delay=0.2),
+                cancellable=False,
+            ),
+            _ask(
+                rig.queue, rig.replies, "news_refresh", _read(rig.log, "news_refresh", delay=0.01)
+            ),
+            Done(session_id=None),
+        ],
+        [Text(delta="ok"), Done(session_id=None)],
+    )
+
+    await rig.run()
+
+    assert "news_refresh finished" in rig.brain.requests[1]
+    assert "mail_triage finished" in rig.brain.requests[1]
+    assert "news_refresh cancelled" not in rig.log
+
+
+async def test_the_first_text_of_the_second_turn_gets_a_space_after_a_text_already_shown() -> None:
+    rig = Rig()
+    rig.brain.script(
+        [
+            Text(delta="Let me check."),
+            _ask(rig.queue, rig.replies, "news_refresh", _read(rig.log, "news_refresh")),
+            Done(session_id=None),
+        ],
+        [Text(delta="Here are"), Text(delta=" more"), Done(session_id=None)],
+    )
+
+    events = await rig.run()
+
+    assert _texts(events) == ["Let me check.", " Here are", " more"]
+
+
+async def test_the_second_turn_text_is_not_spaced_when_nothing_was_shown_before() -> None:
+    rig = Rig()
+    rig.brain.script(
+        [_ask(rig.queue, rig.replies, "news_refresh", _read(rig.log, "news_refresh")), Done(None)],
+        [Text(delta="Here are"), Done(session_id=None)],
+    )
+
+    events = await rig.run()
+
+    assert _texts(events) == ["Here are"]
 
 
 async def test_a_first_turn_error_is_published_runs_the_reads_and_asks_no_second_turn() -> None:

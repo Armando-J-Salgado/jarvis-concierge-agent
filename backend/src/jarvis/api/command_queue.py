@@ -17,8 +17,10 @@ events on the bus:
   did change the status only produces its ``action`` event.
 - ``enqueue_job`` runs a TO-DO read or sync in turn with the orders (plan § 6).
 - ``defer_read`` (D-118): a read a tool asks for during the first turn of an order runs after that
-  turn, within ``READ_WAIT_SECONDS`` for all of them. Then a second turn answers with the data. The
-  text of the first turn after the request, and its ``done``, are not published.
+  turn, in the order it was asked. The cancellable reads share ``READ_WAIT_SECONDS``; a read that
+  cannot be cancelled (the mail triage writes to Gmail) has no cap and does not count against them.
+  Then a second turn answers with the data. The text of the first turn after the request, and its
+  ``done``, are not published; the second turn's first text is spaced from the text already shown.
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
 plus one. So an order sent to an idle worker gets 1, and one sent while another runs gets 2.
@@ -92,9 +94,6 @@ READ_ALREADY_TEXT: Final = (
     "read."
 )
 READ_SCHEDULED_TEXT: Final = "Refresh scheduled after the order in progress."
-# Shown instead of an answer when a read that cannot be cancelled is still running at the end of
-# the wait: the brain is not used while it runs, so the order says so (D-048).
-STILL_RUNNING_TEXT: Final = "The refresh is still running. Ask again in a moment for its result."
 READ_OUTCOME_WORDS: Final[Mapping[str, str]] = {
     "done": "finished",
     "failed": "failed",
@@ -165,8 +164,9 @@ class _Order:
         self.reads: dict[str, _Read] = {}
         # How each read ended: ``done``, ``failed`` or ``timeout``, keyed by the read.
         self.outcomes: dict[str, str] = {}
-        # A read that cannot be cancelled and outlived the wait; the job waits for it at the end.
-        self.unfinished: asyncio.Task[None] | None = None
+        # Whether the first turn showed text, and so the second turn's first text needs a space.
+        self.text_published = False
+        self.join_next = False
 
 
 @dataclass
@@ -297,16 +297,14 @@ class CommandQueue:
                 order.accepting = False
                 self._publish_acting(command_id)
                 await self._run_reads(order)
-                if order.unfinished is None and not first.errored:
+                if not first.errored:
+                    # The brain is not used by another turn while a read runs (D-048): the reads
+                    # above are awaited to their end before this one.
                     follow_up = BrainRequest(text=_follow_up_text(order.outcomes))
+                    order.join_next = order.text_published
                     second = await self._turn(follow_up, command_id, order)
                     final = second.done
-                elif order.unfinished is not None:
-                    self._publish_text(command_id, STILL_RUNNING_TEXT)
             self._finish(command_id, final)
-            if order.unfinished is not None:
-                # The brain is not used while a read that cannot be cut short still runs (D-048).
-                await asyncio.wait({order.unfinished})
         finally:
             self._order = None
 
@@ -322,6 +320,8 @@ class CommandQueue:
                         turn.done = event
                     elif isinstance(event, Text) and order.accepting and order.reads:
                         continue
+                    elif isinstance(event, Text):
+                        self._publish_delta(event, command_id, order)
                     else:
                         if isinstance(event, Error):
                             turn.errored = True
@@ -341,33 +341,37 @@ class CommandQueue:
         return turn
 
     async def _run_reads(self, order: _Order) -> None:
-        """Runs the reads in the order they were asked, all within the wait (D-118). A read still
-        running when the wait ends is cancelled only if that cannot leave a write half done; a
-        read that cannot be cancelled is left running, and the reads after it do not start."""
+        """Runs the reads in the order they were asked (D-118). The cancellable reads share
+        ``READ_WAIT_SECONDS``, and the time of a read that cannot be cancelled does not count
+        against them. A cancellable read still running when the budget ends is cancelled, and the
+        cancellable reads after it time out. A read that cannot be cancelled has no cap: it is
+        awaited to its end, because its writes must not be cut, and the reads after it run."""
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self._read_wait
+        spent = 0.0
         for read in order.reads.values():
-            remaining = deadline - loop.time()
-            if remaining <= 0:
-                break
+            if not read.cancellable:
+                # Awaited with ``wait``, not ``await``: a cancelled order must not cancel the write.
+                await asyncio.wait({asyncio.create_task(self._execute_read(read, order))})
+                continue
+            budget = self._read_wait - spent
+            if budget <= 0:
+                continue  # timed out below, by the outcome default
+            started = loop.time()
             task = asyncio.create_task(self._execute_read(read, order))
             try:
-                await asyncio.wait({task}, timeout=remaining)
+                await asyncio.wait({task}, timeout=budget)
             except asyncio.CancelledError:
                 # The server is stopping: a read that can be cut short is, the others keep going.
-                if read.cancellable:
-                    task.cancel()
+                task.cancel()
                 raise
+            spent += loop.time() - started
             if task.done():
                 continue
             self._logger.warning("order read timed out", extra={"event": "api", "reason": read.key})
             order.outcomes[read.key] = "timeout"
-            if read.cancellable:
-                task.cancel()
-                await asyncio.wait({task})
-            else:
-                order.unfinished = task
-                break
+            task.cancel()
+            await asyncio.wait({task})
+            spent = self._read_wait
         for key in order.reads:
             order.outcomes.setdefault(key, "timeout")
 
@@ -403,7 +407,16 @@ class CommandQueue:
             )
         )
 
-    def _publish_text(self, command_id: str | None, delta: str) -> None:
+    def _publish_delta(self, event: Text, command_id: str | None, order: _Order) -> None:
+        """Publishes a text. When the first text of the second turn follows text already shown,
+        it is spaced from it: the panel joins the deltas of an order and the voice splits them on
+        spaces, so the two turns must not run together ("check.Here")."""
+        delta = event.delta
+        if order.join_next:
+            order.join_next = False
+            if delta and not delta[0].isspace():
+                delta = f" {delta}"
+        order.text_published = True
         self._publish(
             TextEvent(command_id=command_id, ts=self._clock(), payload=TextPayload(delta=delta))
         )
