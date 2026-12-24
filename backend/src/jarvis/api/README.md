@@ -17,7 +17,7 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 ## Archivos clave
 
 - `app.py`: `create_app(settings, *, brain_factory=None, clock=None, voice_loader=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
-- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048). `defer_read(key, work, cancellable=)` registra una lectura que una herramienta pide durante el primer turno de una orden (D-118): la orden la espera (ver "Lecturas que la orden espera").
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `voice_routes.py`: las rutas de la voz (`GET /voice`, `POST /voice/transcribe`, `POST /voice/speak`), con token. Ver la sección "Voz" al final y `jarvis/voice/README.md`.
@@ -37,6 +37,21 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 Posición: cuenta las órdenes por delante **incluida la que se ejecuta**, más uno. Con el worker libre, la primera recibe 1; una orden enviada mientras otra corre recibe 2.
 
 Un fallo del cerebro o del servicio emite `error` con `kind: "internal_error"` y un mensaje fijo, sin la excepción ni el texto de la orden. El worker sigue vivo para la siguiente.
+
+### Lecturas que la orden espera (D-118)
+
+Cuando una orden pide datos frescos (`news_refresh`, `todos_refresh`, `mail_triage`), la orden no responde con "va en camino": espera a la lectura.
+
+- El primer turno del cerebro registra la lectura (`defer_read`) y la herramienta responde "Refresh started. End this turn now…". Dos pedidos de la misma lectura cuentan una vez; lecturas distintas corren todas, en el orden en que se pidieron.
+- Terminado el primer turno, el worker emite `status acting` con el `command_id` de la orden y corre las lecturas dentro del mismo trabajo de la cola (una orden a la vez, D-048, y el segundo turno no empieza hasta que todas terminan). Las lecturas cancelables comparten un tope de 90 s (`READ_WAIT_SECONDS`); el tiempo de una lectura no cancelable no les descuenta.
+- Después, un segundo `brain.run` en la misma sesión recibe un texto interno fijo en inglés: las lecturas terminaron (o fallaron, o no acabaron a tiempo, nombradas); que responda la última orden con la caché. Pedir otra lectura en ese turno devuelve "already read" y no la agenda.
+- Del primer turno no se publica el `text` posterior al pedido de la lectura, ni su `done`. El `done` de la orden es uno solo, el del último turno. `quota`, `tool` y `status` se publican como siempre. Si el primer turno ya publicó texto, el primer `text` del segundo se publica con un espacio delante (salvo que ya empiece por uno): el panel une los `delta` y la voz corta por los espacios.
+- `order_scope` (la pasada de correo, D-086) envuelve cada turno por separado; las lecturas corren fuera de él, y el triage abre su propia pasada.
+- Un `error` del primer turno termina la orden sin segundo turno; las lecturas pendientes corren igual, para no dejar el panel viejo.
+- Al vencer el tope, una lectura cancelable que sigue corriendo se cancela, y las cancelables que quedan dan `timeout` sin correr; el segundo turno lo dice. El triage de correo (`cancellable: false`) escribe en Gmail: no se corta y no tiene tope; la orden lo espera hasta el final, y después hace el segundo turno con su resultado. Las lecturas que vienen después de él también corren.
+- Cierre del servidor durante la espera: se cancelan las lecturas que se pueden cortar.
+- Fuera de una orden, `defer_read` encola la lectura como un trabajo, igual que antes.
+- Registro: `order read finished` con el nombre de la lectura, su duración y su resultado (`done`, `failed`); nunca el texto de la orden ni los datos (D-050).
 
 Un deshacer, aceptar o rechazar que el servicio rechaza sin cambiar el estado (motivos `not_found`, `invalid_state`, `not_undoable`, `state_changed`, o `internal_error` sin estado, que es el fallo interno del servicio) emite `error` con `kind: "action_rejected"` y el `command_id` de la orden, con el mensaje fijo `action not undone: <motivo>` (o `accepted` / `rejected`). Si el rechazo sí cambió el estado (`undo_failed`, `failed`, `expired`), solo sale el evento `action`.
 
@@ -108,7 +123,8 @@ Desde `backend/`:
 
 ```powershell
 uv run pytest tests/test_api_static.py                       # dashboard: meta con token, CSP, assets, sin dist
-uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_command_queue_reads.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest -m integration tests/integration/test_news_wait_e2e.py   # una orden de noticias espera el Refresh (D-118)
 uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
 uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre
 ```
