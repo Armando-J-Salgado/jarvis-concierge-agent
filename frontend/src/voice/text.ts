@@ -168,3 +168,55 @@ export function createSentenceFeed(): SentenceFeed {
     },
   };
 }
+
+/** The longest chunk the voice asks for: whole sentences joined up to this length (the backend takes 600). */
+export const MAX_CHUNK = 400;
+
+export interface ChunkFeed {
+  /** Adds a delta; returns the chunks that are full now (complete sentences, in order). */
+  push(delta: string): string[];
+  /** Returns the chunk that is left at the end of the answer, and empties the feed. */
+  flush(): string[];
+}
+
+/**
+ * Joins the sentences of an answer into chunks of up to MAX_CHUNK characters, in order. A chunk
+ * leaves as soon as the next sentence would not fit in it, so the voice gets its text while the
+ * answer still streams; a sentence is never cut between two chunks.
+ */
+export function createChunkFeed(): ChunkFeed {
+  const sentences = createSentenceFeed();
+  let current = "";
+
+  function add(sentence: string, out: string[]): void {
+    if (current === "") {
+      current = sentence;
+    } else if (current.length + 1 + sentence.length <= MAX_CHUNK) {
+      current = `${current} ${sentence}`;
+    } else {
+      out.push(current);
+      current = sentence;
+    }
+  }
+
+  return {
+    push(delta: string): string[] {
+      const out: string[] = [];
+      for (const sentence of sentences.push(delta)) {
+        add(sentence, out);
+      }
+      return out;
+    },
+    flush(): string[] {
+      const out: string[] = [];
+      for (const sentence of sentences.flush()) {
+        add(sentence, out);
+      }
+      if (current !== "") {
+        out.push(current);
+      }
+      current = "";
+      return out;
+    },
+  };
+}

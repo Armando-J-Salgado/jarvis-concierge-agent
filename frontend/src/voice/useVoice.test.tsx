@@ -19,15 +19,21 @@ function capture(samples = new Float32Array(1600).fill(0.1)): Capture & { stop: 
   };
 }
 
-/** Audio that holds a sentence until the speaker aborts it. */
+/** Audio that holds each clip until the speaker aborts it; every clip is one second long. */
 function fakeAudio(recording: Capture = capture()): VoiceAudio & { recording: Capture } {
   return {
     recording,
     unlock: vi.fn(async () => true),
     startCapture: vi.fn(async () => recording),
-    play: vi.fn((_wav: ArrayBuffer, signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))),
+    decode: vi.fn(async () => ({ seconds: 1 })),
+    now: vi.fn(() => 0),
+    schedule: vi.fn((_clip: unknown, _when: number, signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))),
     level: vi.fn(() => 0.5),
   } as unknown as VoiceAudio & { recording: Capture };
+}
+
+function done(): DashboardEvent {
+  return { v: 1, type: "done", command_id: "c1", ts: TS, payload: { session_id: null } } as DashboardEvent;
 }
 
 function setup(options: { api?: ApiClient; audio?: VoiceAudio } = {}) {
@@ -321,35 +327,41 @@ describe("useVoice: notices", () => {
 });
 
 describe("useVoice: speaking", () => {
-  it("speaks the answer as it streams, and cuts it when a new order is sent", async () => {
+  it("holds the text while the answer is prepared, speaks it, and cuts it when a new order is sent", async () => {
     const audio = fakeAudio();
     const { api, hook, emit, dispatchRef } = setup({ audio });
     await flush();
 
-    act(() => emit(text("Hello there. Next")));
+    act(() => emit(text("Hello there.")));
+    await flush();
+    expect(hook.result.current.speech).toEqual({ phase: "preparing", textShown: false, progress: 0 });
+
+    act(() => emit(done()));
     await flush();
     expect(api.speak).toHaveBeenCalledWith("Hello there.", expect.any(AbortSignal));
-    expect(hook.result.current.sentence).toBe("Hello there.");
+    expect(hook.result.current.speech.phase).toBe("speaking");
 
-    const playSignal = vi.mocked(audio.play).mock.calls[0]?.[1];
+    const playSignal = vi.mocked(audio.schedule).mock.calls[0]?.[2];
     act(() => dispatchRef.current?.({ type: "order-sent", spoken: null }));
     await flush();
 
     expect(playSignal?.aborted).toBe(true);
-    expect(hook.result.current.sentence).toBeNull();
+    expect(hook.result.current.speech.phase).toBe("idle");
   });
 
   it("stops speaking when asked, and speaks nothing more of that answer", async () => {
     const { api, hook, emit } = setup();
     await flush();
-    act(() => emit(text("One. Two. Three. X")));
+    act(() => emit(text("One. Two. Three.")));
+    act(() => emit(done()));
     await flush();
 
     act(() => hook.result.current.stopSpeaking());
-    act(() => emit(text(" Four. ")));
+    act(() => emit(text(" Four.")));
     await flush();
 
-    expect(api.speak).toHaveBeenCalledTimes(2);
+    expect(api.speak).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.speech.textShown).toBe(true);
   });
 
   it("does not speak while the user records", async () => {
@@ -357,7 +369,8 @@ describe("useVoice: speaking", () => {
     await flush();
     await act(() => hook.result.current.start());
 
-    act(() => emit(text("Ignored. X")));
+    act(() => emit(text("Ignored.")));
+    act(() => emit(done()));
     await flush();
 
     expect(api.speak).not.toHaveBeenCalled();
@@ -369,7 +382,8 @@ describe("useVoice: speaking", () => {
     act(() => hook.result.current.toggleMuted());
     expect(window.localStorage.getItem(MUTED_KEY)).toBe("1");
 
-    act(() => emit(text("Quiet. X")));
+    act(() => emit(text("Quiet.")));
+    act(() => emit(done()));
     await flush();
 
     expect(api.speak).not.toHaveBeenCalled();
@@ -395,7 +409,8 @@ describe("useVoice: speaking", () => {
     act(() => hook.result.current.toggleMuted());
     act(() => hook.result.current.toggleMuted());
 
-    act(() => emit(text("Back. X")));
+    act(() => emit(text("Back.")));
+    act(() => emit(done()));
     await flush();
 
     expect(api.speak).toHaveBeenCalledWith("Back.", expect.any(AbortSignal));
@@ -415,7 +430,8 @@ describe("useVoice: the page", () => {
     await flush();
     getVoice.mockClear();
 
-    act(() => emit(text("Hi there. X")));
+    act(() => emit(text("Hi there.")));
+    act(() => emit(done()));
     await flush();
 
     expect(getVoice).toHaveBeenCalled();
@@ -438,8 +454,8 @@ describe("useVoice: the answer while the order is posted", () => {
     });
     await flush();
     expect(hook.result.current.phase).toBe("idle");
-    act(() => emit(text("Answer here. X")));
-    act(() => emit({ v: 1, type: "done", command_id: "c1", ts: TS, payload: { session_id: null } } as DashboardEvent));
+    act(() => emit(text("Answer here.")));
+    act(() => emit(done()));
     await flush();
 
     expect(api.speak).toHaveBeenCalledWith("Answer here.", expect.any(AbortSignal));

@@ -6,7 +6,7 @@ import { MicButton } from "./MicButton";
 function voiceWith(overrides: Partial<UseVoice> = {}): UseVoice {
   return {
     phase: "idle" as VoicePhase,
-    sentence: null,
+    speech: { phase: "idle", textShown: true, progress: 0 },
     notice: null,
     seconds: 0,
     muted: false,
@@ -63,7 +63,7 @@ describe("MicButton", () => {
     mic.focus();
 
     fireEvent.click(mic);
-    rerender(<MicButton voice={voiceWith({ phase: "transcribing", sentence: null })} />);
+    rerender(<MicButton voice={voiceWith({ phase: "transcribing" })} />);
 
     expect(voice.start).not.toHaveBeenCalled();
     expect(voice.send).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe("MicButton", () => {
   });
 
   it("while it speaks, a click cuts the voice and starts recording, and ⓧ stops speaking", () => {
-    const voice = voiceWith({ sentence: "Hello." });
+    const voice = voiceWith({ speech: { phase: "speaking", textShown: false, progress: 0 } });
     render(<MicButton voice={voice} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
@@ -123,7 +123,8 @@ describe("MicButton", () => {
   it.each([
     ["cancelling while starting", { phase: "starting" as VoicePhase }, "Cancel recording"],
     ["cancelling while recording", { phase: "listening" as VoicePhase }, "Cancel recording"],
-    ["silencing the voice while it speaks", { sentence: "Hello." }, "Stop speaking"],
+    ["silencing the voice while it speaks", { speech: { phase: "speaking" as const, textShown: false, progress: 0 } }, "Stop speaking"],
+    ["silencing the voice while it prepares the answer", { speech: { phase: "preparing" as const, textShown: false, progress: 0 } }, "Stop speaking"],
   ])("moves the focus from ⓧ to the microphone when ⓧ is used from the keyboard: %s", (_name, overrides, close) => {
     render(<MicButton voice={voiceWith(overrides)} />);
     const mic = screen.getByRole("button", { name: /^(Talk to Jarvis|Send order|Starting the microphone)$/ });

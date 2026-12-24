@@ -63,9 +63,11 @@ export function Dashboard({ audio }: DashboardProps = {}) {
       ? "listening"
       : voice.phase === "transcribing"
         ? "thinking"
-        : voice.sentence !== null
-          ? "speaking"
-          : orbStateFromStatus(state.status.state);
+        : voice.speech.phase === "preparing"
+          ? "thinking"
+          : voice.speech.phase === "speaking"
+            ? "speaking"
+            : orbStateFromStatus(state.status.state);
   const { palette, setPalette } = usePalette();
   // The inbox cleanup is a view of its own, not one of the four panels (plan phase 4, § 7).
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -217,10 +219,12 @@ export function Dashboard({ audio }: DashboardProps = {}) {
           />
           <VoiceToggle muted={voice.muted} onToggle={voice.toggleMuted} />
           <OrbColors palette={palette} onChange={setPalette} />
+          {/* One caption per answer: its fade starts again with each command (D-119). */}
           <ReplyCaption
+            key={state.replyCommandId ?? "no-answer"}
             phase={voice.phase}
             seconds={voice.seconds}
-            sentence={voice.sentence}
+            speech={voice.speech}
             notice={voice.notice}
             unavailable={availabilityMessage(voice.available)}
             reply={state.reply}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createVoiceAudio, joinBlocks, rmsLevel } from "./audio";
+import { AudioDecodeError } from "./errors";
 
 /** An analyser whose time-domain data is a constant value. */
 function analyserReading(value: number): AnalyserNode {
@@ -34,6 +35,15 @@ class FakeAudioContext {
   readonly destination = {};
   readonly sampleRate = 48000;
   readonly audioWorklet = { addModule: vi.fn(async () => undefined) };
+  currentTime = 0;
+  /** What decodeAudioData gives: a buffer of this length, or a refusal when null. */
+  static decodes: number | null = 1.5;
+  decodeAudioData = vi.fn(async () => {
+    if (FakeAudioContext.decodes === null) {
+      throw new Error("EncodingError");
+    }
+    return { duration: FakeAudioContext.decodes };
+  });
 
   constructor() {
     FakeAudioContext.created += 1;
@@ -97,6 +107,26 @@ describe("createVoiceAudio", () => {
     vi.stubGlobal("AudioContext", undefined);
 
     await expect(createVoiceAudio().unlock()).resolves.toBe(false);
+  });
+
+  it("decodes a recording and says its length from the buffer", async () => {
+    FakeAudioContext.decodes = 2.25;
+    const clip = await createVoiceAudio().decode(new ArrayBuffer(8));
+
+    expect(clip.seconds).toBe(2.25);
+  });
+
+  it("refuses with AudioDecodeError a recording the browser cannot decode", async () => {
+    FakeAudioContext.decodes = null;
+
+    await expect(createVoiceAudio().decode(new ArrayBuffer(8))).rejects.toBeInstanceOf(AudioDecodeError);
+  });
+
+  it("reads the sound clock from the context, and 0 before there is one", () => {
+    const audio = createVoiceAudio();
+    expect(audio.now()).toBe(0);
+    void audio.unlock();
+    expect(audio.now()).toBe(0);
   });
 
   it("reads the level as 0 when nothing records or sounds", () => {
