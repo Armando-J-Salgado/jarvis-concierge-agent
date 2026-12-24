@@ -19,7 +19,8 @@ events on the bus:
 - ``defer_read`` (D-118): a read a tool asks for during the first turn of an order runs after that
   turn, in the order it was asked. The cancellable reads share ``READ_WAIT_SECONDS``; a read that
   cannot be cancelled (the mail triage writes to Gmail) has no cap and does not count against them.
-  Then a second turn answers with the data. The text of the first turn after the request, and its
+  Before each read the status is ``acting`` with the read's ``step`` (D-121). Then a second turn
+  answers with the data. The text of the first turn after the request, and its
   ``done``, are not published; the second turn's first text is spaced from the text already shown.
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
@@ -62,9 +63,9 @@ from jarvis.events.schema import (
     Event,
     QuotaEvent,
     QuotaPayload,
-    Step,
     StatusEvent,
     StatusPayload,
+    Step,
     TextEvent,
     TextPayload,
     ToolEvent,

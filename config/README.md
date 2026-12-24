@@ -12,7 +12,7 @@ Configuración de Jarvis por perfil (D-027, D-040, D-045). Cada archivo YAML se 
 | `calendario.yaml` | Calendarios que el panel de Fechas no lee (`exclude`, por `id` o nombre exacto; D-065). Vacío: lee todos los visibles. El backend lo lee desde la fase 3 (feature 2) | El usuario |
 | `liberaciones.yaml` | Capacidades de escritura liberadas para `production`, con fecha y decisión (D-028) | Solo con aprobación del usuario y una decisión registrada en `DECISIONS.md` |
 | `sandbox.yaml` | IDs del sandbox de staging: página raíz de Notion, calendario de prueba y etiqueta de Gmail (D-043). Solo staging | El usuario, al crear el sandbox |
-| `voz.yaml` | La voz: `voice` (Kokoro), `speed` (0.5 a 2.0), `lang`, `stt_model` (`small` o `small.en`) y `stt_language` (fase 6, D-104). Sin el archivo, los valores por defecto | El usuario |
+| `voz.yaml` | La voz: `voice` (Kokoro), `speed` (0.5 a 2.0; por defecto 0.9, D-120), `lang`, `stt_model` (`small` o `small.en`) y `stt_language` (fase 6, D-104). Sin el archivo, los valores por defecto | El usuario |
 
 ## Dónde va cada cosa
 
