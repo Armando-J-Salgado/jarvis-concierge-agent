@@ -41,8 +41,19 @@ test("the orb shows on the dashboard, in 3D or in the 2D fallback, and starts id
 });
 
 test("an order from the bar moves the orb to thinking and back to idle", async ({ page }) => {
+  // The FakeBrain answers at once, so "thinking" and "idle" can reach the page in the same frame and
+  // "thinking" is never drawn. Everything after it is held for a moment, as with a real answer.
+  await page.routeWebSocket(/\/ws/, (socket) => {
+    const server = socket.connectToServer();
+    let hold = Promise.resolve();
+    server.onMessage((message) => {
+      hold = hold.then(() => socket.send(message));
+      if (String(message).includes('"thinking"')) {
+        hold = hold.then(() => new Promise<void>((resolve) => setTimeout(resolve, 300)));
+      }
+    });
+  });
   await openDashboard(page);
-  // Record every change of data-state: a quick answer can pass through thinking within one frame.
   await page.evaluate(() => {
     const element = document.querySelector('section[aria-label="Jarvis"] [data-renderer]');
     const seen: string[] = [];
