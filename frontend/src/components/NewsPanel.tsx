@@ -104,7 +104,7 @@ function TopicView({ topic }: { topic: Topic }) {
       <h3 className={GROUP_HEADING}>{topic.name}</h3>
       {topic.error !== null && <p className="text-sm text-amber-200">Could not read this topic</p>}
       {topic.error === null && topic.headlines.length === 0 && (
-        <p className="text-sm text-slate-500">No headlines for this topic</p>
+        <p className="text-sm text-slate-400">No headlines for this topic</p>
       )}
       <ul className="flex flex-col gap-1.5">
         {topic.headlines.map((headline) => (

@@ -90,7 +90,7 @@ describe("ActionCard: the anatomy of a doubtful mail", () => {
     const { card } = renderCard(question({}));
 
     const row = within(card).getByRole("button", { name: "Important: Una consulta rápida" }).parentElement;
-    expect(row?.className).toContain("grid-cols-3");
+    expect(row?.className).toContain("grid-cols-[1fr_auto_1fr]");
     expect(row?.children.length).toBe(3);
     const wait = within(card).getByText("Waiting for your decision");
     expect(wait.compareDocumentPosition(row as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

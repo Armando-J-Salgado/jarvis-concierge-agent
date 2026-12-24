@@ -84,7 +84,7 @@ export function DatesPanel({ className = "", clock = systemClock }: DatesPanelPr
           </p>
         ))}
       {dates === null || dates.updated_at === null ? (
-        <p className="text-sm text-slate-500">Press Refresh to read the calendars.</p>
+        <p className="text-sm text-slate-400">Press Refresh to read the calendars.</p>
       ) : (
         <DaysList dates={dates} now={now} />
       )}
@@ -133,7 +133,7 @@ function EventRow({ entry }: { entry: DayEntry }) {
       <div className="flex flex-wrap items-center gap-2 pl-1 text-xs">
         {entry.showCalendar && <span className="text-slate-400">{event.calendar_name}</span>}
         {event.location !== null && <span className="text-slate-400">{event.location}</span>}
-        {past && <span className="text-slate-500">Ended</span>}
+        {past && <span className="text-slate-400">Ended</span>}
         <MeetLink event={event} />
       </div>
     </li>

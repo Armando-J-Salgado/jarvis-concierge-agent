@@ -61,7 +61,7 @@ export function ActionCard({
       {pending && isQuestion && (
         <>
           <p className="text-xs text-slate-300">{statusLabel(action.status)}</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-[1fr_auto_1fr] gap-2">
             {ANSWERS.map(({ answer, text }) => (
               <Button
                 key={answer}

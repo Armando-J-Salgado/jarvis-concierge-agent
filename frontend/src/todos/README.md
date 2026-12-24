@@ -2,7 +2,7 @@
 
 Datos y gesto del panel de TO-DOs del dashboard (plan § 9, fase 2; D-110 en la fase 6).
 
-- `model.ts`: la forma del panel tal como la envía el backend (`todos/service.py`: `_panel_item` y `panel_data`). `parseTodosData` lee GET /todos y el evento `panel` descartando los ítems mal formados uno por uno. `formatUpdatedAt` da la hora local "HH:MM" de la última lectura. `changesText` da el texto del contador ("1 change to sync").
+- `model.ts`: la forma del panel tal como la envía el backend (`todos/service.py`: `_panel_item` y `panel_data`). `parseTodosData` lee GET /todos y el evento `panel` descartando los ítems mal formados uno por uno. La hora de la última lectura la da `refresh/updated.ts` (`updatedAgo`, "Updated X min ago"). `changesText` da el texto del contador ("1 change to sync").
 - `swipe.ts`: la lógica pura del gesto de deslizar (D-110), sin React. `swipeThreshold(width)` es el umbral (35 % del ancho de la tarjeta, como máximo 120 px). `swipeAction(offset, width, status)` dice qué acción nombra el arrastre (`finish`, `start` o `pause`, o `null`) y si ya está `armed` (llegó al umbral y soltar la aplica).
 
 Los cambios optimistas y los originales de los cambios pendientes viven en `src/state/reducer.ts`. La pantalla está en `src/components/TodosPanel.tsx` y cada TO-DO en `src/components/TodoCard.tsx`.

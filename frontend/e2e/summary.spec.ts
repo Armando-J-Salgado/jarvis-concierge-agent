@@ -61,7 +61,7 @@ test("Daily summary shows Preparing, then the text in the subtitle and the four 
   expect(posts).toBe(1);
 
   // The panels are updated by their own events: Dates and News show what they read.
-  await expect(datesPanel(page).getByText(/^updated (just now|\d+ min ago)$/)).toBeVisible({ timeout: READ_TIMEOUT });
+  await expect(datesPanel(page).getByText(/^Updated (just now|\d+ min ago)$/)).toBeVisible({ timeout: READ_TIMEOUT });
   await expect(newsPanel(page).getByText("example.com", { exact: true }).first()).toBeVisible({
     timeout: READ_TIMEOUT,
   });

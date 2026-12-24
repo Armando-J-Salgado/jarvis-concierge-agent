@@ -32,10 +32,10 @@ function data(overrides: Partial<TodosData> = {}): TodosData {
   };
 }
 
-function renderPanel(api: ApiClient) {
+function renderPanel(api: ApiClient, clock?: () => Date) {
   render(
     <Harness api={api}>
-      <TodosPanel />
+      <TodosPanel clock={clock} />
     </Harness>,
   );
   return api;
@@ -144,11 +144,12 @@ describe("TodosPanel: lists", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("shows the local time of the last read as Updated HH:MM", async () => {
-    const updated = new Date(2026, 11, 17, 9, 7).toISOString();
-    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ updated_at: updated })) }));
+  it("shows how long ago the last read was, as Updated N min ago", async () => {
+    const updated = new Date(2026, 11, 17, 9, 0).toISOString();
+    const now = new Date(2026, 11, 17, 9, 5);
+    renderPanel(fakeApi({ getTodos: vi.fn(async () => data({ updated_at: updated })) }), () => now);
 
-    expect(await screen.findByText("Updated 09:07")).toBeTruthy();
+    expect(await screen.findByText("Updated 5 min ago")).toBeTruthy();
   });
 });
 

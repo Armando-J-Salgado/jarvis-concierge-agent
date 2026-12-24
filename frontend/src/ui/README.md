@@ -7,7 +7,7 @@ Piezas visuales compartidas del dashboard (D-106): el botón, las clases de tarj
 - `Button.tsx`: el botón de todo el dashboard. Props: `variant` (`primary` | `secondary` | `ghost`, por defecto `secondary`), `size` (`sm` 28 px | `md` 40 px, por defecto `sm`), `icon` (SVG decorativo antes del texto). Pasa el resto a `<button>` (incluidos `aria-*`, `disabled` y `ref`); `type="button"` por defecto.
 - `classes.ts`: `CARD` (tarjeta de lista: blanco al 4 %, sin borde, 10 px de radio, blanco al 7 % al pasar el cursor), `GROUP_HEADING` (encabezado de grupo, `text-xs`, sin mayúsculas) y `LINK` (subrayado sutil, color accent al pasar el cursor).
 - `Tag.tsx`: la etiqueta corta de todo el dashboard. Props: `tone` (`neutral` | `info` | `success` | `warning` | `danger`, por defecto `neutral`) y el texto. Va en un `<span>` y puede haber varias en una fila.
-- `icons.tsx`: `RefreshIcon` (recarga; gira con `spinning`, quieto con reduced-motion), y los de la voz: `MicIcon`, `SendIcon`, `CloseIcon` (ⓧ) y `SpeakerIcon` (con `muted`, con la barra). Los de los TO-DOs: `CheckIcon` (terminar), `PlayIcon` (comenzar) y `PauseIcon` (pausar), que pinta el fondo del gesto de deslizar.
+- `icons.tsx`: `RefreshIcon` (recarga; gira con `spinning`, quieto con reduced-motion), `KeyboardIcon` (Type an order), y los de la voz: `MicIcon`, `SendIcon`, `CloseIcon` (ⓧ) y `SpeakerIcon` (con `muted`, con la barra). Los de los TO-DOs: `CheckIcon` (terminar), `PlayIcon` (comenzar) y `PauseIcon` (pausar), que pinta el fondo del gesto de deslizar.
 - `Button.test.tsx`: variantes, `type`, `disabled`, `aria-*`, `ref` y clic.
 - `Tag.test.tsx`: la forma de la etiqueta, el color de cada tono y el texto como texto plano.
 
@@ -25,6 +25,16 @@ Todas: esquinas de 8 px, cambio de color de 150 ms (sin movimiento con reduced-m
 - `--color-accent` (en `@theme inline` de `src/index.css`) expone `--jv-accent` a Tailwind: `bg-accent`, `ring-accent`, `text-accent`.
 - La transparencia de accent se escribe con `color-mix(in oklab, var(--jv-accent) N%, transparent)`.
 - Los colores con significado no siguen la paleta: ámbar para avisos, rosa para errores, verde/ámbar/rosa de la cuota.
+
+## Cuándo usar cada familia de letra
+
+Dos familias (D-109), ambas servidas desde la PC con `@fontsource` (la CSP no deja salir ninguna fuente):
+
+- `font-display` (Saira): el nombre "Jarvis" (el `h1`), los títulos de los paneles y de las vistas (`h2` y los `h3` de las secciones de "Summary" e "Inbox cleanup"), y lo que dice Jarvis: la frase que suena y la respuesta en el subtítulo.
+- `font-sans` (IBM Plex Sans): todo lo demás, el valor por defecto del cuerpo: textos de los paneles, listas, botones, etiquetas, avisos y la hora de grabación.
+- Los números que cambian (el reloj de grabación, la cuota) llevan `tabular-nums`, para que no se muevan al cambiar.
+
+Los pesos que se cargan son 400, 500 y 600 de IBM Plex Sans y 500 y 600 de Saira, solo los subconjuntos `latin` y `latin-ext`, con `font-display: swap`.
 
 ## Cuándo usar `Tag` y cada tono
 

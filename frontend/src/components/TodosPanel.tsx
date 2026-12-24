@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { ApiError, describeError, WRITES_BLOCKED_CODE } from "../api/client";
 import { useApi, useDashboard } from "../state/contexts";
+import { updatedAgo } from "../refresh/updated";
+import { systemClock, useClock } from "../refresh/useClock";
 import { REFRESH_FAILED } from "../refresh/usePanelRefresh";
-import { changesText, formatUpdatedAt, type TodoItem, type TodoStatus } from "../todos/model";
+import { changesText, type TodoItem, type TodoStatus } from "../todos/model";
 import { Button } from "../ui/Button";
 import { GROUP_HEADING } from "../ui/classes";
 import { RefreshIcon } from "../ui/icons";
@@ -14,8 +16,15 @@ import { TodoCard } from "./TodoCard";
  * `panel` events. A check or Start changes the screen at once and asks the backend to queue it;
  * a refused request reads the cache again. Refresh is the only way to ask Notion (D-057).
  */
-export function TodosPanel({ className = "" }: { className?: string }) {
+export interface TodosPanelProps {
+  className?: string;
+  /** Tests fix the time; the page uses the real clock. */
+  clock?: () => Date;
+}
+
+export function TodosPanel({ className = "", clock = systemClock }: TodosPanelProps) {
   const api = useApi();
+  const now = useClock(clock);
   const { state, dispatch } = useDashboard();
   const [sending, setSending] = useState(false);
   // The reads counter when Sync was sent: Sync waits until a read (the result) arrives.
@@ -99,14 +108,14 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   const message = blocked ?? error ?? (refreshFailed ? REFRESH_FAILED : null);
   const knownOriginal = (todo: TodoItem): TodoStatus | undefined =>
     todo.original_status ?? state.todoOriginals[todo.id];
-  const updated = formatUpdatedAt(todos?.updated_at ?? null);
+  const updated = updatedAgo(todos?.updated_at ?? null, now);
 
   return (
     <Panel
       id="todos-title"
       title="TO-DOs"
       className={className}
-      meta={updated !== null ? `Updated ${updated}` : "Not read yet"}
+      meta={updated ?? "Not read yet"}
       actions={
         <>
           <Button icon={<RefreshIcon spinning={sending} />} onClick={refresh} disabled={busy}>
@@ -144,7 +153,7 @@ export function TodosPanel({ className = "" }: { className?: string }) {
         <div>
           <p className="text-sm text-slate-400">No TO-DOs loaded yet</p>
           {todos?.sources_configured !== false && (
-            <p className="text-sm text-slate-500">Press Refresh to read them from Notion.</p>
+            <p className="text-sm text-slate-400">Press Refresh to read them from Notion.</p>
           )}
         </div>
       )}
@@ -187,7 +196,7 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <h3 className={GROUP_HEADING}>{`${title} (${items.length})`}</h3>
-      {items.length === 0 && <p className="text-sm text-slate-500">{empty}</p>}
+      {items.length === 0 && <p className="text-sm text-slate-400">{empty}</p>}
       <ul className="flex flex-col gap-1.5">
         {items.map((todo) => (
           <TodoCard

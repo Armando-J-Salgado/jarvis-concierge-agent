@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesText, formatUpdatedAt, parseTodosData } from "./model";
+import { changesText, parseTodosData } from "./model";
 
 const GOOD = {
   id: "a",
@@ -51,19 +51,6 @@ describe("parseTodosData", () => {
       sources_configured: true,
     });
     expect(parseTodosData({ today: "x", pending_sync: "3" }).today).toEqual([]);
-  });
-});
-
-describe("formatUpdatedAt", () => {
-  it("shows the local time as HH:MM with two digits", () => {
-    const iso = new Date(2026, 11, 17, 9, 5).toISOString();
-
-    expect(formatUpdatedAt(iso)).toBe("09:05");
-  });
-
-  it("has no text before a read or for a bad date", () => {
-    expect(formatUpdatedAt(null)).toBeNull();
-    expect(formatUpdatedAt("not a date")).toBeNull();
   });
 });
 
