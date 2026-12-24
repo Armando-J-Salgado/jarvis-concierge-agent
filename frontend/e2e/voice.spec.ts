@@ -2,6 +2,7 @@
 // the FakeSTT / FakeTTS of the backend (JARVIS_VOICE=fake). The browser has a fake microphone that
 // is always granted, so the recording needs no prompt. The spoken order is the FakeSTT's transcript
 // ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences.
+import { resolve } from "node:path";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { openOrderBar } from "./helpers";
 
@@ -271,4 +272,91 @@ test("ⓧ from the keyboard hands the focus to the microphone; a mouse click lea
   await expect(mic(page, "Talk to Jarvis")).toBeFocused();
   const ringFromMouse = await mic(page, "Talk to Jarvis").evaluate((element) => element.matches(":focus-visible"));
   expect(ringFromMouse).toBe(false);
+});
+
+// The microphone is only its icon (plan phase 6, D-115): no border, fill or blur, at rest, recording
+// and with ⓧ. While it records, three waves leave the icon; they are gone once the order is sent or
+// cancelled, and they never change the size of the click area.
+const ARTIFACTS = resolve(process.cwd(), "..", "tools", "qa-analysis", "artifacts");
+
+/** What paints behind an element: the border width, the background colour and the backdrop filter. */
+async function surface(locator: Locator): Promise<{ border: string; background: string; blur: string }> {
+  return locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { border: style.borderTopWidth, background: style.backgroundColor, blur: style.backdropFilter };
+  });
+}
+
+const NO_SURFACE = { border: "0px", background: "rgba(0, 0, 0, 0)", blur: "none" };
+
+test("the microphone and ⓧ are only the icon: no border, fill or blur, at rest and recording", async ({ page }) => {
+  await openDashboard(page);
+  expect(await surface(mic(page, "Talk to Jarvis"))).toEqual(NO_SURFACE);
+  await page.screenshot({ path: resolve(ARTIFACTS, "p6-mic-rest.png") });
+
+  await mic(page, "Talk to Jarvis").click();
+  await expect(mic(page, "Send order")).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await surface(mic(page, "Send order"))).toEqual(NO_SURFACE);
+  expect(await surface(cancel(page))).toEqual(NO_SURFACE);
+  // The keyboard reaches ⓧ, and its focus ring shows there (D-115).
+  await mic(page, "Send order").focus();
+  await page.keyboard.press("Tab");
+  await expect(cancel(page)).toBeFocused();
+  await page.screenshot({ path: resolve(ARTIFACTS, "p6-mic-recording.png") });
+  await cancel(page).press("Enter");
+  await expect(mic(page, "Talk to Jarvis")).toBeEnabled();
+});
+
+test("while it records, three waves leave the icon, grow and fade; they go once the order is sent", async ({ page }) => {
+  await openDashboard(page);
+  const micBox = await mic(page, "Talk to Jarvis").boundingBox();
+  expect(micBox?.width).toBeCloseTo(56, 0);
+  expect(await page.locator("[data-mic-wave]").count()).toBe(0);
+
+  await mic(page, "Talk to Jarvis").click();
+  await expect(mic(page, "Send order")).toBeVisible();
+  const waves = page.locator("[data-mic-wave]");
+  await expect(waves).toHaveCount(3);
+  const first = await waves.first().evaluate((element) => element.style.transform);
+  await expect.poll(() => waves.first().evaluate((element) => element.style.transform)).not.toBe(first);
+  // The wave does not change the click area: the icon stays 56 px.
+  const recordingBox = await mic(page, "Send order").boundingBox();
+  expect(recordingBox?.width).toBeCloseTo(56, 0);
+  expect(recordingBox?.height).toBeCloseTo(56, 0);
+  await waves.first().evaluate((element) => element.scrollIntoView({ block: "nearest" }));
+  // A wave is never pointer-events: the icon under it still gets the click.
+  expect(await waves.first().evaluate((element) => getComputedStyle(element).pointerEvents)).toBe("none");
+
+  await mic(page, "Send order").click();
+  await expect(waves).toHaveCount(0);
+});
+
+test("cancelling the recording with ⓧ also takes the waves away", async ({ page }) => {
+  await openDashboard(page);
+  await mic(page, "Talk to Jarvis").click();
+  await expect(page.locator("[data-mic-wave]")).toHaveCount(3);
+
+  await cancel(page).click();
+
+  await expect(page.locator("[data-mic-wave]")).toHaveCount(0);
+  await expect(mic(page, "Talk to Jarvis")).toBeEnabled();
+});
+
+test.describe("with reduced motion", () => {
+  test.use({ reducedMotion: "reduce" });
+
+  test("one fixed ring follows the volume, and it does not move", async ({ page }) => {
+    await openDashboard(page);
+    await mic(page, "Talk to Jarvis").click();
+    await expect(mic(page, "Send order")).toBeVisible();
+
+    const rings = page.locator("[data-mic-wave]");
+    await expect(rings).toHaveCount(1);
+    const before = await rings.first().evaluate((element) => element.style.transform);
+    await page.waitForTimeout(400);
+    expect(await rings.first().evaluate((element) => element.style.transform)).toBe(before);
+    await mic(page, "Send order").click();
+    await expect(rings).toHaveCount(0);
+  });
 });

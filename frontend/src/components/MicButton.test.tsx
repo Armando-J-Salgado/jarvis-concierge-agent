@@ -21,6 +21,11 @@ function voiceWith(overrides: Partial<UseVoice> = {}): UseVoice {
   };
 }
 
+/** The classes that paint a surface behind the icon: a border, a fill or a blur (D-115). */
+function surfaceClasses(element: HTMLElement): string[] {
+  return element.className.split(/\s+/).filter((token) => /^(border|bg-|backdrop-)/.test(token));
+}
+
 describe("MicButton", () => {
   it("is 'Talk to Jarvis' at rest, and a click starts the recording", () => {
     const voice = voiceWith();
@@ -137,5 +142,59 @@ describe("MicButton", () => {
     rerender(<MicButton voice={voiceWith({ phase: "listening" })} />);
 
     expect(screen.getByRole("button", { name: "Send order" })).toBe(before);
+  });
+
+  it("is only the icon: no border, fill or blur, at rest, recording and busy", () => {
+    const { rerender } = render(<MicButton voice={voiceWith()} />);
+    const mic = (): HTMLElement => screen.getByRole("button", { name: /Talk to Jarvis|Send order|Transcribing/ });
+    expect(surfaceClasses(mic())).toEqual([]);
+
+    rerender(<MicButton voice={voiceWith({ phase: "listening" })} />);
+    expect(surfaceClasses(mic())).toEqual([]);
+
+    rerender(<MicButton voice={voiceWith({ phase: "transcribing" })} />);
+    expect(surfaceClasses(mic())).toEqual([]);
+  });
+
+  it("draws the microphone icon at about 30 px, with a shadow that keeps it readable", () => {
+    render(<MicButton voice={voiceWith()} />);
+    const icon = screen.getByRole("button", { name: "Talk to Jarvis" }).querySelector("[data-mic-icon]");
+
+    expect(icon?.querySelector("svg")?.getAttribute("width")).toBe("30");
+    expect(icon?.className).toContain("drop-shadow");
+  });
+
+  it("pulses the icon while it is busy, and not at rest", () => {
+    const { rerender } = render(<MicButton voice={voiceWith({ phase: "transcribing" })} />);
+    const busyIcon = screen.getByRole("button", { name: "Transcribing" }).querySelector("[data-mic-icon]");
+    expect(busyIcon?.className).toContain("animate-pulse");
+
+    rerender(<MicButton voice={voiceWith()} />);
+    const restIcon = screen.getByRole("button", { name: "Talk to Jarvis" }).querySelector("[data-mic-icon]");
+    expect(restIcon?.className).not.toContain("animate-pulse");
+  });
+
+  it("has the waves only while it records", () => {
+    const { container, rerender } = render(<MicButton voice={voiceWith()} />);
+    expect(container.querySelector("[data-mic-wave]")).toBeNull();
+
+    rerender(<MicButton voice={voiceWith({ phase: "listening" })} />);
+    expect(container.querySelector("[data-mic-wave]")).not.toBeNull();
+
+    rerender(<MicButton voice={voiceWith({ phase: "idle" })} />);
+    expect(container.querySelector("[data-mic-wave]")).toBeNull();
+  });
+
+  it("keeps ⓧ as the icon alone, without a surface", () => {
+    render(<MicButton voice={voiceWith({ phase: "listening" })} />);
+
+    expect(surfaceClasses(screen.getByRole("button", { name: "Cancel recording" }))).toEqual([]);
+  });
+
+  it("keeps the focus ring on ⓧ and on the microphone", () => {
+    render(<MicButton voice={voiceWith({ phase: "listening" })} />);
+
+    expect(screen.getByRole("button", { name: "Send order" }).className).toContain("focus-visible:ring-2");
+    expect(screen.getByRole("button", { name: "Cancel recording" }).className).toContain("focus-visible:ring-2");
   });
 });
