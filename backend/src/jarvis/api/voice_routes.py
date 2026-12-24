@@ -34,7 +34,8 @@ MAX_WAV_BYTES = 1024 * 1024
 MAX_SPEECH_BODY_BYTES = 8 * 1024
 MAX_TEXT_CHARACTERS = 600
 WAV_MEDIA_TYPE = "audio/wav"
-CONTROL_CATEGORY = "Cc"
+# Control characters, and lone surrogates (they cannot be encoded for the engine).
+REJECTED_CATEGORIES = frozenset({"Cc", "Cs"})
 
 voice_router = APIRouter(dependencies=[Depends(require_token)])
 ServicesDep = Annotated[Services, Depends(get_services)]
@@ -143,7 +144,10 @@ async def _read_capped(request: Request, limit: int) -> bytes:
 
 
 async def _speech_text(request: Request) -> str:
-    """The ``{text}`` body of /voice/speak: 1 to 600 characters, no control characters."""
+    """The ``{text}`` body of /voice/speak: 1 to 600 characters, no control or surrogate characters.
+
+    Anything else is a 400 with the fixed code; the text itself is never echoed.
+    """
     try:
         body = await _read_capped(request, MAX_SPEECH_BODY_BYTES)
     except _BodyTooLargeError:
@@ -151,7 +155,7 @@ async def _speech_text(request: Request) -> str:
     text = _text_of(body)
     if text is None or not 1 <= len(text) <= MAX_TEXT_CHARACTERS or not text.strip():
         raise HTTPException(status_code=400, detail={"code": "invalid_text"})
-    if any(unicodedata.category(char) == CONTROL_CATEGORY for char in text):
+    if any(unicodedata.category(char) in REJECTED_CATEGORIES for char in text):
         raise HTTPException(status_code=400, detail={"code": "invalid_text"})
     return text
 
@@ -160,7 +164,8 @@ def _text_of(body: bytes) -> str | None:
     """The ``text`` of a JSON object with that single key, or None if the body is anything else."""
     try:
         parsed: object = json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Too deep to parse is a malformed body too; the parser's message is never used or logged.
         return None
     if not isinstance(parsed, dict) or set(parsed) != {"text"}:
         return None
