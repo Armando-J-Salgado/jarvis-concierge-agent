@@ -13,7 +13,14 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 from jarvis.store.repositories import ActionStatus, ActionType
 
@@ -41,8 +48,16 @@ Step = Literal["calendar", "mail", "todos", "news", "writing"]
 class StatusPayload(_Strict):
     state: Literal["idle", "queued", "thinking", "acting"]
     position: int | None
-    # Only with ``acting`` from a read or from the daily summary; None everywhere else (v stays 1).
+    # Only with ``acting`` from a read or from the daily summary. Without it the key is left out
+    # of the JSON, so the payloads of every other status stay as they were (v stays 1).
     step: Step | None = None
+
+    @model_serializer(mode="wrap")
+    def _leave_out_empty_step(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("step") is None:
+            data.pop("step", None)
+        return data
 
 
 class TextPayload(_Strict):
