@@ -1,0 +1,20 @@
+# frontend/src/components
+
+Los componentes del dashboard: los paneles, el micrófono, la barra de órdenes y el pie.
+
+- `Dashboard.tsx`: la página. Tres columnas desde `lg`: Actions y News a la izquierda, la esfera en medio y TO-DOs y Dates a la derecha. Los paneles de cada columna se reparten la altura por su contenido (clases `jv-panel-top` y `jv-panel-bottom`, definidas en `src/index.css`, D-116). Pie con la cuota, la cola y "Type an order" (D-112).
+- `Panel.tsx`: el panel de vidrio con su encabezado (título, `meta` y `actions`).
+- `MicButton.tsx`: el micrófono al centro de la esfera (D-103, D-115). Es solo el icono de 30 px, sin borde, fondo ni desenfoque, con una sombra oscura para leerlo sobre las partículas. Mientras graba, muestra `MicWaves` y el icono de enviar. ⓧ cancela o silencia, también solo icono.
+- `MicWaves.tsx`: tres anillos que salen del borde del icono al grabar, en `--jv-primary` y `--jv-secondary`. Cada cuadro lee el volumen con `requestAnimationFrame` y escribe `transform` y `opacity` directamente (sin estado de React). Con movimiento reducido, un anillo fijo cuya opacidad sigue el volumen.
+- `micWaveMath.ts`: la matemática de las ondas (progreso, escala, opacidad y suavizado del nivel), funciones puras.
+- `ActionsPanel.tsx`, `NewsPanel.tsx`, `TodosPanel.tsx`, `DatesPanel.tsx`, con sus tarjetas (`ActionCard`, `TodoCard`) y su modelo en las carpetas `src/todos/`, `src/dates/` y `src/news/`.
+- `CommandBar.tsx`, `ReplyCaption.tsx`, `VoiceToggle.tsx`, `QuotaBar.tsx`, `Sphere.tsx` (respaldo 2D de la esfera), `SummaryView.tsx`, `CleanupView.tsx`.
+
+## Cómo probar
+
+Desde `frontend/`:
+
+- `npx vitest run src/components` (todos los componentes).
+- Micrófono y ondas: `npx vitest run src/components/MicButton.test.tsx src/components/MicWaves.test.tsx src/components/micWaveMath.test.ts`.
+- Paneles: `npx vitest run src/components/Dashboard.test.tsx src/components/Panel.test.tsx`; el reparto de altura se mide en el e2e (`e2e/layout.spec.ts`), porque depende del navegador.
+- De punta a punta: `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 6` (desde la raíz).

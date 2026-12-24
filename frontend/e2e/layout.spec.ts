@@ -1,6 +1,7 @@
 // End-to-end scenarios of the dashboard layout (plan phase 6, § 5, D-106), against the FakeBrain and
 // the seeded data of tests/seed_e2e.py. At 1536×674 the News and Dates panels show whole items, the
 // footer stays compact, nothing overflows sideways, and the accent follows the orb colour.
+import { resolve } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openOrderBar } from "./helpers";
 
@@ -150,5 +151,191 @@ test.describe("narrow screens and fonts (390 px)", () => {
 
     expect(loaded).toEqual({ plex: true, saira: true });
     expect(cspErrors).toEqual([]);
+  });
+});
+
+// The panels share their column by their content (plan phase 6, D-116, § 5). The seeded data is read
+// first, so the lists have their cards; the Actions list may hold a few cards from the scenarios before.
+const ARTIFACTS = resolve(process.cwd(), "..", "tools", "qa-analysis", "artifacts");
+const PANELS = ["Actions", "News", "TO-DOs", "Dates"] as const;
+
+function panelRegion(page: Page, name: (typeof PANELS)[number]): Locator {
+  return page.getByRole("region", { name, exact: true });
+}
+
+async function readSeededPanels(page: Page): Promise<void> {
+  await openDashboard(page);
+  await newsPanel(page).getByRole("button", { name: "Refresh news" }).click();
+  await datesPanel(page).getByRole("button", { name: "Refresh dates" }).click();
+  await panelRegion(page, "TO-DOs").getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(newsPanel(page).getByRole("link").first()).toBeVisible({ timeout: READ_TIMEOUT });
+  await expect(datesPanel(page).getByRole("link", { name: /^Meet:/ }).first()).toBeVisible({ timeout: READ_TIMEOUT });
+  // The TO-DOs cards arrive last: until they are in, their column has not reached its final split.
+  await expect(panelRegion(page, "TO-DOs").locator("li").first()).toBeVisible({ timeout: READ_TIMEOUT });
+  // The layout is settled when two samples in a row give the same heights.
+  let previous = "";
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify((await panelGeometry(page)).panels);
+        const settled = now === previous;
+        previous = now;
+        return settled;
+      },
+      { timeout: READ_TIMEOUT },
+    )
+    .toBe(true);
+}
+
+/** The heights of the four panels, their columns' bottoms and the page's scroll, for one moment. */
+async function panelGeometry(page: Page): Promise<{
+  page: { scrollOverflow: number };
+  panels: Record<string, { top: number; bottom: number; columnBottom: number; listOverflow: number }>;
+}> {
+  return page.evaluate((names) => {
+    const panels: Record<string, { top: number; bottom: number; columnBottom: number; listOverflow: number }> = {};
+    for (const name of names) {
+      const section = document.querySelector(`section[aria-labelledby] h2[title="${name}"]`)?.closest("section");
+      if (!section) {
+        throw new Error(`the ${name} panel is not on the page`);
+      }
+      const list = section.querySelector(".jv-list");
+      const box = section.getBoundingClientRect();
+      panels[name] = {
+        top: box.top,
+        bottom: box.bottom,
+        columnBottom: section.parentElement?.getBoundingClientRect().bottom ?? box.bottom,
+        listOverflow: list === null ? 0 : list.scrollHeight - list.clientHeight,
+      };
+    }
+    return {
+      page: { scrollOverflow: document.documentElement.scrollHeight - document.documentElement.clientHeight },
+      panels,
+    };
+  }, [...PANELS]);
+}
+
+/** Scrolls each list to its end and tells whether its last card lies inside the visible box. */
+async function lastCardsReachable(page: Page): Promise<Record<string, boolean | null>> {
+  return page.evaluate((names) => {
+    const result: Record<string, boolean | null> = {};
+    for (const name of names) {
+      const section = document.querySelector(`section[aria-labelledby] h2[title="${name}"]`)?.closest("section");
+      const list = section?.querySelector<HTMLElement>(".jv-list") ?? null;
+      const cards = list === null ? [] : Array.from(list.querySelectorAll("li"));
+      const last = cards[cards.length - 1];
+      if (list === null || last === undefined) {
+        result[name] = null;
+        continue;
+      }
+      list.scrollTop = list.scrollHeight;
+      const frame = list.getBoundingClientRect();
+      const card = last.getBoundingClientRect();
+      result[name] = card.bottom <= frame.bottom + 0.5 && card.top >= frame.top - 0.5;
+    }
+    return result;
+  }, [...PANELS]);
+}
+
+test.describe("the panels fill their columns by their content (D-116)", () => {
+  test.use({ viewport: { width: 1536, height: 864 } });
+
+  test("at 1536×864 the seeded panels fit: no list scrolls, and each column is full", async ({ page }) => {
+    await readSeededPanels(page);
+
+    const geometry = await panelGeometry(page);
+    expect(geometry.page.scrollOverflow).toBeLessThanOrEqual(0);
+    for (const name of ["News", "Dates", "TO-DOs"]) {
+      expect(geometry.panels[name]?.listOverflow ?? 0, `${name} list`).toBeLessThanOrEqual(0);
+    }
+    for (const name of PANELS) {
+      const panel = geometry.panels[name];
+      expect(panel !== undefined && panel.bottom <= panel.columnBottom + 0.5, `${name} inside its column`).toBe(true);
+    }
+    await page.screenshot({ path: resolve(ARTIFACTS, "p6-panels-1536x864.png") });
+  });
+});
+
+test.describe("the panels at the other heights (D-116)", () => {
+  test("at 1536×674, 1366×600 and 1920×1080, with the bar closed and open: no page scroll, panels inside their columns, last cards reachable", async ({
+    page,
+  }) => {
+    await readSeededPanels(page);
+    const sizes = [
+      { width: 1536, height: 674 },
+      { width: 1366, height: 600 },
+      { width: 1920, height: 1080 },
+    ];
+
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      for (const open of [false, true]) {
+        if (open) {
+          await openOrderBar(page);
+        } else if (await page.getByLabel("Order for Jarvis").isVisible()) {
+          await page.getByRole("button", { name: "Hide", exact: true }).click();
+        }
+        await expect(page.getByRole("button", { name: open ? "Hide" : "Type an order", exact: true })).toBeVisible();
+        const label = `${size.width}×${size.height} bar ${open ? "open" : "closed"}`;
+
+        const geometry = await panelGeometry(page);
+        expect(geometry.page.scrollOverflow, `${label}: page scroll`).toBeLessThanOrEqual(0);
+        for (const name of PANELS) {
+          const panel = geometry.panels[name];
+          expect(panel !== undefined && panel.bottom <= panel.columnBottom + 0.5, `${label}: ${name} in its column`).toBe(
+            true,
+          );
+        }
+        if (size.width === 1536 && size.height === 674 && !open) {
+          // Before the lists scroll to their ends: the capture shows the layout as it is at rest.
+          await page.screenshot({ path: resolve(ARTIFACTS, "p6-panels-1536x674.png") });
+        }
+        const reachable = await lastCardsReachable(page);
+        for (const [name, ok] of Object.entries(reachable)) {
+          expect(ok, `${label}: last card of ${name}`).not.toBe(false);
+        }
+      }
+    }
+  });
+
+  test("opening and closing the bar gives back the same panel sizes", async ({ page }) => {
+    await page.setViewportSize({ width: 1536, height: 674 });
+    await readSeededPanels(page);
+    const before = await panelGeometry(page);
+
+    await openOrderBar(page);
+    await page.getByRole("button", { name: "Hide", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Type an order", exact: true })).toBeVisible();
+
+    const after = await panelGeometry(page);
+    for (const name of PANELS) {
+      expect(Math.abs((after.panels[name]?.bottom ?? 0) - (before.panels[name]?.bottom ?? 0)), name).toBeLessThanOrEqual(1);
+      expect(Math.abs((after.panels[name]?.top ?? 0) - (before.panels[name]?.top ?? 0)), name).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test("without WebGL (the 2D sphere) the panels keep the same fit at 1536×674", async ({ page }) => {
+    await page.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+        configurable: true,
+        value: function getContext(this: HTMLCanvasElement, kind: string, options?: unknown) {
+          if (kind.startsWith("webgl") || kind === "experimental-webgl") {
+            return null;
+          }
+          return original.call(this, kind, options);
+        },
+      });
+    });
+    await page.setViewportSize({ width: 1536, height: 674 });
+    await readSeededPanels(page);
+    await expect(page.locator("[data-renderer]")).toHaveAttribute("data-renderer", "2d");
+
+    const geometry = await panelGeometry(page);
+    expect(geometry.page.scrollOverflow).toBeLessThanOrEqual(0);
+    for (const name of PANELS) {
+      const panel = geometry.panels[name];
+      expect(panel !== undefined && panel.bottom <= panel.columnBottom + 0.5, `${name} inside its column`).toBe(true);
+    }
   });
 });

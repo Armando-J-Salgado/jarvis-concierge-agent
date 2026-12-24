@@ -33,7 +33,7 @@ powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 5
 - `-Headed` (solo e2e) muestra el navegador; por defecto corre sin ventana.
 - Códigos de salida previstos: `0` todo verde, `1` hay fallas, `2` entorno no listo (falta Node, uv, Python 3.12, navegadores de Playwright o dependencias del backend).
 
-`run-integration.ps1` para las fases 1 a 6 corre todas las pruebas con el marcador `integration` del backend (`uv run pytest -m integration` desde `backend/`), también las de las fases anteriores: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para la fase 0 imprime `no integration tests for phase 0` y sale con `0`. `run-e2e.ps1` para las fases 2 a 5 corre `frontend/e2e` (Playwright, Chromium). Para las demás fases imprime `no e2e tests for phase <n>` y sale con `0`. Sus pasos:
+`run-integration.ps1` para las fases 1 a 6 corre todas las pruebas con el marcador `integration` del backend (`uv run pytest -m integration` desde `backend/`), también las de las fases anteriores: sale `0` si pasan, `1` si fallan y `2` si falta `uv` o la carpeta `backend/`. Para la fase 0 imprime `no integration tests for phase 0` y sale con `0`. `run-e2e.ps1` para las fases 2 a 6 corre `frontend/e2e` (Playwright, Chromium). Para las demás fases imprime `no e2e tests for phase <n>` y sale con `0`. Sus pasos:
 
 1. Comprueba uv, Node, el paquete `@playwright/test` (`npm ci`) y Chromium (`npx playwright install chromium`); si falta algo, sale con `2`.
 2. Reconstruye `frontend/dist` si falta o es más viejo que `frontend/src`.

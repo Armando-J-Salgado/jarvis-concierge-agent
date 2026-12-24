@@ -85,7 +85,7 @@ Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos
 - El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
 | `GET /voice` | sí | Estado de la voz: `{status, reason, voice, speed}`; `status` es `loading`, `ready` o `unavailable`. Nunca carga nada (ver "Voz") |
 | `POST /voice/transcribe` (`audio/wav`) | sí | WAV de hasta 30 s y 1 MiB → `200 {text}`. `413 audio_too_large`, `400 invalid_audio`, `503 voice_not_ready` con `status` |
-| `POST /voice/speak` `{text}` | sí | Texto de 1 a 600 caracteres → `200 audio/wav` (24 kHz). `400 invalid_text`, `503 voice_not_ready` con `status` |
+| `POST /voice/speak` `{text}` | sí | Texto de 1 a 600 caracteres, sin caracteres de control ni sustitutos sueltos → `200 audio/wav` (24 kHz). `400 invalid_text` (también un cuerpo que no es `{text}` o un JSON demasiado anidado), `503 voice_not_ready` con `status` |
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
 
 `GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.

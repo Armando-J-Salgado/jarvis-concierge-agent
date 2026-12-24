@@ -226,6 +226,38 @@ async def test_a_malformed_speech_body_is_400(
     assert response.json() == {"detail": {"code": "invalid_text"}}
 
 
+async def test_a_lone_surrogate_in_the_speech_text_is_400_and_does_not_echo_it(
+    running: tuple[FastAPI, httpx.AsyncClient],
+) -> None:
+    app, client = running
+
+    response = await client.post(
+        "/voice/speak",
+        content=b'{"text": "lone \\ud800 surrogate"}',
+        headers={**_auth(app), "content-type": "application/json"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": {"code": "invalid_text"}}
+    assert "surrogate" not in response.text
+
+
+async def test_a_deeply_nested_speech_body_is_400_and_does_not_echo_it(
+    running: tuple[FastAPI, httpx.AsyncClient],
+) -> None:
+    app, client = running
+
+    response = await client.post(
+        "/voice/speak",
+        content=b"[" * 8000,
+        headers={**_auth(app), "content-type": "application/json"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": {"code": "invalid_text"}}
+    assert "[[[" not in response.text
+
+
 async def test_an_oversized_speech_body_is_400_without_being_read_whole(
     running: tuple[FastAPI, httpx.AsyncClient],
 ) -> None:

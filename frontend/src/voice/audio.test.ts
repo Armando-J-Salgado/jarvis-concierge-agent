@@ -103,3 +103,68 @@ describe("createVoiceAudio", () => {
     expect(createVoiceAudio().level()).toBe(0);
   });
 });
+
+describe("startCapture and the capture worklet", () => {
+  let addModule: (url: string) => Promise<void>;
+
+  beforeEach(() => {
+    class WorkletContext {
+      static created = 0;
+      readonly destination = {};
+      readonly sampleRate = 48000;
+      readonly audioWorklet: { addModule: (url: string) => Promise<void> };
+
+      constructor() {
+        WorkletContext.created += 1;
+        this.audioWorklet = { addModule: (url: string) => addModule(url) };
+      }
+
+      createAnalyser() {
+        return { fftSize: 0, connect: () => undefined, disconnect: () => undefined, getFloatTimeDomainData: () => undefined };
+      }
+
+      createMediaStreamSource() {
+        return { connect: () => undefined, disconnect: () => undefined };
+      }
+
+      createGain() {
+        return { gain: { value: 1 }, connect: () => undefined, disconnect: () => undefined };
+      }
+    }
+    class FakeWorkletNode {
+      readonly port: { onmessage: unknown } = { onmessage: null };
+      connect(): void {
+        return undefined;
+      }
+      disconnect(): void {
+        return undefined;
+      }
+    }
+    vi.stubGlobal("AudioContext", WorkletContext);
+    vi.stubGlobal("AudioWorkletNode", FakeWorkletNode);
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) } });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for the worklet again after a load that failed, instead of keeping the failure", async () => {
+    addModule = vi.fn<(url: string) => Promise<void>>().mockRejectedValueOnce(new Error("load failed")).mockResolvedValue(undefined);
+    const audio = createVoiceAudio();
+
+    await expect(audio.startCapture()).rejects.toThrow("load failed");
+    await expect(audio.startCapture()).resolves.toBeDefined();
+
+    expect(addModule).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares one load between two captures started at once", async () => {
+    addModule = vi.fn<(url: string) => Promise<void>>().mockResolvedValue(undefined);
+    const audio = createVoiceAudio();
+
+    await Promise.all([audio.startCapture(), audio.startCapture()]);
+
+    expect(addModule).toHaveBeenCalledTimes(1);
+  });
+});

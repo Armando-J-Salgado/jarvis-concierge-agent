@@ -700,3 +700,45 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-112 · La barra para escribir está oculta hasta que se pide
 2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-021
 - Decisión: El dashboard abre sin la barra. Se muestra con el botón "Type an order" o la tecla `/`, y se oculta con "Hide" o `Esc`. Sigue abierta entre órdenes hasta que se oculta. La barra de cuota queda siempre visible.
+
+### D-113 · Latencia y disco de la voz; se queda Whisper `small`
+2026-12-23 · Decidió: Claude (según D-104) · Estado: vigente
+- Medición en esta PC (CPU, sin GPU), con una orden corta en inglés dicha por una voz sintética:
+
+| Qué | Resultado |
+| --- | --- |
+| Transcribir (en el dashboard, 3 pasadas) | 3.6 a 4.2 s |
+| Sintetizar la primera frase | 1.6 a 2.4 s |
+| Desde enviar hasta oír la primera frase, sin contar al cerebro real | 5.4 a 6.8 s |
+| Cargar los modelos al arrancar | 5 a 7 s |
+| Disco de `models/` en uso | 802 MB (`whisper-small` 464, `kokoro` 338) |
+
+- Con el cerebro real (Reviewer, staging, órdenes de solo lectura), desde enviar hasta oír la primera frase: 5.7 a 6.6 s con la sesión ya iniciada y 12 s en la primera orden tras arrancar. Hubo picos sin causa determinada, con poca memoria libre en la PC. Detalle en `tools/qa-analysis/reports/phase6-2026-12-23.md`.
+
+- Comparación (`scripts/voice_eval.py`, 5 frases):
+
+| Modelo | WER medio | Frases exactas | Latencia media |
+| --- | --- | --- | --- |
+| `small` | 0.000 | 5 de 5 | 2.82 s |
+| `small.en` | 0.040 | 4 de 5 | 2.76 s |
+
+- Decisión: se queda `small`. `small.en` no transcribe mejor y su ventaja (0.06 s) no se nota. La carpeta `models/whisper-small-en/` (464 MB) no se usa y se puede borrar.
+
+### D-114 · Grabar una orden silencia también el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-100
+- Decisión: Si el resumen termina mientras el usuario graba o dicta una orden, no se lee en voz alta, ni después. Queda en pantalla y en "View summary".
+
+### D-115 · El micrófono es solo el icono, con ondas al hablar
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-105, D-107
+- Contexto: Al usuario no le gusta el círculo con contorno y relleno sombreado sobre la esfera.
+- Decisión:
+  - Sobre la esfera se ve solo el icono, sin contorno, relleno ni desenfoque, en todos los estados. El núcleo de la esfera 3D deja de ser un disco con borde brillante (Fresnel, D-105) y queda como un resplandor difuso. Una sombra suave detrás del trazo lo mantiene legible sobre las partículas. El área de clic sigue siendo de 56 px.
+  - Mientras se graba, del icono salen ondas con los colores de la esfera (`--jv-primary` y `--jv-secondary`), más grandes y visibles cuanto más fuerte se habla.
+  - ⓧ sigue el mismo estilo: solo el icono.
+  - El anillo de foco se mantiene, solo al navegar con teclado (accesibilidad).
+  - Con `prefers-reduced-motion`, las ondas son un anillo fijo cuya opacidad sigue el volumen.
+
+### D-116 · Los paneles se reparten la altura según su contenido
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-106
+- Contexto: El reparto fijo 3:2 hacía aparecer scroll en un panel aunque al otro le sobrara espacio.
+- Decisión: En pantallas anchas, cada columna reparte la altura según el contenido de sus dos paneles. Si los dos caben, ninguno tiene scroll y la columna se llena en proporción 3:2. Si no caben, solo entonces hay scroll dentro de la lista, y cada panel conserva un mínimo de la columna: 45 % el de arriba y 38 % el de abajo. La página nunca tiene scroll vertical.

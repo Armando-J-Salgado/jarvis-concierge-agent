@@ -233,14 +233,14 @@ export function Dashboard({ audio }: DashboardProps = {}) {
 
         {/* Wireframe (docs/Wireframe/Dashboard.drawio.png): the tall panels on top, the short ones below (3:2, D-106). */}
         <div className="flex min-h-0 flex-col gap-3.5 lg:col-start-1 lg:row-start-1">
-          <ActionsPanel className="min-h-0 flex-[3]" />
-          <NewsPanel className="min-h-0 flex-[2]" />
+          <ActionsPanel className="jv-panel-top" />
+          <NewsPanel className="jv-panel-bottom" />
         </div>
 
 
         <div className="flex min-h-0 flex-col gap-3.5 lg:col-start-3 lg:row-start-1">
-          <TodosPanel className="min-h-0 flex-[3]" />
-          <DatesPanel className="min-h-0 flex-[2]" />
+          <TodosPanel className="jv-panel-top" />
+          <DatesPanel className="jv-panel-bottom" />
         </div>
       </main>
 

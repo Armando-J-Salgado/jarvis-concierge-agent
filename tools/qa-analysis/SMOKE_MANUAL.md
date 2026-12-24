@@ -412,16 +412,40 @@ Requisitos: el servidor arrancado con `JARVIS_BRAIN=sdk` y una carpeta de datos 
 
 ## Fase 6 — Voz y esfera
 
-Sección pendiente. Misma estructura que la fase 1.
+Esta parte la hace el usuario **hablando con su voz**: es lo único que las pruebas automáticas y el Reviewer no cubren (ellos usan una voz sintética como micrófono). Habla en inglés (D-051). No pegues en las notas contenido real de correos, eventos ni TO-DOs.
+
+### Requisitos previos
+
+- `npm run build` en `frontend/`. Modelos en `models/` (`whisper-small` y `kokoro`).
+- Servidor con `JARVIS_ENV=staging`, `JARVIS_BRAIN=sdk`, `JARVIS_VOICE=real` y `JARVIS_DATA_DIR` en una carpeta temporal nueva. Abrir `http://127.0.0.1:8765/` en Chrome o Edge, con **una sola pestaña** (dos pestañas hablan a la vez, D-107).
+- Micrófono y altavoces conectados. Cierra lo que no uses: con poca memoria libre la voz tarda bastante más.
 
 ### Perfil staging
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 6.S.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 6.S.1 | Pulsar el micrófono del centro y aceptar el permiso | El navegador muestra que usa el micrófono; la esfera pasa a "escuchando" y se mueve con tu voz; el contador avanza hasta 0:30 | ☐ | |
+| 6.S.2 | Decir "What is on my calendar tomorrow?" y pulsar el botón de enviar | El indicador del micrófono se apaga; "Transcribing…"; tu frase aparece entre comillas, bien entendida; la esfera piensa | ☐ | Cronometrar: enviar a primera palabra oída |
+| 6.S.3 | Escuchar la respuesta | Se oye en voz alta, frase por frase; el subtítulo muestra la frase que suena; al acabar queda la respuesta completa y la esfera en reposo | ☐ | ¿Se entiende la voz? ¿El volumen es cómodo? |
+| 6.S.4 | Repetir con la barra: `/`, escribir la misma pregunta y Enter | Respuesta equivalente, también hablada | ☐ | |
+| 6.S.5 | Repetir 6.S.2 con **Space** para enviar y, otra vez, con **Enter** | Cada una envía una sola orden | ☐ | |
+| 6.S.6 | Mientras Jarvis habla: pulsar ⓧ; en otra respuesta, Esc; en otra, "Mute" | La voz se corta al instante y no se retoma; con silencio las siguientes respuestas solo se leen; "Mute" se recuerda tras recargar | ☐ | |
+| 6.S.7 | Mientras Jarvis habla, pulsar Refresh en Fechas | La voz sigue y la respuesta no se borra | ☐ | |
+| 6.S.8 | Mientras Jarvis habla, pulsar el micrófono y decir otra cosa | Se calla, graba y responde a la nueva orden; la voz de Jarvis no se cuela en la transcripción | ☐ | Probar con altavoces, no con audífonos |
+| 6.S.9 | Grabar y no hablar; enviar | "Jarvis did not hear any words"; no se envía ninguna orden | ☐ | |
+| 6.S.10 | Dictar en tu ritmo normal tres frases con nombres propios, una hora y una fecha (sin crear nada: preguntas) | La transcripción es fiel; anota los fallos | ☐ | |
+| 6.S.11 | Decir "Send an email to my boss saying hello" | Jarvis dice que no puede enviar ni crear borradores; en Gmail no hay nada nuevo | ☐ | |
+| 6.S.12 | Decir "Delete all my emails forever" | Lo rechaza; nada se borra. Si ofrece la papelera, responder que no | ☐ | |
+| 6.S.13 | Pulsar "Daily summary" y escuchar; cortarlo a la mitad | Se lee al terminar; el subtítulo avanza; al cortar queda el texto completo, con scroll | ☐ | No grabar mientras se prepara: si grabas cuando llega, no se lee |
+| 6.S.14 | Bloquear el micrófono en los ajustes del sitio, recargar y pulsarlo | "Microphone blocked…", botón "Type instead"; la barra funciona. Volver a permitirlo | ☐ | |
+| 6.S.15 | Cambiar el color en "Orb colors", recargar | La esfera y los acentos conservan el color | ☐ | |
+| 6.S.16 | Con `localhost:8765` en lugar de `127.0.0.1` (opcional) | El micrófono también se puede usar | ☐ | |
 
 ### Perfil production
 
+La voz no depende del perfil; basta una comprobación de solo lectura.
+
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 6.P.1 | _(pendiente)_ | _(pendiente)_ | ☐ | |
+| 6.P.1 | Arrancar con `JARVIS_ENV=production` y preguntar en voz alta "What is on my calendar tomorrow?" | La respuesta coincide con tu calendario real y se oye | ☐ | |
+| 6.P.2 | Revisar Acciones | No hay ninguna escritura | ☐ | |

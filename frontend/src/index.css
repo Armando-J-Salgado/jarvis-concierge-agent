@@ -42,3 +42,19 @@ body {
 input[type="checkbox"] {
   accent-color: var(--jv-accent);
 }
+
+/* The two panels of each column share its height by their content (D-116), from lg on. Each one
+   starts at the height of its content and the free height is shared 3:2 (top and bottom). When both
+   do not fit, they shrink, but never under 45 % (top) and 38 % (bottom) of the column: then the
+   list in the panel scrolls. The column itself never scrolls. Narrow screens keep the natural height. */
+@media (min-width: 64rem) {
+  .jv-panel-top {
+    flex: 3 1 auto;
+    min-height: 45%;
+  }
+
+  .jv-panel-bottom {
+    flex: 2 1 auto;
+    min-height: 38%;
+  }
+}

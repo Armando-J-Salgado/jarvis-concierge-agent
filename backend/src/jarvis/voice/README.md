@@ -2,7 +2,7 @@
 
 La voz de Jarvis, local y sin PyTorch (D-035): oír con faster-whisper (`small`, int8, CPU) y hablar con kokoro-onnx (`am_liam`, inglés, D-051). Los modelos se cargan una vez, en segundo plano, al arrancar el servidor. Nada de esto guarda audio en disco ni escribe texto o audio en los logs.
 
-**Estado:** feature 1 de la fase 6. Están los motores, el servicio con estados, la API (`/voice`, `/voice/transcribe`, `/voice/speak`) y `voz.yaml`. El micrófono y la reproducción están en el frontend (features 2 y 3).
+**Estado:** completo en la fase 6. Están los motores, el servicio con estados, la API (`/voice`, `/voice/transcribe`, `/voice/speak`) y `voz.yaml`. El micrófono, la reproducción y la esfera están en el frontend (`frontend/src/voice/` y `frontend/src/components/`).
 
 ## Archivos clave
 
@@ -19,7 +19,7 @@ La API vive en `jarvis/api/voice_routes.py` (ver `api/README.md`). La configurac
 | --- | --- |
 | `GET /voice` | `{status, reason, voice, speed}`. Nunca carga nada |
 | `POST /voice/transcribe` (`audio/wav`) | WAV → `{text}`. Máx. 1 MiB (se lee en streaming con tope), 30 s |
-| `POST /voice/speak` `{text}` | texto → `audio/wav` (PCM16, 24 kHz). Texto de 1 a 600 caracteres, sin caracteres de control |
+| `POST /voice/speak` `{text}` | texto → `audio/wav` (PCM16, 24 kHz). Texto de 1 a 600 caracteres, sin caracteres de control (`Cc`) ni sustitutos sueltos (`Cs`). Un cuerpo que no es `{text}`, o un JSON demasiado anidado, también es `400 invalid_text` |
 
 Errores (cuerpo fijo, nunca el contenido enviado): `413 {"detail": {"code": "audio_too_large"}}`, `400 {"detail": {"code": "invalid_audio"}}`, `400 {"detail": {"code": "invalid_text"}}`, `503 {"detail": {"code": "voice_not_ready", "status": "loading" | "unavailable"}}`, `500 {"detail": {"code": "voice_error"}}` (el servidor sigue; el siguiente pedido funciona). Todas piden el token (`401` sin él).
 
