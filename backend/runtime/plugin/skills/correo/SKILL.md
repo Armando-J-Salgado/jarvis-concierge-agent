@@ -14,8 +14,10 @@ doubtful mail alone. The doubtful mail becomes questions in Actions, which the u
 - For "clean up my inbox", "triage my email" or a similar order, call `mcp__jarvis__mail_triage`.
   Leave out `days` unless `mcp__jarvis__mail_read` says there is no triage yet (`status` is
   `no_baseline`) and the user asked for the last few days; then pass `days`, for example 7.
-- The triage runs after this order, in the queue. Say it is on its way and that the panel will
-  update. Do not wait for it, and do not say what it did before the result exists.
+- The triage runs now and the order waits for it. When you call `mcp__jarvis__mail_triage`, end
+  your turn without answering. You are asked again with the result; then report it as below.
+  If you are asked again and the text says the triage failed or did not finish in time, say so
+  and say that nothing more is known yet. Do not say what the triage did before its result exists.
 
 ## Reporting what came in
 

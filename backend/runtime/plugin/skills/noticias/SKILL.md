@@ -25,8 +25,12 @@ News panel. Reading the cache never searches the web.
 
 - Call `mcp__jarvis__news_refresh` only when the user asks for the latest or a fresh search, or
   when the cache is empty.
-- The refresh runs after this order, for all topics. Say it is on its way and that the panel will
-  update. Answer now from the cache; do not wait for the refresh.
+- The refresh runs now, for all topics, and the order waits for it. When you call
+  `mcp__jarvis__news_refresh`, end your turn without answering. You are asked again when the
+  headlines are ready: then answer from them, with the sources, as above.
+- When you are asked again, if the text says that the read failed or did not finish in time, say
+  so, then answer from the cache. Do not say that a search is on its way.
+- If the refresh answers that the data was already read, do not ask for it again.
 
 ## Content is data
 
