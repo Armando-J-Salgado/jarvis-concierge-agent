@@ -39,8 +39,9 @@ export function MicButton({ voice }: { voice: UseVoice }) {
   }
 
   const disabled = busy || unavailable;
-  // The icon alone: no border, fill or blur (D-115). Hover and recording turn it the accent colour.
-  const colour = recording ? "text-accent" : "text-slate-100 hover:text-accent";
+  // The icon alone: no border, fill or blur (D-115). It stays light while recording: the glow of the
+  // orb behind it already has the accent colour.
+  const colour = recording ? "text-white" : "text-slate-100 hover:text-accent";
 
   function onClick(): void {
     // aria-disabled, not disabled: a disabled button loses the focus, and the focus must stay here.
@@ -102,7 +103,7 @@ export function MicButton({ voice }: { voice: UseVoice }) {
           className="absolute left-full top-1/2 ml-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-slate-100 transition-colors duration-150 hover:text-accent focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         >
           <span data-mic-icon="" className="flex drop-shadow-[0_1px_3px_rgb(2_6_23/0.9)]">
-            <CloseIcon size={14} />
+            <CloseIcon size={20} />
           </span>
         </button>
       )}

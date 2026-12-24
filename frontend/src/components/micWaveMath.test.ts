@@ -43,12 +43,13 @@ describe("ringScale", () => {
 });
 
 describe("ringOpacity", () => {
-  it("is invisible at birth and at the end, and barely visible in silence", () => {
+  it("is invisible at birth and at the end, and faint, but seen, in silence", () => {
     expect(ringOpacity(0, 0)).toBeCloseTo(0);
     expect(ringOpacity(1, 0)).toBeCloseTo(0);
     const peak = Math.max(...Array.from({ length: 101 }, (_, step) => ringOpacity(step / 100, 0)));
-    expect(peak).toBeGreaterThan(0);
-    expect(peak).toBeLessThanOrEqual(0.15);
+    const loud = Math.max(...Array.from({ length: 101 }, (_, step) => ringOpacity(step / 100, 1)));
+    expect(peak).toBeGreaterThanOrEqual(0.2);
+    expect(peak).toBeLessThan(loud / 2);
   });
 
   it("is more opaque with more volume", () => {

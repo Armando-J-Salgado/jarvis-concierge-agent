@@ -59,11 +59,16 @@ describe("MicWaves", () => {
 
     const ring = container.querySelector<HTMLElement>("[data-mic-wave]");
     expect(ring?.style.transform).toMatch(/^scale\(/);
-    expect(Number(ring?.style.opacity)).toBeGreaterThan(0);
+    const loud = Number(ring?.style.opacity);
+    expect(loud).toBeGreaterThan(0);
 
+    // The same moment of the next turn (1.8 s later), now in silence.
     level = 0;
-    runFrame(1200);
-    expect(Number(ring?.style.opacity)).toBeLessThan(0.2);
+    for (let now = 1200; now <= 2900; now += 100) {
+      runFrame(now);
+    }
+    expect(Number(ring?.style.opacity)).toBeGreaterThan(0);
+    expect(Number(ring?.style.opacity)).toBeLessThan(loud);
   });
 
   it("keeps one frame request running, and cancels it when it unmounts", () => {

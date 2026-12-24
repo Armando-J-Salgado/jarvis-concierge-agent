@@ -9,8 +9,6 @@ import { filamentSegments, fibonacciSphere, orbitSpecs, particleSeeds, particleS
 import { PARTICLE_COUNT, type OrbQuality } from "./quality";
 import { frameValues, type SimState } from "./simulation";
 import {
-  CORE_FRAG,
-  CORE_VERT,
   FILAMENT_FRAG,
   FILAMENT_VERT,
   HALO_FRAG,
@@ -48,7 +46,6 @@ const RINGS: readonly {
   { radius: 1.26, width: 0.012, dashes: 90, coverage: 0.8, alpha: 0.6, color: "primary", tiltX: 1.35, tiltY: 0.7 },
 ];
 const TRAIL_POINTS = 5;
-const CORE_RADIUS = 0.26;
 const HALO_SIZE = 2.4;
 const RIPPLE_SIZE = 3.2;
 const SPIN_TILT = 0.3;
@@ -106,14 +103,8 @@ export class OrbRig {
     uSecondary: { value: new THREE.Vector3() },
     uCore: { value: new THREE.Vector3() },
   };
-  private readonly coreUniforms = {
-    uPrimary: { value: new THREE.Vector3() },
-    uCore: { value: new THREE.Vector3() },
-    uAlpha: { value: 1 },
-  };
   private readonly haloUniforms = {
     uPrimary: { value: new THREE.Vector3() },
-    uCore: { value: new THREE.Vector3() },
     uAlpha: { value: 1 },
     uScale: { value: 1 },
   };
@@ -138,7 +129,6 @@ export class OrbRig {
 
   private readonly particles: THREE.Points;
   private readonly rings: THREE.Mesh[] = [];
-  private readonly core: THREE.Mesh;
   private readonly halo: THREE.Mesh;
   private readonly ripples: THREE.Mesh;
 
@@ -224,9 +214,7 @@ export class OrbRig {
     }
     this.root.add(this.ringGroup);
 
-    // Core: a fresnel sphere, and a halo behind it.
-    this.core = new THREE.Mesh(this.geometry(new THREE.SphereGeometry(CORE_RADIUS, 48, 32)), this.material(CORE_VERT, CORE_FRAG, this.coreUniforms));
-    this.root.add(this.core);
+    // Core: only a soft halo, with no disc behind the microphone icon (D-115).
     this.halo = new THREE.Mesh(
       this.geometry(new THREE.PlaneGeometry(HALO_SIZE, HALO_SIZE)),
       this.material(HALO_VERT, HALO_FRAG, this.haloUniforms),
@@ -280,10 +268,7 @@ export class OrbRig {
     this.particleUniforms.uPrimary.value.copy(colors.primary);
     this.particleUniforms.uSecondary.value.copy(colors.secondary);
     this.particleUniforms.uCore.value.copy(core);
-    this.coreUniforms.uPrimary.value.copy(colors.primary);
-    this.coreUniforms.uCore.value.copy(core);
     this.haloUniforms.uPrimary.value.copy(colors.primary);
-    this.haloUniforms.uCore.value.copy(core);
     RINGS.forEach((ring, i) => {
       this.ringUniforms[i]?.uColor.value.copy(colors[ring.color]);
     });
@@ -300,7 +285,6 @@ export class OrbRig {
     this.spin.scale.setScalar(values.sphereScale);
     this.ringGroup.scale.setScalar(values.sphereScale);
     this.ringGroup.rotation.set(0, 0, values.precession);
-    this.core.scale.setScalar(values.coreScale);
 
     this.particleUniforms.uTime.value = sim.phases.time;
     this.particleUniforms.uBrightness.value = values.brightness;
@@ -309,7 +293,6 @@ export class OrbRig {
     this.particleUniforms.uJitter.value = values.jitter;
     this.particleUniforms.uJitterPhase.value = values.jitterPhase;
 
-    this.coreUniforms.uAlpha.value = 0.9 * values.brightness;
     this.haloUniforms.uAlpha.value = values.brightness;
     this.haloUniforms.uScale.value = values.coreScale;
 

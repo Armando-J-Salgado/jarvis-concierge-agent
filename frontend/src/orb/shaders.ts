@@ -1,5 +1,5 @@
 /**
- * The GLSL of the orb (plan § 5). Written for this project: the dashes, the fresnel core, the
+ * The GLSL of the orb (plan § 5). Written for this project: the dashes, the soft core, the
  * pointer push, the jitter and the ripples are computed here, from uniforms, with no textures.
  * Phases arrive accumulated from the simulation; the shaders never multiply time by a speed.
  */
@@ -51,36 +51,9 @@ void main() {
 }
 `;
 
-/** The core: a sphere lit by a fresnel term, from the primary colour at the centre to the core colour at the rim. */
-export const CORE_VERT = /* glsl */ `
-varying vec3 vNormal;
-varying vec3 vViewDir;
-
-void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vNormal = normalize(normalMatrix * normal);
-  vViewDir = normalize(-mv.xyz);
-  gl_Position = projectionMatrix * mv;
-}
-`;
-
-export const CORE_FRAG = /* glsl */ `
-uniform vec3 uPrimary;
-uniform vec3 uCore;
-uniform float uAlpha;
-varying vec3 vNormal;
-varying vec3 vViewDir;
-
-void main() {
-  float fresnel = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewDir))), 2.4);
-  vec3 color = mix(uPrimary, uCore, fresnel);
-  gl_FragColor = vec4(color, uAlpha * (0.10 + 0.90 * fresnel));
-}
-`;
-
 /**
- * The halo: a quad facing the camera. Inside, a bright point in the core colour; around it, a
- * primary glow and a wide falloff. Radii are in sphere units; `uScale` is the core scale.
+ * The core: a quad facing the camera with a soft primary glow and a wide falloff. It has no disc and
+ * no edge, so that only the microphone icon is seen at the centre (D-115). Radii are in sphere units.
  */
 export const HALO_VERT = /* glsl */ `
 varying vec2 vLocal;
@@ -93,7 +66,6 @@ void main() {
 
 export const HALO_FRAG = /* glsl */ `
 uniform vec3 uPrimary;
-uniform vec3 uCore;
 uniform float uAlpha;
 uniform float uScale;
 varying vec2 vLocal;
@@ -102,8 +74,7 @@ void main() {
   float r = length(vLocal);
   float wide = pow(clamp(1.0 - r / 1.2, 0.0, 1.0), 2.2);
   float glow = exp(-pow(r / (0.34 * uScale), 2.0));
-  float point = exp(-pow(r / (0.055 * uScale), 2.0));
-  vec3 color = uPrimary * (0.38 * glow + 0.16 * wide) * uAlpha + uCore * point * uAlpha;
+  vec3 color = uPrimary * (0.38 * glow + 0.16 * wide) * uAlpha;
   gl_FragColor = vec4(color, 1.0);
 }
 `;

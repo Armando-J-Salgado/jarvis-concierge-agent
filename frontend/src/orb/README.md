@@ -13,7 +13,7 @@ La esfera de Jarvis (plan fase 6 § 5, D-101 a D-105): una esfera 3D de partícu
 - `state`: `idle`, `listening`, `thinking` o `speaking`. `orbStateFromStatus` convierte el estado del dashboard (`queued`, `thinking` y `acting` piensan; el resto, reposo).
 - `palette`: dos colores `#rrggbb` (`primary`, `secondary`). Lo guarda `usePalette()`.
 - `getLevel?`: función que devuelve 0 a 1 (volumen del micrófono o amplitud del audio). Se lee en cada cuadro; React no se vuelve a renderizar por ella. Fuera de rango o NaN: se limita a [0, 1] o vale 0.
-- `center?`: hueco centrado sobre el núcleo. Hoy el dashboard no pasa nada; la feature 3 pone ahí el botón del micrófono.
+- `center?`: hueco centrado sobre el núcleo. El dashboard pone ahí el botón del micrófono.
 - `forceReduced?`, `forceFallback?`: solo para la vista previa.
 
 El contenedor lleva `data-state` y `data-renderer="3d" | "2d"`. El canvas va con `aria-hidden`; un texto oculto con `aria-live="polite"` dice "Jarvis is idle", "listening", "thinking" o "speaking".
@@ -24,8 +24,8 @@ El contenedor lleva `data-state` y `data-renderer="3d" | "2d"`. El canvas va con
 | --- | --- |
 | `Orb.tsx` | Elige 3D o 2D, carga la escena con `React.lazy` (chunk aparte), error boundary, anuncio del estado, hueco `center`. |
 | `OrbScene.tsx` | Canvas de r3f: `frameloop="demand"`, DPR 1 a 2, cámara fov 45 en z 3.75 (más lejos si el aspecto es < 1), bucle propio de `requestAnimationFrame` con `nextFrame` (60 cuadros por segundo, 15 en reduced motion; pausa con `document.hidden`), calidad y pérdida de contexto. |
-| `rig.ts` | Los objetos de three.js (partículas, anillos en su grupo propio sin giro, órbita, filamentos, núcleo, halo, ondas). Se crean una vez por calidad; por cuadro solo cambian uniforms y transformaciones. Libera geometrías y materiales. |
-| `shaders.ts` | El GLSL propio: partículas con profundidad, temblor al hablar y apartamiento del cursor; núcleo Fresnel; halo con punto interior; anillos en arcos o guiones por ángulo (cobertura); órbita con nodo y estelas; filamentos titilantes; ondas. |
+| `rig.ts` | Los objetos de three.js (partículas, anillos en su grupo propio sin giro, órbita, filamentos, halo, ondas). Se crean una vez por calidad; por cuadro solo cambian uniforms y transformaciones. Libera geometrías y materiales. |
+| `shaders.ts` | El GLSL propio: partículas con profundidad, temblor al hablar y apartamiento del cursor; halo difuso en el centro, sin disco ni borde, para que se vea solo el icono del micrófono (D-115); anillos en arcos o guiones por ángulo (cobertura); órbita con nodo y estelas; filamentos titilantes; ondas. |
 | `simulation.ts` | Un cuadro de la animación como datos puros: transición de estados, fases acumuladas, nivel suavizado, cursor, ondas y los valores de cada cuadro. |
 | `states.ts` | Los estados y sus destinos (tabla de § 5), `targetFor` (reduced motion), `approach` (`1 - exp(-5 dt)`), `clampLevel`, `clampDt` (0.05 s), `smoothLevel` (subida 18, bajada 7). |
 | `particles.ts` | Fibonacci sobre la esfera con semilla fija (sin `Math.random`), variación radial de ±5 % y desplazamiento angular de hasta 0.6 de la distancia media; tamaño por semilla (1.4 a 2.6 px, 8 % brillantes de 4 a 5 px); órbitas con inclinación ±1.3 y nodo; filamentos. |
@@ -51,7 +51,7 @@ Las transiciones son suaves y todas las fases se acumulan: cambiar de estado no 
 
 ## Reduced motion
 
-Giro y anillos a una décima, sin respiración, pulso, temblor, ondas ni reacción al cursor, y 15 cuadros por segundo; el `FrameWatch` no mide en este modo. Los estados se distinguen por brillo, filamentos y tamaño del núcleo. Sigue el ajuste del sistema (`prefers-reduced-motion`).
+Giro y anillos a una décima, sin respiración, pulso, temblor, ondas ni reacción al cursor, y 15 cuadros por segundo; el `FrameWatch` no mide en este modo. Los estados se distinguen por brillo, filamentos y tamaño del halo. Sigue el ajuste del sistema (`prefers-reduced-motion`).
 
 ## Vista previa de desarrollo
 

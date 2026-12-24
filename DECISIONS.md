@@ -729,10 +729,10 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: Si el resumen termina mientras el usuario graba o dicta una orden, no se lee en voz alta, ni después. Queda en pantalla y en "View summary".
 
 ### D-115 · El micrófono es solo el icono, con ondas al hablar
-2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-107
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-105, D-107
 - Contexto: Al usuario no le gusta el círculo con contorno y relleno sombreado sobre la esfera.
 - Decisión:
-  - Sobre la esfera se ve solo el icono, sin contorno, relleno ni desenfoque, en todos los estados. Una sombra suave detrás del trazo lo mantiene legible sobre las partículas. El área de clic sigue siendo de 56 px.
+  - Sobre la esfera se ve solo el icono, sin contorno, relleno ni desenfoque, en todos los estados. El núcleo de la esfera 3D deja de ser un disco con borde brillante (Fresnel, D-105) y queda como un resplandor difuso. Una sombra suave detrás del trazo lo mantiene legible sobre las partículas. El área de clic sigue siendo de 56 px.
   - Mientras se graba, del icono salen ondas con los colores de la esfera (`--jv-primary` y `--jv-secondary`), más grandes y visibles cuanto más fuerte se habla.
   - ⓧ sigue el mismo estilo: solo el icono.
   - El anillo de foco se mantiene, solo al navegar con teclado (accesibilidad).

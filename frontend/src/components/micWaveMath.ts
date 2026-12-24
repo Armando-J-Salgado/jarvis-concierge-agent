@@ -41,10 +41,10 @@ export function ringScale(progress: number, level: number): number {
 /** The opacity of a ring: it fades in at birth and out at the end; more with volume, faint in silence. */
 export function ringOpacity(progress: number, level: number): number {
   const fade = progress < 0.15 ? progress / 0.15 : (1 - progress) / 0.85;
-  return Math.max(0, fade) * (0.12 + 0.5 * clampLevel(level));
+  return Math.max(0, fade) * (0.3 + 0.6 * clampLevel(level));
 }
 
 /** With reduced motion: the one fixed ring, whose opacity follows the volume. */
 export function reducedOpacity(level: number): number {
-  return 0.1 + 0.55 * clampLevel(level);
+  return 0.2 + 0.6 * clampLevel(level);
 }
