@@ -43,6 +43,10 @@ function recordSounds(pieces: string[]): void {
   records.__appear = pieces.map(() => null);
   const original = AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start = function start(this: AudioBufferSourceNode, when = 0, ...rest: number[]) {
+    // The waiting sound loops; the voice never does.
+    if (this.loop) {
+      return original.call(this, when, ...(rest as []));
+    }
     const context = this.context;
     const at = when === 0 ? context.currentTime : when;
     records.__starts.push({
