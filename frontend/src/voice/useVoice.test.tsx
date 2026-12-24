@@ -8,6 +8,7 @@ import { dashboardReducer, initialState, type DashboardAction } from "../state/r
 import { fakeApi } from "../test/fakeApi";
 import type { Capture, VoiceAudio } from "./audio";
 import { UNAVAILABLE_NOTICE } from "./speaker";
+import { PHRASES } from "./phrases";
 import { AUTO_SEND_MS, MAX_ORDER, MIC_BLOCKED, MIC_FAILED, MIC_MISSING, MUTED_KEY, NO_WORDS, TRANSCRIBE_FAILED, availabilityMessage, useVoice } from "./useVoice";
 
 const TS = "2026-12-23T15:00:00Z";
@@ -29,7 +30,14 @@ function fakeAudio(recording: Capture = capture()): VoiceAudio & { recording: Ca
     now: vi.fn(() => 0),
     schedule: vi.fn((_clip: unknown, _when: number, signal: AbortSignal) => new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()))),
     level: vi.fn(() => 0.5),
+    pulse: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
   } as unknown as VoiceAudio & { recording: Capture };
+}
+
+/** The requests to the voice for the answer's text: the waiting phrases are asked for too (D-121). */
+function answerSpeaks(api: ApiClient): unknown[][] {
+  const phrases = new Set<unknown>(Object.values(PHRASES));
+  return vi.mocked(api.speak).mock.calls.filter(([text]) => !phrases.has(text));
 }
 
 function done(): DashboardEvent {
@@ -334,7 +342,7 @@ describe("useVoice: speaking", () => {
 
     act(() => emit(text("Hello there.")));
     await flush();
-    expect(hook.result.current.speech).toEqual({ phase: "preparing", textShown: false, progress: 0 });
+    expect(hook.result.current.speech).toEqual({ phase: "preparing", pieces: [], current: -1, full: false, lagging: false, offerFull: false });
 
     act(() => emit(done()));
     await flush();
@@ -360,8 +368,8 @@ describe("useVoice: speaking", () => {
     act(() => emit(text(" Four.")));
     await flush();
 
-    expect(api.speak).toHaveBeenCalledTimes(1);
-    expect(hook.result.current.speech.textShown).toBe(true);
+    expect(answerSpeaks(api)).toHaveLength(1);
+    expect(hook.result.current.speech.full).toBe(true);
   });
 
   it("does not speak while the user records", async () => {
@@ -373,7 +381,7 @@ describe("useVoice: speaking", () => {
     act(() => emit(done()));
     await flush();
 
-    expect(api.speak).not.toHaveBeenCalled();
+    expect(answerSpeaks(api)).toHaveLength(0);
   });
 
   it("silences the voice and remembers it, and does not crash without storage", async () => {
@@ -386,7 +394,7 @@ describe("useVoice: speaking", () => {
     act(() => emit(done()));
     await flush();
 
-    expect(api.speak).not.toHaveBeenCalled();
+    expect(answerSpeaks(api)).toHaveLength(0);
   });
 
   it("reads the silence back from storage, and survives storage that throws", async () => {

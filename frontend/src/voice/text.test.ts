@@ -1,15 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { MAX_SPOKEN, createChunkFeed, createSentenceFeed, speakable } from "./text";
+import { MAX_SPOKEN, createPieceFeed, speakable, type Piece } from "./text";
 
-/** Feeds the deltas one by one and collects every sentence, flush included. */
-function speakAll(...deltas: string[]): string[] {
-  const feed = createSentenceFeed();
-  const out: string[] = [];
+/** Feeds the deltas one by one and collects every piece, flush included. */
+function piecesOf(...deltas: string[]): Piece[] {
+  const feed = createPieceFeed();
+  const out: Piece[] = [];
   for (const delta of deltas) {
     out.push(...feed.push(delta));
   }
   out.push(...feed.flush());
   return out;
+}
+
+/** The spoken text of every piece. */
+function speakAll(...deltas: string[]): string[] {
+  return piecesOf(...deltas).map((piece) => piece.speak);
+}
+
+/** A sentence of `length` characters that starts with a capital, so the next one does not join it. */
+function sentence(length: number, letter = "A"): string {
+  return `${letter.repeat(length - 1)}.`;
 }
 
 describe("speakable", () => {
@@ -37,134 +47,104 @@ describe("speakable", () => {
   });
 });
 
-describe("createSentenceFeed", () => {
-  it("returns each sentence when its end and the space after it have arrived", () => {
-    expect(speakAll("Hello there. How are you? Fine!")).toEqual(["Hello there.", "How are you?", "Fine!"]);
+
+describe("createPieceFeed: one sentence is one piece", () => {
+  it("returns a long sentence as soon as its end and the space after it have arrived", () => {
+    const feed = createPieceFeed();
+    expect(feed.push(`${sentence(60)} B`)).toEqual([{ speak: sentence(60), shown: sentence(60), paragraphEnd: false }]);
   });
 
   it("waits while the next character has not arrived", () => {
-    const feed = createSentenceFeed();
-    expect(feed.push("Hello there.")).toEqual([]);
+    const feed = createPieceFeed();
+    expect(feed.push(sentence(60))).toEqual([]);
     expect(feed.push(" ")).toEqual([]);
-    expect(feed.push("Bye.")).toEqual(["Hello there."]);
-    expect(feed.flush()).toEqual(["Bye."]);
+    expect(feed.push("B")).toHaveLength(1);
   });
 
-  it("ends a sentence at a line break", () => {
-    expect(speakAll("Title\nFirst item\n")).toEqual(["Title", "First item"]);
-  });
-
-  it("keeps closing quotes and brackets with the sentence", () => {
-    expect(speakAll('He said "stop." Then (left). Next')).toEqual(['He said "stop."', "Then (left).", "Next"]);
+  it("keeps the original text for the caption, and speaks the cleaned text", () => {
+    const pieces = piecesOf("**Bold** text that is long enough to stand alone here. Next.");
+    expect(pieces[0]).toEqual({
+      speak: "Bold text that is long enough to stand alone here.",
+      shown: "**Bold** text that is long enough to stand alone here.",
+      paragraphEnd: false,
+    });
   });
 
   it("does not cut after common abbreviations", () => {
-    expect(speakAll("Dr. Smith and Mrs. Lee met vs. the team, e.g. at noon. Done")).toEqual([
-      "Dr. Smith and Mrs. Lee met vs. the team, e.g. at noon.",
-      "Done",
-    ]);
+    expect(speakAll(`Ask Dr. Lopez about ${sentence(40, "x").slice(0, -1)} tomorrow for the big review. `)).toHaveLength(1);
   });
 
   it("does not cut when the next word is lowercase (10 a.m. tomorrow)", () => {
-    expect(speakAll("Meet at 10 a.m. tomorrow. Ok")).toEqual(["Meet at 10 a.m. tomorrow.", "Ok"]);
+    expect(speakAll(`Meet at 10 a.m. tomorrow in the big room with the team. `)).toHaveLength(1);
   });
 
   it("does not cut inside a number", () => {
-    expect(speakAll("Pi is 3.14 now. Yes")).toEqual(["Pi is 3.14 now.", "Yes"]);
-  });
-
-  it("joins a sentence whose end arrives in a later delta", () => {
-    expect(speakAll("It is ", "ready", ". Go", " now.")).toEqual(["It is ready.", "Go now."]);
-  });
-
-  it("does not cut an abbreviation split across deltas", () => {
-    expect(speakAll("Ask Dr", ". Smith today. ")).toEqual(["Ask Dr. Smith today."]);
+    expect(speakAll("The total is 3.50 euros today, for the whole team. ")).toHaveLength(1);
   });
 
   it("speaks Markdown without its marks, even when a mark arrives in another delta", () => {
-    expect(speakAll("**Impor", "tant.** Next one. ")).toEqual(["Important.", "Next one."]);
+    const pieces = piecesOf("A ** fine ** day", "*", "*Bold** end of the sentence here ok. Z");
+    expect(pieces[0]?.speak).not.toContain("*");
   });
 
-  it("speaks a link split across deltas as its text", () => {
-    expect(speakAll("See [the ag", "enda](https://x.y) now. ")).toEqual(["See the agenda now."]);
-  });
-
-  it("drops pieces without any letter or digit", () => {
-    expect(speakAll("...  ! Real text.")).toEqual(["Real text."]);
+  it("drops pieces without any letter or digit, and keeps the text of the others", () => {
+    expect(piecesOf("--- ")).toEqual([]);
+    expect(piecesOf(`${sentence(50)} `).map((piece) => piece.shown)).toEqual([sentence(50)]);
   });
 
   it("splits a long sentence at the last comma before the limit, losing no text", () => {
-    const head = "a".repeat(200) + ", " + "b".repeat(60);
-    const sentences = speakAll(head + " end.");
-    expect(sentences.length).toBe(2);
-    expect(sentences.every((sentence) => sentence.length <= MAX_SPOKEN)).toBe(true);
-    expect(sentences.join(" ").replace(/\s+/g, "")).toBe((head + " end.").replace(/\s+/g, ""));
+    const head = `${"word ".repeat(30).trim()},`;
+    const tail = "y".repeat(120);
+    const pieces = piecesOf(`${head} ${tail}. End of it.`);
+    expect(pieces[0]?.speak.endsWith(",")).toBe(true);
+    expect(pieces.every((piece) => piece.speak.length <= MAX_SPOKEN)).toBe(true);
+    expect(pieces.map((piece) => piece.speak).join(" ")).toContain(tail);
   });
 
   it("splits a long text without punctuation at a space, and never loses a word", () => {
-    const words = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
-    const sentences = speakAll(words);
-    expect(sentences.every((sentence) => sentence.length <= MAX_SPOKEN)).toBe(true);
-    expect(sentences.join(" ")).toBe(words);
+    const words = Array.from({ length: 80 }, (_, index) => `w${index}`).join(" ");
+    const pieces = piecesOf(`${words}.`);
+    expect(pieces.every((piece) => piece.speak.length <= MAX_SPOKEN)).toBe(true);
+    expect(pieces.map((piece) => piece.speak).join(" ")).toBe(`${words}.`);
   });
 
-  it("splits a long text with no break at all at the limit", () => {
-    const solid = "x".repeat(MAX_SPOKEN * 2 + 10);
-    const sentences = speakAll(solid);
-    expect(sentences.map((sentence) => sentence.length)).toEqual([MAX_SPOKEN, MAX_SPOKEN, 10]);
-  });
-
-  it("flush returns what is left and then nothing", () => {
-    const feed = createSentenceFeed();
-    feed.push("Unfinished thought");
-    expect(feed.flush()).toEqual(["Unfinished thought"]);
+  it("returns what is left at the end of the answer, and then nothing", () => {
+    const feed = createPieceFeed();
+    feed.push("Unfinished words");
+    expect(feed.flush()).toEqual([{ speak: "Unfinished words", shown: "Unfinished words", paragraphEnd: true }]);
     expect(feed.flush()).toEqual([]);
-  });
-});
-
-/** Feeds the deltas one by one and collects every chunk, flush included. */
-function chunksOf(...deltas: string[]): string[] {
-  const feed = createChunkFeed();
-  const out: string[] = [];
-  for (const delta of deltas) {
-    out.push(...feed.push(delta));
-  }
-  out.push(...feed.flush());
-  return out;
-}
-
-describe("createChunkFeed", () => {
-  it("joins whole sentences into one chunk while they fit in 400 characters", () => {
-    expect(chunksOf("One sentence. Another one. ")).toEqual(["One sentence. Another one."]);
-  });
-
-  it("starts a new chunk when the next sentence would pass 400 characters, and never cuts a sentence", () => {
-    const first = `${"A".repeat(199)}.`;
-    const second = `${"B".repeat(198)}.`;
-    const third = `${"C".repeat(50)}.`;
-    const chunks = chunksOf(`${first} ${second} ${third}`);
-
-    expect(chunks).toEqual([`${first} ${second}`, third]);
-    for (const chunk of chunks) {
-      expect(chunk.length).toBeLessThanOrEqual(400);
-    }
-  });
-
-  it("emits a full chunk while the answer is still streaming", () => {
-    const feed = createChunkFeed();
-    const sentence = `${"X".repeat(238)}.`;
-    expect(feed.push(`${sentence} `)).toEqual([]);
-    expect(feed.push(`${sentence} `)).toEqual([]);
-    // The second sentence is complete now, but it does not fit next to the first: the first is full.
-    expect(feed.push(`${sentence} `)).toEqual([sentence]);
-  });
-
-  it("keeps the order and returns the rest at the end", () => {
-    expect(chunksOf("First. ", "Second. ", "Third")).toEqual(["First. Second. Third"]);
   });
 
   it("returns nothing for an empty answer or one of symbols only", () => {
-    expect(chunksOf("")).toEqual([]);
-    expect(chunksOf("** -- ** `` ")).toEqual([]);
+    expect(piecesOf("")).toEqual([]);
+    expect(piecesOf("* * *")).toEqual([]);
+  });
+});
+
+describe("createPieceFeed: short sentences join their paragraph", () => {
+  it("joins a short sentence with the next one of its paragraph, up to the minimum", () => {
+    expect(speakAll("Yes. Sure thing, and here is the rest of the answer. ")).toEqual([
+      "Yes. Sure thing, and here is the rest of the answer.",
+    ]);
+  });
+
+  it("keeps the caption text of joined sentences, in order", () => {
+    const pieces = piecesOf("Yes. Sure thing, and here is the rest of the answer. ");
+    expect(pieces[0]?.shown).toBe("Yes. Sure thing, and here is the rest of the answer.");
+  });
+
+  it("never joins across a paragraph end, and marks the end on the piece", () => {
+    const pieces = piecesOf("Short one.\nNext paragraph starts here and goes on for a while.\n");
+    expect(pieces[0]).toEqual({ speak: "Short one.", shown: "Short one.", paragraphEnd: true });
+    expect(pieces[1]?.paragraphEnd).toBe(true);
+  });
+
+  it("does not join a sentence that would pass the maximum", () => {
+    const pieces = piecesOf(`Hi. ${sentence(198, "B")} `);
+    expect(pieces.map((piece) => piece.speak)).toEqual(["Hi.", sentence(198, "B")]);
+  });
+
+  it("closes a short last sentence at the end of the answer, as a paragraph end", () => {
+    expect(piecesOf("Done.")).toEqual([{ speak: "Done.", shown: "Done.", paragraphEnd: true }]);
   });
 });

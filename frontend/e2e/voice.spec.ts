@@ -1,8 +1,8 @@
 // End-to-end scenarios of the voice on the dashboard (plan phase 6, § 6), against the FakeBrain and
 // the FakeSTT / FakeTTS of the backend (JARVIS_VOICE=fake). The browser has a fake microphone that
 // is always granted, so the recording needs no prompt. The spoken order is the FakeSTT's transcript
-// ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences that are
-// spoken as one text (one request: the answer is shorter than a chunk, D-117).
+// ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences that the
+// voice says piece by piece (D-120): two requests, the second one joins two short sentences.
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { openOrderBar } from "./helpers";
@@ -15,6 +15,17 @@ const SENTENCES = [
   "Ask me for anything else.",
 ];
 const FULL_ANSWER = SENTENCES.join(" ");
+/** The pieces the voice asks for (D-120): a short sentence joins the next one of its paragraph. */
+const PIECES = [SENTENCES[0], `${SENTENCES[1]} ${SENTENCES[2]}`];
+/** The waiting phrases (D-121): the voice asks for them too, and they are not the answer. */
+const PHRASE_TEXTS = [
+  "Let me check your calendar.",
+  "Let me look at your mail.",
+  "Let me look at your to-dos.",
+  "Let me look at the news.",
+  "One moment.",
+  "Let me prepare your summary.",
+];
 const SUMMARY_START = "Today you have a standup at ten";
 
 function mic(page: Page, name: "Talk to Jarvis" | "Send order" | "Transcribing" | "Starting the microphone"): Locator {
@@ -37,13 +48,15 @@ function orbSection(page: Page): Locator {
   return page.getByRole("region", { name: "Jarvis", exact: true });
 }
 
-/** The page's speech requests, in the order they were made, with the text each one asked for. */
+/** The page's speech requests for the answers, in the order they were made (no waiting phrases). */
 function recordSpeech(page: Page): string[] {
   const spoken: string[] = [];
   page.on("request", (request: Request) => {
     if (request.method() === "POST" && request.url().endsWith("/voice/speak")) {
       const body = request.postDataJSON() as { text: string };
-      spoken.push(body.text);
+      if (!PHRASE_TEXTS.includes(body.text)) {
+        spoken.push(body.text);
+      }
     }
   });
   return spoken;
@@ -55,7 +68,7 @@ async function openDashboard(page: Page): Promise<void> {
   await expect(mic(page, "Talk to Jarvis")).toBeEnabled({ timeout: READ_TIMEOUT });
 }
 
-test("a spoken order is recorded, sent, and its answer is spoken sentence by sentence", async ({ page }) => {
+test("a spoken order is recorded, sent, and its answer is spoken piece by piece", async ({ page }) => {
   // Record the orb's states as the page changes them, so the test can see each one pass.
   await page.addInitScript(() => {
     const states: string[] = [];
@@ -82,8 +95,8 @@ test("a spoken order is recorded, sent, and its answer is spoken sentence by sen
   await mic(page, "Send order").click();
 
   await expect(page.getByText(`“${SPOKEN_ORDER}”`)).toBeVisible({ timeout: READ_TIMEOUT });
-  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(1);
-  expect(spoken).toEqual([FULL_ANSWER]);
+  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(PIECES.length);
+  expect(spoken).toEqual(PIECES);
   await expect(mic(page, "Talk to Jarvis")).toBeEnabled({ timeout: READ_TIMEOUT });
   const states = await page.evaluate(() => (window as unknown as { __orbStates: string[] }).__orbStates);
   expect(states).toEqual(expect.arrayContaining(["listening", "thinking", "speaking"]));
@@ -99,7 +112,7 @@ test("Space sends the recording, and the order is answered", async ({ page }) =>
   await page.keyboard.press("Space");
 
   await expect(page.getByText(`“${SPOKEN_ORDER}”`)).toBeVisible({ timeout: READ_TIMEOUT });
-  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(1);
+  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(PIECES.length);
 });
 
 test("cancel with ⓧ and with Escape sends nothing", async ({ page }) => {

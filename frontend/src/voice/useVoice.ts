@@ -3,12 +3,16 @@
  * order, sends it through the normal route, and speaks the answer sentence by sentence. The
  * components only read the state and call the actions; the browser audio is injected in tests.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { ApiError, describeError, type VoiceStatus } from "../api/client";
 import { useApi, useDashboard, useDashboardEvents } from "../state/contexts";
 import { CAPTURE_RATE, createVoiceAudio, type Capture, type VoiceAudio } from "./audio";
 import { voiceKeyAction, type KeyTarget } from "./keys";
+import { IDLE, activityLabel, activityReducer } from "./activity";
+import { createPhraseCache, type PhraseCache } from "./phrases";
 import { createSpeaker, type Speaker, type SpeechState } from "./speaker";
+import { useActivityLabel } from "./useActivityLabel";
+import { createWaiting, type Waiting } from "./waiting";
 import { encodeWav } from "./wav";
 
 export type VoicePhase = "idle" | "starting" | "listening" | "transcribing";
@@ -34,11 +38,10 @@ export interface UseVoiceOptions {
 
 export interface UseVoice {
   phase: VoicePhase;
-  /**
-   * What the voice does: idle, preparing an answer (its text is held), or speaking it. `progress`
-   * is the share of the answer that has sounded; `textShown` is false while the text is held.
-   */
+  /** What the voice does: the pieces on screen, the piece that sounds, and the flags (D-120). */
   speech: SpeechState;
+  /** What Jarvis does now, in simple words (D-121), held at least 900 ms; null when nothing. */
+  label: string | null;
   /** A short message for the user; cleared when a recording starts or an order is sent. */
   notice: string | null;
   /** The seconds recorded so far. */
@@ -51,6 +54,8 @@ export interface UseVoice {
   send: () => Promise<void>;
   cancel: () => void;
   stopSpeaking: () => void;
+  /** Shows the whole text of the answer at once; the voice goes on (D-120). */
+  showAllText: () => void;
   toggleMuted: () => void;
 }
 
@@ -133,12 +138,24 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const phaseRef = useRef<VoicePhase>("idle");
   const [available, setAvailableState] = useState<VoiceStatus>({ status: "loading", reason: null });
   const availableRef = useRef(available);
-  const [speech, setSpeech] = useState<SpeechState>({ phase: "idle", textShown: true, progress: 0 });
+  const [speech, setSpeech] = useState<SpeechState>({
+    phase: "idle",
+    pieces: [],
+    current: -1,
+    full: false,
+    lagging: false,
+    offerFull: false,
+  });
+  const [activity, dispatchActivity] = useReducer(activityReducer, IDLE);
+  const waitingRef = useRef<Waiting | null>(null);
+  const phrasesRef = useRef<PhraseCache | null>(null);
   // A notice belongs to the orders sent when it appeared: a new order (typed, spoken or the
   // summary) ends it, because the count moves on (D-107).
   const [noticeState, setNoticeState] = useState<{ text: string; sent: number } | null>(null);
-  const { ordersSent } = state;
+  const { ordersSent, summaryStarting } = state;
   const ordersRef = useRef(ordersSent);
+  // The orders sent so far, as the activity has seen them (the effect below sends the new ones).
+  const sentRef = useRef(ordersSent);
   const notice = noticeState !== null && noticeState.sent === ordersSent ? noticeState.text : null;
   const [seconds, setSeconds] = useState(0);
   const [muted, setMutedState] = useState<boolean>(readMuted);
@@ -250,6 +267,66 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   useEffect(() => {
     speakerRef.current?.stop();
   }, [state.ordersSent]);
+
+  // What Jarvis does: the events of the page, and the send of an order (D-121).
+  useEffect(() => {
+    const unsubscribe = subscribe((event) => dispatchActivity({ type: "event", at: Date.now(), event }));
+    return unsubscribe;
+  }, [subscribe]);
+
+  useEffect(() => {
+    if (ordersSent === sentRef.current) {
+      return;
+    }
+    sentRef.current = ordersSent;
+    dispatchActivity({ type: "sent", at: Date.now(), summary: summaryStarting });
+  }, [ordersSent, summaryStarting]);
+
+  // The waiting phrases and the soft sound: one of each per page (D-121).
+  useEffect(() => {
+    const phrases = createPhraseCache({
+      speak: (text, signal) => api.speak(text, signal),
+      decode: (wav) => audio.decode(wav),
+      busy: () => speakerRef.current?.busy() ?? false,
+    });
+    const waiting = createWaiting({
+      now: () => Date.now(),
+      clip: (key) => phrases.clip(key),
+      sayFirst: (clip) => speakerRef.current?.sayFirst(clip) ?? null,
+      pulse: audio.pulse(),
+    });
+    phrasesRef.current = phrases;
+    waitingRef.current = waiting;
+    return () => {
+      waiting.dispose();
+      phrases.dispose();
+      phrasesRef.current = null;
+      waitingRef.current = null;
+    };
+  }, [api, audio]);
+
+  useEffect(() => {
+    if (available.status === "ready") {
+      phrasesRef.current?.load();
+    }
+  }, [available.status]);
+
+  const working = activity.kind !== "idle" || speech.phase === "preparing";
+  const allowed = available.status === "ready" && !muted && phase === "idle";
+  const speakingNow = speech.phase === "speaking";
+  useEffect(() => {
+    waitingRef.current?.update({
+      sentAt: activity.kind === "idle" ? null : activity.sentAt,
+      summary: activity.summary,
+      topic: activity.topic,
+      topicAt: activity.topicAt,
+      hasText: activity.hasText,
+      working,
+      allowed,
+      speaking: speakingNow,
+    });
+  }, [activity, working, allowed, speakingNow]);
+  const label = useActivityLabel(activityLabel(activity, speech.phase === "preparing"));
 
   // The first press on the page unlocks the sound: browsers only allow it after a gesture.
   useEffect(() => {
@@ -379,6 +456,11 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
 
   const stopSpeaking = useCallback((): void => {
     speakerRef.current?.stop();
+    waitingRef.current?.silence();
+  }, []);
+
+  const showAllText = useCallback((): void => {
+    speakerRef.current?.showAll();
   }, []);
 
   const toggleMuted = useCallback((): void => {
@@ -388,6 +470,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     writeMuted(next);
     if (next) {
       speakerRef.current?.stop();
+      waitingRef.current?.silence();
     }
   }, []);
 
@@ -441,6 +524,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   return {
     phase,
     speech,
+    label,
     notice,
     seconds,
     muted,
@@ -450,6 +534,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     send,
     cancel,
     stopSpeaking,
+    showAllText,
     toggleMuted,
   };
 }
