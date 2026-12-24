@@ -24,6 +24,10 @@ describe("topicOfTool", () => {
     ["Notion__search", "todos"],
     ["Gmail__search_messages", "mail"],
     ["mcp__jarvis__mail_triage", "mail"],
+    // The names the real connectors have.
+    ["mcp__claude_ai_Google_Calendar__list_events", "calendar"],
+    ["mcp__claude_ai_Notion__notion-query-data-sources", "todos"],
+    ["mcp__claude_ai_Gmail__search_threads", "mail"],
     ["Bash", null],
   ])("maps %s to %s", (name, topic) => {
     expect(topicOfTool(name)).toBe(topic);

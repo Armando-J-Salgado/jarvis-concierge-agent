@@ -25,18 +25,21 @@ export const TOPIC_WAIT_MS = 1_200;
 /** Without a topic, the generic phrase is said at this time, if there is no text yet. */
 export const GENERIC_WAIT_MS = 4_000;
 
-/** The topic of a tool, by its name (the names of the MCP tools and the connectors). Null when none. */
+/**
+ * The topic of a tool, by its full name. The connectors come with the name of their server first
+ * ("mcp__claude_ai_Google_Calendar__list_events"), which can change, so only the end is matched.
+ */
 export function topicOfTool(name: string): Topic | null {
-  if (name.startsWith("Google_Calendar__")) {
+  if (name.includes("Google_Calendar__")) {
     return "calendar";
   }
   if (name.startsWith("mcp__jarvis__news_") || name === "WebSearch") {
     return "news";
   }
-  if (name.startsWith("mcp__jarvis__todo") || name.startsWith("mcp__jarvis__project") || name.startsWith("Notion__")) {
+  if (name.startsWith("mcp__jarvis__todo") || name.startsWith("mcp__jarvis__project") || name.includes("Notion__")) {
     return "todos";
   }
-  if (name.startsWith("Gmail__") || name.startsWith("mcp__jarvis__mail_")) {
+  if (name.includes("Gmail__") || name.startsWith("mcp__jarvis__mail_")) {
     return "mail";
   }
   return null;

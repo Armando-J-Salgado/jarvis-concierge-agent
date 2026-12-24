@@ -2,9 +2,15 @@
 
 ``real`` checks that every model file is in ``models/`` before it imports the packages, so an
 empty folder costs nothing and says ``models_missing``. ``fake`` gives the test engines.
+
+The PC has little free memory, so the engines keep only what they use (D-123): CTranslate2 runs
+without MKL, which reserves 2 GB more for the same speed, and the speech session gives back the
+memory of each sentence.
 """
 
+import os
 from pathlib import Path
+from typing import Any
 
 from jarvis.config.schemas import VoiceConfig
 from jarvis.settings import Settings
@@ -16,6 +22,22 @@ WHISPER_MODEL_FILE = "model.bin"
 KOKORO_FOLDER = "kokoro"
 KOKORO_MODEL_FILE = "kokoro-v1.0.onnx"
 KOKORO_VOICES_FILE = "voices-v1.0.bin"
+MKL_SWITCH = "CT2_USE_MKL"
+
+
+class LeanSession:
+    """An onnxruntime session that runs with fixed run options. kokoro-onnx calls ``run`` without
+    them; everything else is the session's own."""
+
+    def __init__(self, session: Any, options: Any) -> None:
+        self._session = session
+        self._options = options
+
+    def run(self, output_names: Any, inputs: Any) -> Any:
+        return self._session.run(output_names, inputs, self._options)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._session, name)
 
 
 def make_loader(settings: Settings, config: VoiceConfig) -> EngineLoader:
@@ -36,11 +58,20 @@ def real_loader(models_dir: Path, config: VoiceConfig) -> EngineLoader:
         if missing:
             raise ModelsMissingError("missing model files: " + ", ".join(missing))
 
+        # Read by CTranslate2 when it is imported, so it is set first. A value the user set wins.
+        os.environ.setdefault(MKL_SWITCH, "0")
+        import onnxruntime
         from faster_whisper import WhisperModel
         from kokoro_onnx import Kokoro
 
         whisper = WhisperModel(str(whisper_dir), device="cpu", compute_type="int8")
-        kokoro = Kokoro(str(kokoro_model), str(kokoro_voices))
+        session = onnxruntime.InferenceSession(
+            str(kokoro_model), providers=["CPUExecutionProvider"]
+        )
+        options = onnxruntime.RunOptions()
+        options.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+        lean: Any = LeanSession(session, options)
+        kokoro = Kokoro.from_session(lean, str(kokoro_voices))
         stt = WhisperSTT(whisper, language=config.stt_language)
         tts = KokoroTTS(kokoro, voice=config.voice, speed=config.speed, lang=config.lang)
         return stt, tts

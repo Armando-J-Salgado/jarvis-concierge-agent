@@ -770,6 +770,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Voz:** se genera y suena frase por frase, en una cola. Empieza con la primera frase lista; si la generación va lenta, junta algo de ventaja, pero no espera más de 4 s. Hay una pausa corta entre frases y una más larga entre párrafos. La velocidad por defecto baja de 1.0 a 0.9.
   - **Texto:** cada frase aparece cuando empieza a sonar. La actual se ve clara y las anteriores quedan en gris, como la letra de una canción. Todo se desvanece según D-119.
   - **Nunca aparece el texto antes que la voz**, salvo en silencio, sin voz, con un fallo o al detenerla. Ya no hay límite de 45 s: si la voz tarda, un botón ofrece mostrar el texto.
+  - **Esfera:** sigue a 20 cuadros por segundo mientras piensa o prepara la voz (de D-117).
 
 ### D-121 · Mientras trabaja, Jarvis lo dice, suena y muestra qué hace
 2026-12-23 · Decidió: usuario · Estado: vigente
@@ -781,3 +782,17 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-122 · Jarvis interpreta los datos; el resumen baja a 150–220 palabras
 2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-095
 - Decisión: Jarvis no lee listas campo por campo: agrupa, cuenta, relaciona, prioriza y dice por dónde empezar ("Three tasks are overdue: A, B and C. Two of them belong to the same project."). Nunca inventa nada que no esté en los datos. El resumen diario pasa de 300–450 a 150–220 palabras (de 1 a 1.5 minutos), con las mismas cinco secciones en orden. El detalle completo sigue en "View summary".
+
+### D-123 · La voz usa menos memoria y sigue en el procesador
+2026-12-23 · Decidió: Claude (mediciones en esta PC) · Estado: vigente · Precisa: D-104, D-113
+- Contexto: El servidor reservaba de 3.3 a 4.2 GB en una PC de 16 GB con poca memoria libre y el disco al 99 %.
+- Medido:
+
+| Qué | Memoria reservada | Velocidad |
+| --- | --- | --- |
+| Whisper `small`, como estaba | 2.7 GB | 3.0 a 3.4 s por orden |
+| Whisper `small`, con `CT2_USE_MKL=0` | 0.7 GB | 3.2 a 3.8 s; WER 0 en 5 de 5 frases |
+| Kokoro devolviendo la memoria de cada frase | 0.76 GB en lugar de 0.99 | igual |
+
+- Decisión: MKL apagado en CTranslate2 y sesión de Kokoro que devuelve la memoria tras cada frase.
+- Tarjeta gráfica (RTX 3050), descartada por ahora: con DirectML funciona tras adaptar el modelo, pero cada largo de frase nuevo se vuelve a preparar y tarda casi lo mismo que el procesador (de 1.6 a 2.1 s contra 1.8 a 2.4 s). CUDA no se probó: son 862 MB de descarga.

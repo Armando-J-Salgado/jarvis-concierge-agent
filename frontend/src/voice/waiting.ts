@@ -95,6 +95,8 @@ export function createWaiting(host: WaitingHost): Waiting {
     if (played === null) {
       return;
     }
+    // The phrase is never said over the pulse; the pulse comes back after it.
+    stopPulse();
     phrasePlaying = true;
     const end = (): void => {
       if (order !== sentAt) {

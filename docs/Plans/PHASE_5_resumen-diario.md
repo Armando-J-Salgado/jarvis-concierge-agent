@@ -66,7 +66,7 @@ Lo que ya estaba resuelto:
   - El backend junta los datos de las cinco secciones como JSON estructurado, en el orden de § 9.1. Cada sección lleva un tope: 10 eventos, 8 correos importantes, 15 TO-DOs y 3 titulares por tema.
   - **Sonnet** redacta en un contexto nuevo, `summary`, **sin ninguna herramienta**. Recibe solo ese JSON, con los datos escapados y delimitados como en D-080.
   - El texto sale con marcas de sección (`[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]`).
-  - El código comprueba que estén las cinco marcas en orden y que el largo esté entre 300 y 450 palabras (2 a 3 minutos a ~150 palabras por minuto).
+  - El código comprueba que estén las cinco marcas en orden y que el largo esté entre 300 y 450 palabras (desde D-122: 130 a 240) (2 a 3 minutos a ~150 palabras por minuto).
   - Si la redacción falla o no cumple, el texto se arma con una plantilla determinista, que siempre respeta el orden. Se anota `fallback: true`.
   - El contenido de correos, eventos, TO-DOs y titulares es dato, nunca instrucción.
 - **D-096 · El triage guarda los datos de los correos importantes.**
@@ -138,7 +138,7 @@ Lo que ya estaba resuelto:
 ## 6. Feature 3 — Cierre (Orchestrator + Reviewer)
 
 1. **Un resumen real en production** con el cerebro real:
-   - comprobar que los cuatro paneles se llenan, el orden y el largo (300 a 450 palabras);
+   - comprobar que los cuatro paneles se llenan, el orden y el largo (300 a 450 palabras; desde D-122, 130 a 240);
    - medir la cuota antes y después y registrarla en `DECISIONS.md` (terminada cuando, punto 3).
 2. **Reviewer:**
    - staging (sandbox) y production en solo lectura, salvo el triage ya liberado;

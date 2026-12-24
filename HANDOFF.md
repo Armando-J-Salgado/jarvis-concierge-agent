@@ -3,11 +3,11 @@
 > Contexto para retomar el trabajo si se agota la cuota (5 h o semanal), al pausar o al terminar una sesión con trabajo pendiente (D-023).
 > Solo lo escribe el Orchestrator. Es un solo archivo y se sobrescribe cada vez. Cuando no hay nada pendiente, contiene únicamente la línea de estado vacío.
 
-## Handoff — 2026-12-23 20:45
+## Handoff — 2026-12-23 23:10
 - Motivo: la fase 6 espera la prueba y el OK del usuario
 - Fase y feature en curso: 6 — Voz y esfera · Cierre de la fase
-- Rama y último commit: `development`, con el PR #73 mergeado
-- Hecho: las tres features, la revisión del Reviewer (apta con observaciones), sus seis fallas corregidas, el micrófono sin círculo (D-115), la altura de los paneles (D-116) y las mediciones (D-113). El usuario probó con su voz y sus observaciones están implementadas (D-117 a D-119)
+- Rama y último commit: `development`, con el PR #74 mergeado
+- Hecho: las tres features, la revisión del Reviewer (apta con observaciones), sus seis fallas corregidas, el micrófono sin círculo (D-115), la altura de los paneles (D-116) y las mediciones (D-113). El usuario probó con su voz y sus observaciones están implementadas en dos rondas (D-118 a D-123)
 - A medias: nada en código. El PR #71 (`development` → `master`) está abierto y **no se mergea sin el OK del usuario**
 - Siguiente paso concreto:
   1. El usuario prueba las correcciones: `tools/qa-analysis/SMOKE_MANUAL.md`, pasos 6.S.3, 6.S.13 y 6.S.17.

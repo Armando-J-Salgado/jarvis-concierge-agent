@@ -191,3 +191,15 @@ describe("createWaiting: the pulse", () => {
     expect(r.pulse.start).toHaveBeenCalledTimes(1);
   });
 });
+
+it("stops the pulse while a phrase is said, and brings it back after it", async () => {
+  const r = rig();
+  r.waiting.update(sent());
+  await vi.advanceTimersByTimeAsync(2_100);
+  expect(r.pulse.start).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(r.said).toEqual(["generic"]);
+  expect(r.pulse.stop).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1_700);
+  expect(r.pulse.start).toHaveBeenCalledTimes(2);
+});

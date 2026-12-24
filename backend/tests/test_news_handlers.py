@@ -45,22 +45,33 @@ def _no_defer(key: str, work: Callable[[], Awaitable[object]], *, cancellable: b
     raise AssertionError("news_read must not ask for a read")
 
 
-async def test_news_read_answers_the_cache_as_it_is(conn: sqlite3.Connection) -> None:
-    handlers = news_handlers(_service(conn), _no_defer)
+async def test_news_read_answers_the_cache_as_it_is(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = {"updated_at": NOW.isoformat(), "topics": []}
+    service = _service(conn)
+    monkeypatch.setattr(service, "panel_data", lambda _topic=None: cached)
+    handlers = news_handlers(service, _no_defer)
 
-    answer = await handlers["news_read"]({})
+    assert await handlers["news_read"]({}) == cached
+    assert await handlers["news_read"]({"topic": "Tennis"}) == cached
 
-    assert answer == {"updated_at": None, "topics": []}
 
-
-async def test_news_read_with_a_topic_that_is_not_cached_answers_no_topics(
+async def test_news_never_read_starts_the_search_without_being_asked(
     conn: sqlite3.Connection,
 ) -> None:
-    handlers = news_handlers(_service(conn), _no_defer)
+    asked: list[tuple[str, bool]] = []
+
+    def defer(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+        asked.append((key, cancellable))
+        return "started"
+
+    handlers = news_handlers(_service(conn), defer)
 
     answer = await handlers["news_read"]({"topic": "Tennis"})
 
-    assert answer == {"updated_at": None, "topics": []}
+    assert asked == [("news_refresh", True)]
+    assert answer == {"updated_at": None, "topics": [], "text": "started"}
 
 
 async def test_news_read_rejects_a_topic_that_is_not_text(conn: sqlite3.Connection) -> None:

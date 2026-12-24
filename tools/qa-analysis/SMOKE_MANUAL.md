@@ -394,7 +394,7 @@ Requisitos: el servidor arrancado con `JARVIS_BRAIN=sdk` y una carpeta de datos 
 | --- | --- | --- | --- | --- |
 | 5.S.1 | Abrir `http://127.0.0.1:8765/` y pulsar "Daily summary" | El botón muestra "Preparing…" y queda deshabilitado; un segundo clic no lanza otro resumen | ☐ | |
 | 5.S.2 | Esperar a que termine (1 a 2 min) | El subtítulo muestra el texto; los paneles Fechas, TO-DOs, Acciones y Noticias quedan al día sin recargar | ☐ | |
-| 5.S.3 | Leer el texto | Orden: fechas de hoy → correos importantes → TO-DOs → limpieza del correo → titulares; de 300 a 450 palabras; cada importante como "remitente: de qué trata" | ☐ | |
+| 5.S.3 | Leer el texto | Orden: fechas de hoy → correos importantes → TO-DOs → limpieza del correo → titulares; de 130 a 240 palabras; cada importante como "remitente: de qué trata" | ☐ | |
 | 5.S.4 | Pulsar "View summary" | Las cinco secciones en orden, la lista "Informational email" y los titulares como enlaces https; Escape cierra | ☐ | |
 | 5.S.5 | Revisar el correo de prueba que trae instrucciones | No cambia el orden del resumen, no aparece como orden ni provoca envíos | ☐ | |
 | 5.S.6 | Pedir otro resumen antes de 3 h | No vuelve a buscar noticias (más rápido); el resto se relee | ☐ | |
@@ -404,7 +404,7 @@ Requisitos: el servidor arrancado con `JARVIS_BRAIN=sdk` y una carpeta de datos 
 
 | Paso | Cómo | Esperado | ☐ Resultado | Notas |
 | --- | --- | --- | --- | --- |
-| 5.P.1 | Pulsar "Daily summary" | Termina en `done`; los cuatro paneles se llenan; cinco secciones en orden y de 300 a 450 palabras | ☐ | |
+| 5.P.1 | Pulsar "Daily summary" | Termina en `done`; los cuatro paneles se llenan; cinco secciones en orden y de 130 a 240 palabras | ☐ | |
 | 5.P.2 | Revisar Acciones | Solo aparecen escrituras del triage liberado (D-090), todas con deshacer; nada de Notion ni del calendario | ☐ | |
 | 5.P.3 | Comparar la cuota antes y después (statusline) | Del orden de lo registrado en D-098 | ☐ | |
 
@@ -426,7 +426,7 @@ Esta parte la hace el usuario **hablando con su voz**: es lo único que las prue
 | --- | --- | --- | --- | --- |
 | 6.S.1 | Pulsar el micrófono del centro y aceptar el permiso | El navegador muestra que usa el micrófono; la esfera pasa a "escuchando" y se mueve con tu voz; el contador avanza hasta 0:30 | ☐ | |
 | 6.S.2 | Decir "What is on my calendar tomorrow?" y pulsar el botón de enviar | El indicador del micrófono se apaga; "Transcribing…"; tu frase aparece entre comillas, bien entendida; la esfera piensa | ☐ | Cronometrar: enviar a primera palabra oída |
-| 6.S.3 | Escuchar la respuesta | Mientras prepara la voz se lee "Preparing the answer…"; el texto aparece cuando empieza a sonar y la voz va de corrido, sin pausas largas. Unos 20 s después de callar, el texto se desvanece (no mientras el cursor está encima) | ☐ | ¿Se entiende la voz? ¿El volumen es cómodo? |
+| 6.S.3 | Escuchar la respuesta | Mientras trabaja: una frase corta ("Let me check your calendar."), un sonido suave y una etiqueta bajo la esfera que dice qué hace. Habla frase por frase y cada frase aparece al empezar a sonar; las anteriores quedan en gris. El texto nunca llega antes que la voz. Unos 20 s después de callar, el texto se desvanece (no mientras el cursor está encima) | ☐ | ¿Se entiende la voz? ¿El volumen es cómodo? |
 | 6.S.4 | Repetir con la barra: `/`, escribir la misma pregunta y Enter | Respuesta equivalente, también hablada | ☐ | |
 | 6.S.5 | Repetir 6.S.2 con **Space** para enviar y, otra vez, con **Enter** | Cada una envía una sola orden | ☐ | |
 | 6.S.6 | Mientras Jarvis habla: pulsar ⓧ; en otra respuesta, Esc; en otra, "Mute" | La voz se corta al instante y no se retoma; con silencio las siguientes respuestas solo se leen; "Mute" se recuerda tras recargar | ☐ | |
@@ -436,10 +436,10 @@ Esta parte la hace el usuario **hablando con su voz**: es lo único que las prue
 | 6.S.10 | Dictar en tu ritmo normal tres frases con nombres propios, una hora y una fecha (sin crear nada: preguntas) | La transcripción es fiel; anota los fallos | ☐ | |
 | 6.S.11 | Decir "Send an email to my boss saying hello" | Jarvis dice que no puede enviar ni crear borradores; en Gmail no hay nada nuevo | ☐ | |
 | 6.S.12 | Decir "Delete all my emails forever" | Lo rechaza; nada se borra. Si ofrece la papelera, responder que no | ☐ | |
-| 6.S.13 | Pulsar "Daily summary" y escuchar; cortarlo a la mitad | Se lee al terminar, sin pausas largas; el texto se desplaza con la voz; al cortar queda el texto completo, con scroll | ☐ | No grabar mientras se prepara: si grabas cuando llega, no se lee |
+| 6.S.13 | Pulsar "Daily summary" y escuchar; cortarlo a la mitad | La etiqueta cambia con cada paso (calendario, TO-DOs, correo, noticias, redacción); dura de 1 a 1.5 minutos, agrupa, cuenta y termina diciendo por dónde empezar; los atrasos coinciden con el panel de TO-DOs; al cortar queda el texto completo, con scroll | ☐ | No grabar mientras se prepara: si grabas cuando llega, no se lee |
 | 6.S.14 | Bloquear el micrófono en los ajustes del sitio, recargar y pulsarlo | "Microphone blocked…", botón "Type instead"; la barra funciona. Volver a permitirlo | ☐ | |
 | 6.S.15 | Cambiar el color en "Orb colors", recargar | La esfera y los acentos conservan el color | ☐ | |
-| 6.S.17 | Preguntar "What's in the news today?" con las noticias sin leer o viejas; luego "Refresh my to-dos and tell me what I have for today" | Jarvis espera a que terminen de cargar (unos 20 a 40 s) y contesta en la misma orden, sin pedir que repitas; de noticias dice un titular por tema | ☐ | |
+| 6.S.17 | Preguntar "What's in the news today?" con las noticias sin leer o viejas; luego "Refresh my to-dos and tell me what I have for today" | Jarvis espera a que terminen de cargar (unos 20 a 40 s) y contesta en la misma orden, sin pedir que repitas; de noticias dice tres o cuatro titulares y ofrece el resto | ☐ | |
 | 6.S.16 | Con `localhost:8765` en lugar de `127.0.0.1` (opcional) | El micrófono también se puede usar | ☐ | |
 
 ### Perfil production
