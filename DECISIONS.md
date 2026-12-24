@@ -573,7 +573,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
 
 ### D-095 · El resumen se arma en código y el modelo solo redacta
-2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente (el largo cambia en D-122)
 - Decisión:
   - **Armado:** el backend junta las cinco secciones (fechas de hoy, correos importantes, TO-DOs de hoy, limpieza de correo, titulares) como JSON con topes por sección.
   - **Redacción:** la hace Sonnet en el contexto `summary`, sin ninguna herramienta, con los datos delimitados y escapados.
@@ -744,7 +744,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: En pantallas anchas, cada columna reparte la altura según el contenido de sus dos paneles. Si los dos caben, ninguno tiene scroll y la columna se llena en proporción 3:2. Si no caben, solo entonces hay scroll dentro de la lista, y cada panel conserva un mínimo de la columna: 45 % el de arriba y 38 % el de abajo. La página nunca tiene scroll vertical.
 
 ### D-117 · Jarvis habla cuando la respuesta completa está lista, y entonces muestra el texto
-2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: vigente · Precisa: D-107
+2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: reemplazada por D-120 · Precisa: D-107
 - Contexto: El usuario leía la respuesta antes de oírla y el audio llegaba cortado, con pausas largas. Medido en su PC: generar un segundo de voz toma 0.35 s con el dashboard cerrado, 0.80 s con la esfera 3D en pantalla y unos 2.2 s en su prueba, con el cerebro trabajando a la vez. Hablar frase por frase no puede ser continuo.
 - Decisión:
   - **Respuestas:** se genera todo el audio antes de empezar. Mientras tanto no se muestra el texto: la esfera sigue en "thinking" y el subtítulo dice "Preparing the answer…". Al estar listo, aparece el texto completo y suena sin pausas.
@@ -762,3 +762,22 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-119 · El subtítulo desaparece solo y no toca los paneles
 2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-107
 - Decisión: La respuesta se desvanece 20 s después de que Jarvis termina de hablar. Sin voz, el tiempo depende del largo: de 20 a 90 s. No desaparece mientras el cursor o el foco están encima. Los errores se quedan hasta la siguiente orden. El subtítulo es más angosto y deja al menos 32 px a cada panel.
+
+### D-120 · Jarvis habla frase por frase y el texto aparece con cada frase
+2026-12-23 · Decidió: usuario (segunda prueba de voz), detalles: Claude · Estado: vigente · Reemplaza a: D-117 · Precisa: D-107
+- Contexto: Con D-117 las noticias tardaron más de 2 minutos en sonar y el límite de 45 s mostró el texto mucho antes. En su PC, 20 s de audio tardaron entre 27 y 75 s. Medido después: un trozo de 400 caracteres usa 1.8 GB de memoria y su primer audio tarda 11 s; frase por frase usa 1.0 GB y tarda de 0.9 a 1.5 s, con la misma velocidad total. El servidor había llegado a 4.2 GB reservados y Windows lo tenía casi todo fuera de la RAM.
+- Decisión:
+  - **Voz:** se genera y suena frase por frase, en una cola. Empieza con la primera frase lista; si la generación va lenta, junta algo de ventaja, pero no espera más de 4 s. Hay una pausa corta entre frases y una más larga entre párrafos. La velocidad por defecto baja de 1.0 a 0.9.
+  - **Texto:** cada frase aparece cuando empieza a sonar. La actual se ve clara y las anteriores quedan en gris, como la letra de una canción. Todo se desvanece según D-119.
+  - **Nunca aparece el texto antes que la voz**, salvo en silencio, sin voz, con un fallo o al detenerla. Ya no hay límite de 45 s: si la voz tarda, un botón ofrece mostrar el texto.
+
+### D-121 · Mientras trabaja, Jarvis lo dice, suena y muestra qué hace
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión:
+  - **Frase de espera:** si la respuesta no llega enseguida, Jarvis dice algo corto según lo que consulta ("Let me check your calendar."). Son frases fijas, preparadas de antemano.
+  - **Sonido de espera:** después, un pulso suave hasta que Jarvis habla. Solo en órdenes y en el resumen diario, nunca con los botones Refresh. "Mute" lo apaga.
+  - **Etiqueta bajo la esfera:** dice en palabras simples qué hace: pensar, consultar algo concreto o preparar la respuesta. El servidor informa el paso en las lecturas de una orden y del resumen.
+
+### D-122 · Jarvis interpreta los datos; el resumen baja a 150–220 palabras
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-095
+- Decisión: Jarvis no lee listas campo por campo: agrupa, cuenta, relaciona, prioriza y dice por dónde empezar ("Three tasks are overdue: A, B and C. Two of them belong to the same project."). Nunca inventa nada que no esté en los datos. El resumen diario pasa de 300–450 a 150–220 palabras (de 1 a 1.5 minutos), con las mismas cinco secciones en orden. El detalle completo sigue en "View summary".
