@@ -35,7 +35,7 @@ def assemble(
     return {
         "dates": dates_section(dates, today),
         "mail": mail_section(important),
-        "todos": todos_section(todos),
+        "todos": todos_section(todos, today),
         "cleanup": cleanup_section(counts, questions),
         "news": news_section(news),
     }
@@ -66,17 +66,28 @@ def mail_section(important: Sequence[SeenMessage]) -> dict[str, Any]:
     return {"items": items, "total": len(important)}
 
 
-def todos_section(todos: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The TO-DOs of today and the overdue ones: name, project and status."""
+def todos_section(todos: Sequence[Mapping[str, Any]], today: date) -> dict[str, Any]:
+    """The TO-DOs of today and the overdue ones: name, project, status, due date and how many days
+    late each one is (0 when it is not overdue). Without the dates the model guesses them."""
     items = [
         {
             "name": str(todo["name"]),
             "project": todo.get("project"),
             "status": str(todo["status"]),
+            "due": todo.get("end_estimated"),
+            "days_overdue": _days_overdue(todo, today),
         }
         for todo in todos[:MAX_TODOS]
     ]
-    return {"items": items, "total": len(todos)}
+    overdue = sum(1 for todo in todos if todo.get("overdue"))
+    return {"items": items, "total": len(todos), "overdue": overdue}
+
+
+def _days_overdue(todo: Mapping[str, Any], today: date) -> int:
+    due = todo.get("end_estimated")
+    if not todo.get("overdue") or not isinstance(due, str):
+        return 0
+    return (today - date.fromisoformat(due[:10])).days
 
 
 def cleanup_section(counts: Mapping[str, int], questions: int) -> dict[str, Any]:

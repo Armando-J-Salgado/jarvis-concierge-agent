@@ -33,7 +33,7 @@ Errores (cuerpo fijo, nunca el contenido enviado): `413 {"detail": {"code": "aud
 
 - `JARVIS_VOICE=fake|real` (por defecto `real`). Los tests y el e2e corren con `fake` (lo fija `backend/tests/conftest.py`).
 - `JARVIS_MODELS_DIR` (por defecto `<repo>/models`).
-- `voz.yaml` por perfil, con valores por defecto si falta el archivo: `voice: am_liam`, `speed: 1.0` (0.5 a 2.0), `lang: en-us`, `stt_model: small` (o `small.en`), `stt_language: en`.
+- `voz.yaml` por perfil, con valores por defecto si falta el archivo: `voice: am_liam`, `speed: 0.9` (0.5 a 2.0, D-120), `lang: en-us`, `stt_model: small` (o `small.en`), `stt_language: en`.
 
 ## Cómo probar
 

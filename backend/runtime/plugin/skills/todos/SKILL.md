@@ -10,6 +10,8 @@ status goes through a local queue, the same one as the dashboard click, and is s
 
 ## Answering "what do I have today" (or tomorrow)
 
+- "What do I have today", with nothing else named, covers the calendar too: read today's events and
+  give both in one short answer.
 - Call `mcp__jarvis__todos_list`. It returns today, tomorrow and the open projects with their ids,
   and the Notion ids of the TO-DOs and Projects data sources.
 - Call `mcp__jarvis__todos_refresh` only when the user asks for fresh data, or when the cache is
@@ -17,7 +19,9 @@ status goes through a local queue, the same one as the dashboard click, and is s
   it, end your turn without answering. You are asked again with the data; then answer from it.
   If you are asked again and the text says the read failed or did not finish in time, say so and
   answer from the cache.
-- Say overdue TO-DOs first. Keep the answer short; read names, projects and due dates only.
+- Say overdue TO-DOs first. Group them: how many, what they share (a project, a status), then the
+  most urgent one. Say their names (all of them when they are five or fewer), but do not read
+  them field by field; offer the rest.
 
 ## Changing the status of a TO-DO
 

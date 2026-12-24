@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from jarvis.dates.service import DatesService
-from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload
+from jarvis.events.schema import Clock, Event, PanelEvent, PanelPayload, Step
 from jarvis.mail.seen import SeenStore
 from jarvis.mail.service import MailTriageService
 from jarvis.news.service import NewsService
@@ -38,6 +38,7 @@ FAILED_TEXT = "Jarvis could not finish the daily summary. Try again in a moment.
 FAILED_REASON = "error"
 
 Reply = Callable[[str], None]
+Progress = Callable[[Step], None]
 Quota = Callable[[], dict[str, Any] | None]
 PendingQuestions = Callable[[], int]
 
@@ -58,9 +59,11 @@ class SummaryService:
         clock: Clock,
         quota: Quota,
         pending_questions: PendingQuestions,
+        progress: Progress,
     ) -> None:
         """``write`` asks the model for the wording (``compose.brain_writer``); ``reply`` says the
-        final text as Jarvis's answer of the job, so the subtitle shows it (D-048)."""
+        final text as Jarvis's answer of the job, so the subtitle shows it (D-048). ``progress``
+        names each part before it starts (D-121); the service does not know the queue."""
         self._store = SummaryStore(conn)
         self._dates = dates
         self._todos = todos
@@ -73,6 +76,7 @@ class SummaryService:
         self._clock = clock
         self._quota = quota
         self._pending_questions = pending_questions
+        self._progress = progress
         self._busy = False
         self._logger = logging.getLogger(SUMMARY_LOGGER)
 
@@ -131,6 +135,7 @@ class SummaryService:
                 news=self._news.panel_data(),
             )
             marked = mark_stale(sections, stale)
+            self._progress("writing")
             briefing = await compose(marked, self._write)
             self._store.finish(
                 summary_id,
@@ -166,6 +171,7 @@ class SummaryService:
     # ---- the reads ----------------------------------------------------------------
 
     async def _read_dates(self, stale: dict[str, str]) -> None:
+        self._progress("calendar")
         try:
             outcome = await self._dates.refresh()
         except Exception:
@@ -175,6 +181,7 @@ class SummaryService:
             stale["dates"] = outcome.reason
 
     async def _read_todos_and_mail(self, stale: dict[str, str]) -> None:
+        self._progress("todos")
         try:
             outcome = await self._todos.refresh()
         except Exception:
@@ -183,6 +190,7 @@ class SummaryService:
             if not outcome.ok and outcome.reason != NOT_CONFIGURED:
                 stale["todos"] = outcome.reason
         if self._mail.enabled:
+            self._progress("mail")
             await self._triage(stale)
 
     async def _triage(self, stale: dict[str, str]) -> None:
@@ -200,6 +208,7 @@ class SummaryService:
         now = self._clock()
         if _is_fresh(self._news.panel_data().get("updated_at"), now):
             return
+        self._progress("news")
         try:
             await self._news.refresh()
         except Exception:

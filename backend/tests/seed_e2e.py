@@ -401,35 +401,25 @@ def write_mail(directory: Path, config_dir: Path) -> None:
 
 
 SUMMARY_MATCH = {"regex": "You write the daily briefing"}
-# The wording of the daily summary (plan phase 5, D-095): the five markers, each once and in order,
-# and about 350 words outside them. Fictitious, in English like the product (D-051).
+# The wording of the daily summary (plan phase 5, D-095; length of D-122): the five markers, each
+# once and in order, and about 185 words outside them. Fictitious, in English like the product
+# (D-051).
 SUMMARY_WORDING = "\n\n".join(
     [
-        "[[dates]]\nToday you have a standup at ten with a Meet link, and the rest of the day "
-        "is open for focused work. Plan your morning around that call and keep the afternoon "
-        "free if you can. Nothing else is booked for today, so there is room for the tasks "
-        "that never make it into the calendar, and a good moment to finish one of them before "
-        "the evening. Keep your phone quiet during the call.",
-        "[[mail]]\nThe most important mail of the last day comes from a bank about a statement, "
-        "and it is still unread, so it deserves a look before anything else. Nothing urgent came "
-        "from people you know. Two messages are waiting for your answer, and you can answer them "
-        "in the Actions panel whenever you like, with the same options you saw there. Nothing in "
-        "the rest of the list needs you today.",
-        "[[todos]]\nYou have a few TO-DOs for today. The first one is to pay the rent, and there "
-        "is one overdue item in the Home project. Start with the overdue one if it is quick. Mark "
-        "each task as finished in the TO-DOs panel once it is done, and sync the changes when you "
-        "are ready to send them to Notion. Nothing you changed today will be lost if you close the "
-        "dashboard before syncing.",
-        "[[cleanup]]\nThe last triage read two messages, moved two to the trash, labeled one and "
-        "left three doubtful. One question is still waiting for your answer. Your inbox is in good "
-        "shape, and the rest of the unread mail can wait until the next pass, so there is no need "
-        "to act on it today. Check the cleanup view later in the week.",
-        "[[news]]\nIn the news there is one headline about tennis and one about the games "
-        "market. "
-        "Nothing in them needs action today. Read them later with your coffee, and refresh "
-        "the News "
-        "panel if you want the latest updates on any of these topics. A short look is enough, and "
-        "nothing here is urgent.",
+        "[[dates]]\nToday you have a standup at ten, with a Meet link. The rest of the day is open "
+        "for focused work. Nothing else is booked, so keep the afternoon free if you can.",
+        "[[mail]]\nOne important email from your bank is still unread, about a statement, so it "
+        "deserves a look first. Two other messages wait for your answer in the Actions panel, "
+        "and nothing else in the list needs you today.",
+        "[[todos]]\nYou have a few TO-DOs for today. Two of them are from the Home project, and "
+        "one of those is overdue. Mark each task as finished in the TO-DOs panel and sync when you "
+        "are ready. Nothing you changed will be lost if you close the dashboard before syncing.",
+        "[[cleanup]]\nThe last triage read two messages, moved two to the trash and labeled one. "
+        "One question still waits for you, and the rest of the unread mail can wait until the next "
+        "pass.",
+        "[[news]]\nTwo headlines matter today: one about tennis and one about the games market, "
+        "each with its source. Nothing needs action. Start with the overdue Home task, then read "
+        "the bank email. A short look at each is enough, and nothing here is urgent.",
     ]
 )
 

@@ -561,3 +561,57 @@ async def test_the_read_log_names_the_read_and_its_result_but_not_the_order_text
     assert any(reason.startswith("news_refresh done in") for reason in reasons)
     assert not any("secret order text" in record.getMessage() for record in caplog.records)
     assert not any("secret order text" in reason for reason in reasons)
+
+
+@pytest.mark.parametrize(
+    ("key", "step", "cancellable"),
+    [
+        ("news_refresh", "news", True),
+        ("todos_refresh", "todos", True),
+        ("mail_triage", "mail", False),
+    ],
+)
+async def test_each_read_publishes_acting_with_its_step(
+    key: str, step: str, cancellable: bool
+) -> None:
+    rig = Rig()
+    rig.brain.script(
+        [
+            Status(state="thinking"),
+            _ask(rig.queue, rig.replies, key, _read(rig.log, key), cancellable=cancellable),
+            Done(session_id=None),
+        ],
+        [Status(state="thinking"), Text(delta="Done."), Done(session_id=None)],
+    )
+
+    events = await rig.run()
+
+    assert [(e.payload.state, e.payload.step) for e in _status_events(events)] == [
+        ("queued", None),
+        ("thinking", None),
+        ("acting", step),
+        ("thinking", None),
+        ("idle", None),
+    ]
+
+
+async def test_a_button_refresh_publishes_no_step() -> None:
+    rig = Rig()
+    worker = asyncio.create_task(rig.queue.run())
+    try:
+        rig.queue.enqueue_job(_read(rig.log, "news_refresh"))
+        events = await _until_idle(rig.subscription)
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+
+    assert rig.log == ["news_refresh start", "news_refresh end"]
+    assert [(e.payload.state, e.payload.step) for e in _status_events(events)] == [
+        ("queued", None),
+        ("idle", None),
+    ]
+
+
+def _status_events(events: list[Event]) -> list[StatusEvent]:
+    return [e for e in events if isinstance(e, StatusEvent)]

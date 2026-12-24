@@ -1,18 +1,19 @@
 # jarvis.summary
 
-El resumen diario (fase 5, plan § 4 · D-092 a D-097). Con una orden o con `POST /summary`, Jarvis relee lo que corresponde, llena los cuatro paneles, arma cinco secciones en orden fijo y pide a Sonnet un texto de unas 380 palabras (válido de 300 a 450), en inglés. Si la redacción no cumple, sale una plantilla determinista. El resultado se guarda con la cuota antes y después.
+El resumen diario (fase 5, plan § 4 · D-092 a D-097). Con una orden o con `POST /summary`, Jarvis relee lo que corresponde, llena los cuatro paneles, arma cinco secciones en orden fijo y pide a Sonnet un texto de unas 185 palabras (válido de 130 a 240, D-122), en inglés, que agrupa, cuenta y prioriza en lugar de leer campo por campo. Si la redacción no cumple, sale una plantilla determinista. El resultado se guarda con la cuota antes y después.
 
 ## Flujo de un resumen (`SummaryService.run()`)
 
 1. **Lecturas, en serie** (D-092). Cada una publica su propio panel.
-   1. Refresh de Fechas (`DatesService.refresh()`). Siempre.
-   2. Refresh de TO-DOs (`TodosService.refresh()`). Siempre. Después, si `mail` está liberado en el perfil, la pasada de correo (`MailTriageService.refresh()`). Si responde `no_baseline`, otra pasada con `days=1` (D-083).
-   3. Refresh de Noticias (`NewsService.refresh()`), solo si `updated_at` es nulo o tiene más de 3 h.
+   1. Refresh de Fechas (`DatesService.refresh()`). Siempre. Antes publica `status acting` con `step: "calendar"`.
+   2. Refresh de TO-DOs (`TodosService.refresh()`). Siempre, con `step: "todos"`. Después, si `mail` está liberado en el perfil, la pasada de correo (`MailTriageService.refresh()`), con `step: "mail"`. Si responde `no_baseline`, otra pasada con `days=1` (D-083).
+   3. Refresh de Noticias (`NewsService.refresh()`), solo si `updated_at` es nulo o tiene más de 3 h; entonces publica `step: "news"`. Con la caché reciente no hay paso de noticias.
    Una lectura que falla no corta el resumen: su sección usa la caché y queda `stale` con el motivo.
-2. **Armado** (`assemble.py`, puro). Cinco secciones (más la lista `informational`, D-096, hasta 50) en el orden fijo `dates`, `mail`, `todos`, `cleanup`, `news`, con sus topes: 10 eventos de hoy, 8 correos importantes de las últimas 24 h, 15 TO-DOs de hoy y atrasados, los conteos del último triage y las preguntas pendientes, y 3 titulares por tema.
-3. **Redacción** (`compose.py`). Una petición `BrainRequest(context=SUMMARY, model="sonnet")` sin herramientas. Los datos van como JSON escapado (`<`, `>`, `&` como `\u003c` y similares) entre `<data>` y `</data>`. La respuesta debe traer las cinco marcas `[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]` una sola vez y en ese orden, sin texto antes de la primera, y entre 300 y 450 palabras fuera de las marcas.
+   El paso se informa con `progress(step)` (inyectado en `app.py`, que publica el `status acting` de la orden o del trabajo en curso). El servicio no conoce la cola (D-121).
+2. **Armado** (`assemble.py`, puro). Cinco secciones (más la lista `informational`, D-096, hasta 50) en el orden fijo `dates`, `mail`, `todos`, `cleanup`, `news`, con sus topes: 10 eventos de hoy, 8 correos importantes de las últimas 24 h, 15 TO-DOs de hoy y atrasados (con su fecha y sus días de atraso, para que el modelo no los deduzca del nombre), los conteos del último triage y las preguntas pendientes, y 3 titulares por tema.
+3. **Redacción** (`compose.py`). Antes publica `step: "writing"`. Una petición `BrainRequest(context=SUMMARY, model="sonnet")` sin herramientas. Los datos van como JSON escapado (`<`, `>`, `&` como `\u003c` y similares) entre `<data>` y `</data>`. La instrucción pide el estilo de D-122: agrupar, contar, decir lo que comparten los elementos, lo más importante primero, frases cortas, y nunca una causa o un juicio que los datos no sostengan. La respuesta debe traer las cinco marcas `[[dates]]`, `[[mail]]`, `[[todos]]`, `[[cleanup]]` y `[[news]]` una sola vez y en ese orden, sin texto antes de la primera, y entre 130 y 240 palabras fuera de las marcas.
    - Si no cumple: **un** reintento con la instrucción "Rewrite to fit".
-   - Si el reintento tampoco cumple: `template.py`, determinista, en inglés, en el mismo orden y recortado a 450 palabras. Queda `fallback: true`.
+   - Si el reintento tampoco cumple: `template.py`, determinista, en inglés, en el mismo orden y con las cinco secciones siempre (límite de 240 palabras). Para caber, lista menos elementos por sección ("And N more.") y nunca quita una sección. Queda `fallback: true`.
 4. **Guardado** (`store.py`, tabla `summaries`, migración 11). El texto sale sin marcas. Se guardan las secciones, las marcas `stale`, la cuota antes y después (`five_hour_pct`, `seven_day_pct` del último evento de cuota). El texto final va al subtítulo como evento `text` de la orden en curso.
 5. **Panel** `summary` con el mismo cuerpo que `GET /summary`, al empezar (`running`) y al terminar.
 
@@ -22,9 +23,9 @@ Si algo lanza una excepción, el resumen queda `failed` con el motivo `error`, e
 
 - `assemble.py`: `assemble(...)` y `mark_stale(...)`. Sin I/O, sin reloj: la fecha de hoy entra por parámetro (en la zona del calendario principal).
 - `compose.py`: `INSTRUCTION` (en inglés), `build_prompt`, `parse` (marcas), `word_count`, `accepted_body`, `compose(sections, write)` (reintento y respaldo) y `brain_writer(brain)` (la petición en el contexto `summary`).
-- `template.py`: la plantilla de respaldo (`render`, `trim`).
+- `template.py`: la plantilla de respaldo (`render`, `word_count`, `ITEM_LIMITS`).
 - `store.py`: `SummaryStore` (`start`, `finish`, `fail`, `recover_interrupted`, `latest`).
-- `service.py`: `SummaryService` (`claim`, `release`, `run_claimed`, `run`, `latest`, `recover_interrupted`).
+- `service.py`: `SummaryService` (`claim`, `release`, `run_claimed`, `run`, `latest`, `recover_interrupted`, y el `progress` por paso de D-121).
 - `handlers.py`: `summary_handlers`, la herramienta local `summary_run` (agenda el resumen después de la orden; responde corto; si ya hay uno, responde que está en curso).
 - Datos de los correos importantes: `mail/seen.py` (`SeenStore`, D-096).
 
@@ -64,7 +65,7 @@ Si algo lanza una excepción, el resumen queda `failed` con el motivo `error`, e
 
 ## Límites conocidos
 
-- La plantilla de respaldo no rellena hasta 300 palabras: en un día casi vacío puede quedarse corta. Es la misma respuesta honesta que una sección vacía.
+- La plantilla de respaldo es corta por diseño (hasta 240 palabras): en un día lleno lista pocos elementos y dice cuántos quedan fuera. En un día casi vacío puede quedarse corta. Es la misma respuesta honesta que una sección vacía.
 - Un correo que el usuario lee en Gmail (no Jarvis) sigue contando como importante hasta que una pasada lo vea leído (D-096).
 - El SDK no quita las herramientas de la petición del resumen (`tools` de las opciones): el filtro las rechaza todas, que es la defensa de D-095.
 
@@ -79,5 +80,5 @@ uv run pytest -m integration tests/integration/test_summary_e2e.py
 ```
 
 - Todo corre con el FakeBrain y cassettes en `tmp_path` (`tests/support_api.py`). Ningún test toca Gmail, Calendar, Notion ni la web.
-- El e2e usa `summary.yaml` con `match: {regex: "You write the daily briefing"}` y un texto grabado de 350 palabras; el de respaldo, otro con la sección `cleanup` quitada.
+- El e2e usa `summary.yaml` con `match: {regex: "You write the daily briefing"}` y un texto grabado de 185 palabras; el de respaldo, otro con la sección `cleanup` quitada. El e2e también comprueba los pasos `calendar`, `todos`, `mail`, `news` y `writing` en orden.
 - Con el servidor arrancado (`uv run python -m jarvis`): `POST /summary` con el token y luego `GET /summary`. Con el FakeBrain por defecto, la redacción es la del cassette de la carpeta `JARVIS_CASSETTE_DIR`.
