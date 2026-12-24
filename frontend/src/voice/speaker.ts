@@ -1,36 +1,55 @@
 /**
- * Speaks the answers in chunks (plan phase 6, D-107, D-117). No React here: the hook gives it the
- * events and the audio, and the tests give it fakes.
+ * Speaks the answers piece by piece (plan phase 6, D-107, D-120). No React here: the hook gives it
+ * the events and the audio, and the tests give it fakes.
  *
- * An answer is cut into chunks of whole sentences (up to 400 characters). The chunks are asked
- * for one at a time, as soon as they exist. The voice starts when `mayStart` says the answer is
- * ready to be spoken without gaps, and then the chunks are scheduled one after the other on the
- * sound clock. The text of an answer is held back until its voice starts, and is shown at once
- * when there is no voice, when the voice fails, when the user stops it, or after HOLD_MS.
+ * An answer is cut into pieces (one sentence each, see text.ts). The pieces are asked for one at a
+ * time, in order. The voice starts when `mayStart` allows it, then each piece is scheduled on the
+ * sound clock after the last one, with a short pause between pieces and a longer one between
+ * paragraphs. A piece's text appears when its audio starts, and stays on screen. The whole text
+ * shows at once only when there is no voice (silence, unavailable, failure), when the user stops
+ * it, or when the user asks for it; never by time.
  */
 import { ApiError } from "../api/client";
 import type { DashboardEvent } from "../events/schema";
 import { AudioDecodeError } from "./errors";
 import type { Clip, VoiceAudio } from "./audio";
-import { mayStart, type StartInput } from "./start";
-import { createChunkFeed, type ChunkFeed } from "./text";
+import { MAX_WAIT_MS, mayStart, type StartInput } from "./start";
+import { createPieceFeed, type Piece, type PieceFeed } from "./text";
 
 export const BLOCKED_NOTICE = "The browser blocked the sound. Click the page and Jarvis will speak from the next answer.";
 export const UNAVAILABLE_NOTICE = "Jarvis cannot speak right now. Answers stay as text.";
-/** After the answer has ended, its text is shown even if the voice still waits (D-117). */
-export const HOLD_MS = 45_000;
-/** A clip scheduled now starts this many seconds later, so the schedule is never in the past. */
+/** A piece scheduled now starts this many seconds later, so the schedule is never in the past. */
 export const LEAD_SECONDS = 0.05;
+/** The pause after a piece, on the sound clock, when the next one is in the same paragraph. */
+export const PIECE_GAP_S = 0.2;
+/** The pause after a piece that ends a paragraph (D-120). */
+export const PARAGRAPH_GAP_S = 0.7;
+/** Once the sound runs out, a piece that is still not ready for this long shows the "preparing" mark. */
+export const LAG_MS = 1_000;
+/** Ten seconds of preparing with text received: the offer of "Show the text" (D-120). */
+export const OFFER_MS = 10_000;
 
 /** The phases of the voice: nothing, the answer being made ready, or the voice sounding. */
 export type SpeechPhase = "idle" | "preparing" | "speaking";
 
+/** A piece on screen: the original text, and whether a paragraph ends after it. */
+export interface ShownPiece {
+  readonly text: string;
+  readonly paragraphEnd: boolean;
+}
+
 export interface SpeechState {
   phase: SpeechPhase;
-  /** False while the text of the latest answer is held back (the voice is preparing it). */
-  textShown: boolean;
-  /** The share of the latest spoken answer's characters that have sounded, 0 to 1. */
-  progress: number;
+  /** The pieces of the latest answer that have started, in order. */
+  pieces: readonly ShownPiece[];
+  /** The index in `pieces` of the piece that sounds now, or -1. */
+  current: number;
+  /** The whole text of the latest answer is shown at once (silence, a failure, a stop, the offer). */
+  full: boolean;
+  /** The next piece is late: show a discreet mark that Jarvis is still preparing. */
+  lagging: boolean;
+  /** Ten seconds of preparing with text received: the "Show the text" button may be shown. */
+  offerFull: boolean;
 }
 
 export interface SpeakerOptions {
@@ -38,7 +57,7 @@ export interface SpeakerOptions {
   audio: Pick<VoiceAudio, "unlock" | "decode" | "now" | "schedule">;
   /** False while the user records or the voice is off: the answer is then not spoken. */
   accepting(): boolean;
-  /** Called when the phase, the text state or the progress changes (never per frame). */
+  /** Called when the phase, the pieces or the flags change (never per frame). */
   onState(state: SpeechState): void;
   /** A sentence for the user when the voice stops working. */
   onNotice(text: string): void;
@@ -48,40 +67,61 @@ export interface SpeakerOptions {
 
 export interface Speaker {
   handle(event: DashboardEvent): void;
+  /** Shows the whole text of the latest answer; the voice goes on. */
+  showAll(): void;
+  /**
+   * Plays a short clip before the answer's text (a waiting phrase). Returns when it ends, or null
+   * when it cannot play: an answer already runs. The answer's pieces wait for it (D-121).
+   */
+  sayFirst(clip: Clip): Promise<void> | null;
   /** Cuts what sounds, drops the answers in progress and shows their text. Idempotent. */
   stop(): void;
+  /** True while a piece is being generated or waits to be. */
+  busy(): boolean;
   dispose(): void;
 }
 
-type ChunkStatus = "waiting" | "fetching" | "ready" | "refused";
+type PartStatus = "waiting" | "fetching" | "ready" | "refused";
 
-interface Chunk {
+/** One request to the voice, as the speaker keeps it. */
+interface Part {
   answer: Answer;
-  text: string;
-  chars: number;
+  speak: string;
+  paragraphEnd: boolean;
   controller: AbortController;
-  status: ChunkStatus;
+  status: PartStatus;
   clip: Clip | null;
+  view: ShownPiece;
 }
 
 interface Answer {
   id: string;
-  feed: ChunkFeed;
-  chunks: Chunk[];
+  feed: PieceFeed;
+  parts: Part[];
   finished: boolean;
   started: boolean;
-  /** The index of the next chunk to schedule. */
+  /** The index of the next part to schedule. */
   next: number;
-  /** A clip of this answer is scheduled (its text is shown when the clip starts). */
+  /** The pieces that have started, in order. */
+  shown: ShownPiece[];
+  /** The piece that sounds now, or null. */
+  playing: ShownPiece | null;
+  /** At least one piece has sounded. */
   sounded: boolean;
-  revealed: boolean;
-  holdTimer: number | null;
-  spokenChars: number;
+  full: boolean;
+  lagging: boolean;
+  offerFull: boolean;
+  firstReadyAt: number | null;
   measuredSeconds: number;
   measuredChars: number;
+  /** Timers of this answer, cancelled when it ends or is cut. */
+  timers: Set<number>;
+  startTimer: number | null;
+  lagTimer: number | null;
+  offerTimer: number | null;
 }
 
-/** The statuses that mean a chunk is refused, not that the voice is broken (plan phase 6). */
+/** The statuses that mean a piece is refused, not that the voice is broken (plan phase 6). */
 function isSkippable(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 400 || error.status === 500);
 }
@@ -89,18 +129,38 @@ function isSkippable(error: unknown): boolean {
 function newAnswer(id: string): Answer {
   return {
     id,
-    feed: createChunkFeed(),
-    chunks: [],
+    feed: createPieceFeed(),
+    parts: [],
     finished: false,
     started: false,
     next: 0,
+    shown: [],
+    playing: null,
     sounded: false,
-    revealed: false,
-    holdTimer: null,
-    spokenChars: 0,
+    full: false,
+    lagging: false,
+    offerFull: false,
+    firstReadyAt: null,
     measuredSeconds: 0,
     measuredChars: 0,
+    timers: new Set(),
+    startTimer: null,
+    lagTimer: null,
+    offerTimer: null,
   };
+}
+
+function sameState(a: SpeechState | null, b: SpeechState): boolean {
+  if (a === null) {
+    return false;
+  }
+  if (a.phase !== b.phase || a.current !== b.current || a.full !== b.full || a.lagging !== b.lagging || a.offerFull !== b.offerFull) {
+    return false;
+  }
+  if (a.pieces.length !== b.pieces.length) {
+    return false;
+  }
+  return a.pieces.every((piece, index) => piece === b.pieces[index]);
 }
 
 export function createSpeaker(options: SpeakerOptions): Speaker {
@@ -111,18 +171,17 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
   let answers: Answer[] = [];
   /** The answer that still receives text, or null. */
   let open: Answer | null = null;
-  /** The latest answer that has text on the screen; null when the text needs no voice wait. */
+  /** The latest answer: its pieces are on screen, or its text is shown whole. */
   let latest: Answer | null = null;
-  let fetchQueue: Chunk[] = [];
+  let fetchQueue: Part[] = [];
   let fetching = false;
-  /** The chunks whose sound is scheduled and has not ended. */
-  const scheduled = new Set<Chunk>();
-  /** The sound clock time at which the last scheduled clip ends. */
+  /** The parts whose sound is scheduled and has not ended. */
+  const scheduled = new Set<Part>();
+  /** The sound clock time at which the last scheduled clip ends, with its pause. */
   let playhead = 0;
-  /** The answer whose progress is shown. */
-  let progressAnswer: Answer | null = null;
   const discarded = new Set<string>();
   const timers = new Set<number>();
+  let fillerController: AbortController | null = null;
   let generation = 0;
   let pumping = false;
   let pumpAgain = false;
@@ -131,89 +190,113 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
 
   function emit(): void {
     const phase: SpeechPhase = scheduled.size > 0 ? "speaking" : answers.length > 0 ? "preparing" : "idle";
-    const textShown = latest === null || latest.revealed;
-    const progress = progressFor(progressAnswer);
-    if (last !== null && last.phase === phase && last.textShown === textShown && last.progress === progress) {
+    const shown = latest?.shown ?? [];
+    const state: SpeechState = {
+      phase,
+      pieces: [...shown],
+      current: latest?.playing ? shown.indexOf(latest.playing) : -1,
+      full: latest?.full ?? false,
+      lagging: latest?.lagging ?? false,
+      offerFull: latest?.offerFull ?? false,
+    };
+    if (sameState(last, state)) {
       return;
     }
-    last = { phase, textShown, progress };
-    onState(last);
+    last = state;
+    onState(state);
   }
 
-  function progressFor(answer: Answer | null): number {
-    if (answer === null) {
-      return 0;
-    }
-    const total = answer.chunks.reduce((sum, chunk) => sum + chunk.chars, 0);
-    return total === 0 ? 0 : Math.min(1, answer.spokenChars / total);
-  }
-
-  /** Runs `fn` after `ms`, and keeps the handle so that stop can cancel it. */
-  function later(fn: () => void, ms: number): number {
+  /** Runs `fn` after `ms`, and keeps the handle so that a stop or the end of the answer can cancel it. */
+  function later(fn: () => void, ms: number, owner: Answer | null): number {
+    const set = owner?.timers ?? timers;
     const handle = window.setTimeout(() => {
-      timers.delete(handle);
+      set.delete(handle);
       fn();
     }, Math.max(0, ms));
-    timers.add(handle);
+    set.add(handle);
     return handle;
   }
 
-  function cancelTimer(handle: number | null): void {
-    if (handle !== null) {
+  /** Cancels the timers that decide when the answer starts, shows its lag and offers its whole text. */
+  function clearControlTimers(answer: Answer): void {
+    for (const handle of [answer.startTimer, answer.lagTimer, answer.offerTimer]) {
+      if (handle !== null) {
+        window.clearTimeout(handle);
+        answer.timers.delete(handle);
+      }
+    }
+    answer.startTimer = null;
+    answer.lagTimer = null;
+    answer.offerTimer = null;
+  }
+
+  function cancelAnswerTimers(answer: Answer): void {
+    for (const handle of answer.timers) {
       window.clearTimeout(handle);
-      timers.delete(handle);
+    }
+    answer.timers.clear();
+    answer.startTimer = null;
+    answer.lagTimer = null;
+    answer.offerTimer = null;
+  }
+
+  function showAnswerFully(answer: Answer): void {
+    answer.full = true;
+    answer.offerFull = false;
+    if (answer.offerTimer !== null) {
+      window.clearTimeout(answer.offerTimer);
+      answer.timers.delete(answer.offerTimer);
+      answer.offerTimer = null;
     }
   }
 
-  function reveal(answer: Answer): void {
-    if (answer.revealed) {
-      return;
-    }
-    answer.revealed = true;
-    cancelTimer(answer.holdTimer);
-    answer.holdTimer = null;
-    emit();
+  function startOffer(answer: Answer): void {
+    answer.offerTimer = later(
+      () => {
+        answer.offerTimer = null;
+        if (!answer.started && !answer.full) {
+          answer.offerFull = true;
+          emit();
+        }
+      },
+      OFFER_MS,
+      answer,
+    );
   }
 
-  function enqueue(answer: Answer, texts: string[]): void {
-    for (const text of texts) {
-      const chunk: Chunk = {
+  function enqueue(answer: Answer, pieces: Piece[]): void {
+    for (const piece of pieces) {
+      const part: Part = {
         answer,
-        text,
-        chars: text.length,
+        speak: piece.speak,
+        paragraphEnd: piece.paragraphEnd,
         controller: new AbortController(),
         status: "waiting",
         clip: null,
+        view: { text: piece.shown, paragraphEnd: piece.paragraphEnd },
       };
-      answer.chunks.push(chunk);
-      fetchQueue.push(chunk);
+      answer.parts.push(part);
+      fetchQueue.push(part);
     }
   }
 
-  function measure(answer: Answer, chunk: Chunk, seconds: number): void {
-    answer.measuredSeconds += seconds;
-    answer.measuredChars += chunk.chars;
-  }
-
-  /** The facts `mayStart` needs, from the chunks as they are now. */
+  /** The facts `mayStart` needs, from the parts as they are now. */
   function startInput(answer: Answer): StartInput {
-    let totalChars = 0;
     let pendingChars = 0;
     let readySeconds = 0;
-    let generatedAll = true;
-    for (const chunk of answer.chunks) {
-      totalChars += chunk.chars;
-      if (chunk.status === "waiting" || chunk.status === "fetching") {
-        pendingChars += chunk.chars;
-        generatedAll = false;
-      } else if (chunk.status === "ready" && chunk.clip !== null) {
-        readySeconds += chunk.clip.seconds;
+    for (const part of answer.parts.slice(answer.next)) {
+      if (part.status === "waiting" || part.status === "fetching") {
+        pendingChars += part.speak.length;
+      } else if (part.status === "ready" && part.clip !== null) {
+        readySeconds += part.clip.seconds;
       }
     }
+    const waitedMs = answer.firstReadyAt === null ? 0 : clock() - answer.firstReadyAt;
+    // An answer that ended with nothing to wait for starts too (it is retired at once).
+    const firstReady = answer.firstReadyAt !== null || (answer.finished && pendingChars === 0);
     return {
-      finished: answer.finished,
-      totalChars,
-      generatedAll,
+      firstReady,
+      waitedMs,
       pendingChars,
       secondsPerChar: answer.measuredChars > 0 ? answer.measuredSeconds / answer.measuredChars : null,
       readySeconds,
@@ -225,7 +308,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     onNotice(text);
   }
 
-  /** Asks for the chunks one at a time: the engine takes one request at once (its lock). */
+  /** Asks for the parts one at a time: the engine takes one request at once (its lock). */
   async function runFetches(): Promise<void> {
     if (fetching) {
       return;
@@ -233,31 +316,31 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     fetching = true;
     try {
       for (;;) {
-        const chunk = fetchQueue.shift();
-        if (chunk === undefined || disposed) {
+        const part = fetchQueue.shift();
+        if (part === undefined || disposed) {
           return;
         }
-        if (chunk.controller.signal.aborted) {
+        if (part.controller.signal.aborted) {
           continue;
         }
-        chunk.status = "fetching";
+        part.status = "fetching";
         const startedAt = clock();
         let clip: Clip | null = null;
         let fatal = false;
         try {
-          const wav = await speak(chunk.text, chunk.controller.signal);
+          const wav = await speak(part.speak, part.controller.signal);
           clip = await options.audio.decode(wav);
         } catch (error: unknown) {
-          if (chunk.controller.signal.aborted) {
+          if (part.controller.signal.aborted) {
             continue;
           }
           if (isSkippable(error) || error instanceof AudioDecodeError) {
-            chunk.status = "refused";
+            part.status = "refused";
           } else {
             fatal = true;
           }
         }
-        if (chunk.controller.signal.aborted) {
+        if (part.controller.signal.aborted) {
           continue;
         }
         if (fatal) {
@@ -265,9 +348,14 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
           return;
         }
         if (clip !== null) {
-          chunk.clip = clip;
-          chunk.status = "ready";
-          measure(chunk.answer, chunk, (clock() - startedAt) / 1000);
+          part.clip = clip;
+          part.status = "ready";
+          const answer = part.answer;
+          if (answer.firstReadyAt === null) {
+            answer.firstReadyAt = clock();
+          }
+          answer.measuredSeconds += (clock() - startedAt) / 1000;
+          answer.measuredChars += part.speak.length;
         }
         void pump();
       }
@@ -280,46 +368,36 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     void runFetches();
   }
 
-  /** Schedules the ready chunks of the first answer, in order, from the playhead. */
-  function scheduleReady(answer: Answer): void {
-    while (answer.next < answer.chunks.length) {
-      const chunk = answer.chunks[answer.next];
-      if (chunk === undefined) {
-        return;
-      }
-      if (chunk.status === "refused") {
-        answer.spokenChars += chunk.chars;
-        answer.next += 1;
-        continue;
-      }
-      if (chunk.status !== "ready" || chunk.clip === null) {
-        return;
-      }
-      const when = Math.max(playhead, audio.now() + LEAD_SECONDS);
-      playhead = when + chunk.clip.seconds;
-      answer.next += 1;
-      scheduleChunk(answer, chunk, chunk.clip, when);
+  /** Shows a piece when its audio starts: its text appears with the sound. */
+  function showPart(answer: Answer, part: Part): void {
+    if (part.controller.signal.aborted) {
+      return;
     }
+    // The caption follows the answer that sounds.
+    latest = answer;
+    answer.shown.push(part.view);
+    answer.playing = part.view;
+    emit();
   }
 
-  function scheduleChunk(answer: Answer, chunk: Chunk, clip: Clip, when: number): void {
-    scheduled.add(chunk);
-    progressAnswer = answer;
-    if (!answer.sounded) {
-      answer.sounded = true;
-      later(() => reveal(answer), (when - audio.now()) * 1000);
-    }
-    audio.schedule(clip, when, chunk.controller.signal).then(
+  function schedulePart(answer: Answer, part: Part, clip: Clip, when: number): void {
+    scheduled.add(part);
+    // Scheduled, not yet shown: the answer is not retired as unsounded before its first text appears.
+    answer.sounded = true;
+    later(() => showPart(answer, part), (when - audio.now()) * 1000, answer);
+    audio.schedule(clip, when, part.controller.signal).then(
       () => {
-        if (chunk.controller.signal.aborted) {
+        if (part.controller.signal.aborted) {
           return;
         }
-        scheduled.delete(chunk);
-        answer.spokenChars += chunk.chars;
+        scheduled.delete(part);
+        if (answer.playing === part.view) {
+          answer.playing = null;
+        }
         emit();
       },
       () => {
-        if (!chunk.controller.signal.aborted) {
+        if (!part.controller.signal.aborted) {
           fail(UNAVAILABLE_NOTICE);
         }
       },
@@ -327,17 +405,75 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     emit();
   }
 
-  /** The first answer is done with: its text is shown when it was never spoken. */
+  /** A piece that is not ready when the sound is about to run out: after LAG_MS the mark shows. */
+  function watchLag(answer: Answer): void {
+    if (answer.lagTimer !== null) {
+      return;
+    }
+    const runsOutIn = Math.max(0, playhead - audio.now()) * 1000;
+    answer.lagTimer = later(
+      () => {
+        answer.lagTimer = null;
+        const next = answer.parts[answer.next];
+        if (next !== undefined && next.status !== "ready" && next.status !== "refused") {
+          answer.lagging = true;
+          emit();
+        }
+      },
+      runsOutIn + LAG_MS,
+      answer,
+    );
+  }
+
+  function clearLag(answer: Answer): void {
+    if (answer.lagTimer !== null) {
+      window.clearTimeout(answer.lagTimer);
+      answer.timers.delete(answer.lagTimer);
+      answer.lagTimer = null;
+    }
+    if (answer.lagging) {
+      answer.lagging = false;
+      emit();
+    }
+  }
+
+  /** Schedules the ready parts of the first answer, in order, from the playhead. */
+  function scheduleReady(answer: Answer): void {
+    while (answer.next < answer.parts.length) {
+      const part = answer.parts[answer.next];
+      if (part === undefined) {
+        return;
+      }
+      if (part.status === "refused") {
+        answer.next += 1;
+        continue;
+      }
+      if (part.status !== "ready" || part.clip === null) {
+        watchLag(answer);
+        return;
+      }
+      clearLag(answer);
+      const when = Math.max(playhead, audio.now() + LEAD_SECONDS);
+      const pause = part.paragraphEnd ? PARAGRAPH_GAP_S : PIECE_GAP_S;
+      playhead = when + part.clip.seconds + pause;
+      answer.next += 1;
+      schedulePart(answer, part, part.clip, when);
+    }
+  }
+
+  /** The first answer is done with: when no piece ever sounded, its text is shown whole. */
   function retire(answer: Answer): void {
     answers = answers.filter((item) => item !== answer);
+    // The timers that show the pieces stay: the last piece is still to appear.
+    clearControlTimers(answer);
     if (!answer.sounded) {
-      reveal(answer);
+      showAnswerFully(answer);
     }
   }
 
   /**
    * Moves the first answer on: it starts when `mayStart` says so (after the audio unlocks), its
-   * ready chunks are scheduled, and it leaves the line when all of them are.
+   * ready parts are scheduled, and it leaves the line when all of them are.
    */
   async function advance(): Promise<void> {
     for (;;) {
@@ -345,16 +481,20 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
       if (head === undefined) {
         return;
       }
-      if (head.chunks.length === 0) {
-        if (!head.finished) {
-          return;
-        }
-        retire(head);
-        emit();
-        continue;
-      }
       if (!head.started) {
-        if (!mayStart(startInput(head))) {
+        const input = startInput(head);
+        if (!mayStart(input)) {
+          if (head.startTimer === null && input.firstReady) {
+            const remaining = MAX_WAIT_MS - input.waitedMs;
+            head.startTimer = later(
+              () => {
+                head.startTimer = null;
+                void pump();
+              },
+              remaining,
+              head,
+            );
+          }
           return;
         }
         const current = generation;
@@ -368,9 +508,16 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
           return;
         }
         head.started = true;
+        if (head.offerTimer !== null) {
+          window.clearTimeout(head.offerTimer);
+          head.timers.delete(head.offerTimer);
+          head.offerTimer = null;
+        }
+        head.offerFull = false;
+        emit();
       }
       scheduleReady(head);
-      if (head.finished && head.next >= head.chunks.length) {
+      if (head.finished && head.next >= head.parts.length) {
         retire(head);
         emit();
         continue;
@@ -398,7 +545,7 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     }
   }
 
-  /** Ends the answer that receives text: its last sentence is asked for, and the hold starts. */
+  /** Ends the answer that receives text: its last piece is asked for, and it leaves when played. */
   function finishOpen(): void {
     const answer = open;
     if (answer === null) {
@@ -407,12 +554,6 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     open = null;
     enqueue(answer, answer.feed.flush());
     answer.finished = true;
-    if (!answer.started && !answer.revealed) {
-      answer.holdTimer = later(() => {
-        answer.holdTimer = null;
-        reveal(answer);
-      }, HOLD_MS);
-    }
     kickFetches();
     void pump();
     emit();
@@ -422,23 +563,28 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     generation += 1;
     for (const answer of answers) {
       discarded.add(answer.id);
-      answer.chunks.forEach((chunk) => chunk.controller.abort());
+      answer.parts.forEach((part) => part.controller.abort());
+      cancelAnswerTimers(answer);
     }
     // The answer that was cut is dropped for good: its later text must not start it again, even
-    // when all its clips were already scheduled and it has left the line.
+    // when all its pieces were already scheduled and it has left the line.
     if (open !== null) {
       discarded.add(open.id);
     }
     if (latest !== null) {
       discarded.add(latest.id);
+      showAnswerFully(latest);
+      cancelAnswerTimers(latest);
     }
-    for (const chunk of fetchQueue) {
-      chunk.controller.abort();
+    for (const part of fetchQueue) {
+      part.controller.abort();
     }
-    for (const chunk of scheduled) {
-      discarded.add(chunk.answer.id);
-      chunk.controller.abort();
+    for (const part of scheduled) {
+      discarded.add(part.answer.id);
+      part.controller.abort();
     }
+    fillerController?.abort();
+    fillerController = null;
     for (const handle of timers) {
       window.clearTimeout(handle);
     }
@@ -447,8 +593,6 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
     scheduled.clear();
     answers = [];
     open = null;
-    latest = null;
-    progressAnswer = null;
     playhead = 0;
     emit();
   }
@@ -467,13 +611,16 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
           finishOpen();
           if (!accepting()) {
             discarded.add(id);
-            latest = null;
+            const silent = newAnswer(id);
+            silent.full = true;
+            latest = silent;
             emit();
             return;
           }
           open = newAnswer(id);
           answers.push(open);
           latest = open;
+          startOffer(open);
         }
         enqueue(open, open.feed.push(event.payload.delta));
         kickFetches();
@@ -491,7 +638,31 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
         }
       }
     },
+
+    showAll(): void {
+      if (latest !== null && !latest.full) {
+        showAnswerFully(latest);
+        emit();
+      }
+    },
+
+    sayFirst(clip: Clip): Promise<void> | null {
+      if (disposed || answers.length > 0) {
+        return null;
+      }
+      const when = Math.max(playhead, audio.now() + LEAD_SECONDS);
+      playhead = when + clip.seconds;
+      const controller = new AbortController();
+      fillerController = controller;
+      return audio.schedule(clip, when, controller.signal);
+    },
+
     stop,
+
+    busy(): boolean {
+      return fetching || fetchQueue.length > 0;
+    },
+
     dispose(): void {
       stop();
       disposed = true;

@@ -1,11 +1,14 @@
 /**
- * The text the voice says (plan phase 6, D-107). Pure: no browser, so the rules are tested alone.
- * `speakable` strips what a listener would hear as noise; `createSentenceFeed` cuts the streamed
- * answer into the sentences that are sent to the voice one at a time.
+ * The text the voice says and shows (plan phase 6, D-107, D-120). Pure: no browser, so the rules
+ * are tested alone. `speakable` strips what a listener would hear as noise; `createPieceFeed` cuts
+ * the streamed answer into the pieces that are sent to the voice one at a time, each with the
+ * original text that the caption shows when its voice starts.
  */
 
-/** The longest sentence the voice gets. A longer one is split at a comma, a space or the limit. */
-export const MAX_SPOKEN = 240;
+/** The longest piece the voice gets. A longer sentence is split at a comma, a space or the limit. */
+export const MAX_SPOKEN = 200;
+/** A short sentence joins the next one of its paragraph until it has this many characters. */
+export const MIN_PIECE = 40;
 
 /** Abbreviations whose period does not end a sentence (matched without the period). */
 const ABBREVIATION = /(?:^|[^A-Za-z])(?:Mr|Mrs|Ms|Dr|St|vs|e\.g|i\.e)$/i;
@@ -42,12 +45,14 @@ function isWhitespace(char: string): boolean {
   return /\s/.test(char);
 }
 
-/** Where the sentence in `buffer` ends and where the rest starts, or null if it is not complete. */
+/** Where the sentence in the buffer ends, where the next one starts, and whether a paragraph ends. */
 interface Cut {
   /** The end of the sentence, after its terminator and closing marks. */
   end: number;
   /** Where the next sentence starts (after the whitespace that followed). */
   next: number;
+  /** The whitespace after the sentence has a line break: a paragraph ends here. */
+  paragraph: boolean;
 }
 
 /**
@@ -59,7 +64,7 @@ function findCut(buffer: string): Cut | null {
   while (i < buffer.length) {
     const char = buffer.charAt(i);
     if (char === "\n") {
-      return { end: i, next: i + 1 };
+      return { end: i, next: i + 1, paragraph: true };
     }
     if (!TERMINATORS.has(char)) {
       i += 1;
@@ -88,12 +93,12 @@ function findCut(buffer: string): Cut | null {
     if (m >= buffer.length) {
       return null;
     }
-    const spacedOver = buffer.slice(k, m).includes("\n");
+    const gap = buffer.slice(k, m);
     const isSingleDot = char === "." && j === i + 1;
     const abbreviated = isSingleDot && ABBREVIATION.test(buffer.slice(0, i));
-    const continues = !spacedOver && /\p{Ll}/u.test(buffer.charAt(m));
+    const continues = !gap.includes("\n") && /\p{Ll}/u.test(buffer.charAt(m));
     if (!abbreviated && !continues) {
-      return { end: k, next: m };
+      return { end: k, next: m, paragraph: gap.includes("\n") };
     }
     i = m;
   }
@@ -112,110 +117,135 @@ function splitPoint(text: string, limit: number): number {
   return space > 0 ? space : limit;
 }
 
-export interface SentenceFeed {
-  /** Adds a delta of the answer; returns the sentences that are complete now, already speakable. */
-  push(delta: string): string[];
-  /** Returns what is left at the end of the answer, and empties the feed. */
-  flush(): string[];
+/** One sentence of the answer: the original text, what the voice says, and whether a paragraph ends. */
+interface Sentence {
+  /** The original text (trimmed) for the caption; empty when the sentence has no words. */
+  raw: string;
+  /** What the voice says; empty when the sentence has no letters or digits. */
+  speak: string;
+  paragraphEnd: boolean;
 }
 
-/** Cuts a finished sentence into pieces no longer than MAX_SPOKEN, and speaks each one. */
-function emitSentence(sentence: string, out: string[]): void {
-  let rest = sentence;
+function pushSentence(raw: string, paragraphEnd: boolean, out: Sentence[]): void {
+  const spoken = speakable(raw);
+  const words = hasWordCharacter(spoken);
+  out.push({ raw: words ? raw.trim() : "", speak: words ? spoken : "", paragraphEnd });
+}
+
+/** Cuts a finished sentence into parts no longer than MAX_SPOKEN; the paragraph ends with the last part. */
+function sentencesOf(raw: string, paragraphEnd: boolean, out: Sentence[]): void {
+  let rest = raw;
   while (rest.length > MAX_SPOKEN) {
     const cut = splitPoint(rest, MAX_SPOKEN);
-    pushSpeakable(rest.slice(0, cut), out);
+    pushSentence(rest.slice(0, cut), false, out);
     rest = rest.slice(cut);
   }
-  pushSpeakable(rest, out);
+  pushSentence(rest, paragraphEnd, out);
 }
 
-function pushSpeakable(raw: string, out: string[]): void {
-  const spoken = speakable(raw);
-  if (hasWordCharacter(spoken)) {
-    out.push(spoken);
-  }
-}
-
-export function createSentenceFeed(): SentenceFeed {
+/** Cuts the streamed text into sentences, as soon as each one is complete. */
+function createSentenceCutter(): { push(delta: string): Sentence[]; flush(): Sentence[] } {
   let buffer = "";
-
   return {
-    push(delta: string): string[] {
+    push(delta: string): Sentence[] {
       buffer += delta;
-      const out: string[] = [];
+      const out: Sentence[] = [];
       for (;;) {
         const cut = findCut(buffer);
         if (cut !== null) {
-          emitSentence(buffer.slice(0, cut.end), out);
+          sentencesOf(buffer.slice(0, cut.end), cut.paragraph, out);
           buffer = buffer.slice(cut.next);
           continue;
         }
         if (buffer.length > MAX_SPOKEN) {
           const cutAt = splitPoint(buffer, MAX_SPOKEN);
-          emitSentence(buffer.slice(0, cutAt), out);
+          sentencesOf(buffer.slice(0, cutAt), false, out);
           buffer = buffer.slice(cutAt);
           continue;
         }
         return out;
       }
     },
-    flush(): string[] {
-      const out: string[] = [];
-      emitSentence(buffer, out);
+    flush(): Sentence[] {
+      const out: Sentence[] = [];
+      sentencesOf(buffer, true, out);
       buffer = "";
       return out;
     },
   };
 }
 
-/** The longest chunk the voice asks for: whole sentences joined up to this length (the backend takes 600). */
-export const MAX_CHUNK = 400;
+/**
+ * A piece of the answer: one request to the voice. `speak` is what it says; `shown` is the original
+ * text (the caption shows it, so no words are lost); `paragraphEnd` marks the end of a paragraph,
+ * which the voice pauses longer after (D-120).
+ */
+export interface Piece {
+  speak: string;
+  shown: string;
+  paragraphEnd: boolean;
+}
 
-export interface ChunkFeed {
-  /** Adds a delta; returns the chunks that are full now (complete sentences, in order). */
-  push(delta: string): string[];
-  /** Returns the chunk that is left at the end of the answer, and empties the feed. */
-  flush(): string[];
+export interface PieceFeed {
+  /** Adds a delta of the answer; returns the pieces that are complete now, in order. */
+  push(delta: string): Piece[];
+  /** Returns what is left at the end of the answer, and empties the feed. */
+  flush(): Piece[];
 }
 
 /**
- * Joins the sentences of an answer into chunks of up to MAX_CHUNK characters, in order. A chunk
- * leaves as soon as the next sentence would not fit in it, so the voice gets its text while the
- * answer still streams; a sentence is never cut between two chunks.
+ * Makes the pieces of an answer. One sentence is one piece, except that a short sentence (under
+ * MIN_PIECE characters) joins the next sentence of its paragraph while the result stays within
+ * MAX_SPOKEN. A paragraph end always closes the piece, so a paragraph never joins the next one.
  */
-export function createChunkFeed(): ChunkFeed {
-  const sentences = createSentenceFeed();
-  let current = "";
+export function createPieceFeed(): PieceFeed {
+  const cutter = createSentenceCutter();
+  let pending: Piece | null = null;
 
-  function add(sentence: string, out: string[]): void {
-    if (current === "") {
-      current = sentence;
-    } else if (current.length + 1 + sentence.length <= MAX_CHUNK) {
-      current = `${current} ${sentence}`;
+  function take(sentence: Sentence, out: Piece[]): void {
+    if (sentence.speak === "") {
+      if (sentence.paragraphEnd && pending !== null) {
+        pending.paragraphEnd = true;
+        out.push(pending);
+        pending = null;
+      }
+      return;
+    }
+    if (pending !== null && pending.speak.length + 1 + sentence.speak.length <= MAX_SPOKEN) {
+      pending = {
+        speak: `${pending.speak} ${sentence.speak}`,
+        shown: `${pending.shown} ${sentence.raw}`,
+        paragraphEnd: sentence.paragraphEnd,
+      };
     } else {
-      out.push(current);
-      current = sentence;
+      if (pending !== null) {
+        out.push(pending);
+      }
+      pending = { speak: sentence.speak, shown: sentence.raw, paragraphEnd: sentence.paragraphEnd };
+    }
+    if (pending.paragraphEnd || pending.speak.length >= MIN_PIECE) {
+      out.push(pending);
+      pending = null;
     }
   }
 
   return {
-    push(delta: string): string[] {
-      const out: string[] = [];
-      for (const sentence of sentences.push(delta)) {
-        add(sentence, out);
+    push(delta: string): Piece[] {
+      const out: Piece[] = [];
+      for (const sentence of cutter.push(delta)) {
+        take(sentence, out);
       }
       return out;
     },
-    flush(): string[] {
-      const out: string[] = [];
-      for (const sentence of sentences.flush()) {
-        add(sentence, out);
+    flush(): Piece[] {
+      const out: Piece[] = [];
+      for (const sentence of cutter.flush()) {
+        take(sentence, out);
       }
-      if (current !== "") {
-        out.push(current);
+      if (pending !== null) {
+        out.push(pending);
+        pending = null;
       }
-      current = "";
       return out;
     },
   };

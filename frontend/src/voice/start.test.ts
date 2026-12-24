@@ -1,47 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { mayStart, SHORT_ANSWER, type StartInput } from "./start";
+import { MAX_WAIT_MS, mayStart, type StartInput } from "./start";
 
-/** An answer that has ended, with nothing generated yet, unless the test says so. */
-function input(overrides: Partial<StartInput> = {}): StartInput {
-  return {
-    finished: true,
-    totalChars: 300,
-    generatedAll: false,
-    pendingChars: 300,
-    secondsPerChar: null,
-    readySeconds: 0,
-    ...overrides,
-  };
-}
+const base: StartInput = {
+  firstReady: true,
+  waitedMs: 0,
+  pendingChars: 100,
+  secondsPerChar: 0.01,
+  readySeconds: 0,
+};
 
 describe("mayStart", () => {
-  it("waits while the answer is still streaming, whatever is ready", () => {
-    expect(mayStart(input({ finished: false, generatedAll: true }))).toBe(false);
+  it("waits until the first piece is ready", () => {
+    expect(mayStart({ ...base, firstReady: false, pendingChars: 0 })).toBe(false);
   });
 
-  it("starts a short answer (up to 600 characters) only when all its chunks are generated", () => {
-    expect(SHORT_ANSWER).toBe(600);
-    expect(mayStart(input({ totalChars: 600, generatedAll: false }))).toBe(false);
-    expect(mayStart(input({ totalChars: 600, generatedAll: true }))).toBe(true);
+  it("starts at once when nothing is pending: the rest of the text is still arriving", () => {
+    expect(mayStart({ ...base, pendingChars: 0, secondsPerChar: null })).toBe(true);
   });
 
-  it("starts a long answer when the rest, estimated at the measured speed with a 30 % margin, fits in the ready audio", () => {
-    // 1000 characters left at 0.001 s each: 1 s of generation, 1.3 s with the margin.
-    expect(
-      mayStart(input({ totalChars: 2000, pendingChars: 1000, secondsPerChar: 0.001, readySeconds: 1.3 })),
-    ).toBe(true);
-    expect(
-      mayStart(input({ totalChars: 2000, pendingChars: 1000, secondsPerChar: 0.001, readySeconds: 1.29 })),
-    ).toBe(false);
+  it("starts when the ready audio covers the pending text at the measured speed, with a 30 % margin", () => {
+    // 100 characters at 0.01 s each, with a margin of 1.3: 1.3 s are needed.
+    expect(mayStart({ ...base, readySeconds: 1.3 })).toBe(true);
+    expect(mayStart({ ...base, readySeconds: 1.29 })).toBe(false);
   });
 
-  it("needs one measured chunk before it can estimate a long answer", () => {
-    expect(mayStart(input({ totalChars: 2000, pendingChars: 1000, secondsPerChar: null, readySeconds: 99 }))).toBe(
-      false,
-    );
+  it("waits for a measurement before it estimates the speed", () => {
+    expect(mayStart({ ...base, secondsPerChar: null, readySeconds: 99 })).toBe(false);
   });
 
-  it("starts a long answer at once when all its chunks are generated", () => {
-    expect(mayStart(input({ totalChars: 2000, generatedAll: true, pendingChars: 0, readySeconds: 0 }))).toBe(true);
+  it("starts at most MAX_WAIT_MS after the first piece, whatever is generated", () => {
+    expect(MAX_WAIT_MS).toBe(4000);
+    expect(mayStart({ ...base, waitedMs: 3999 })).toBe(false);
+    expect(mayStart({ ...base, waitedMs: 4000 })).toBe(true);
   });
 });

@@ -179,6 +179,7 @@ describe("Dashboard: the voice", () => {
       now: () => 0,
       schedule: vi.fn(async () => undefined),
       level: () => 0,
+      pulse: () => ({ start: () => undefined, stop: () => undefined }),
     };
     render(
       <Harness api={api}>
@@ -308,6 +309,7 @@ describe("Dashboard: the order bar (D-112)", () => {
       now: () => 0,
       schedule: vi.fn(async () => undefined),
       level: () => 0,
+      pulse: () => ({ start: () => undefined, stop: () => undefined }),
     };
     render(
       <Harness api={fakeApi()}>

@@ -1,12 +1,20 @@
+import type { SpeechState } from "../voice/speaker";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { UseVoice, VoicePhase } from "../voice/useVoice";
 import { MicButton } from "./MicButton";
 
+/** The speech of the voice in one phase, with nothing on screen. */
+function speechOf(phase: "idle" | "preparing" | "speaking"): SpeechState {
+  return { phase, pieces: [], current: -1, full: false, lagging: false, offerFull: false };
+}
+
 function voiceWith(overrides: Partial<UseVoice> = {}): UseVoice {
   return {
     phase: "idle" as VoicePhase,
-    speech: { phase: "idle", textShown: true, progress: 0 },
+    speech: { phase: "idle", pieces: [], current: -1, full: false, lagging: false, offerFull: false },
+    label: null,
+    showAllText: () => undefined,
     notice: null,
     seconds: 0,
     muted: false,
@@ -100,7 +108,7 @@ describe("MicButton", () => {
   });
 
   it("while it speaks, a click cuts the voice and starts recording, and ⓧ stops speaking", () => {
-    const voice = voiceWith({ speech: { phase: "speaking", textShown: false, progress: 0 } });
+    const voice = voiceWith({ speech: { ...speechOf("speaking") } });
     render(<MicButton voice={voice} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Stop speaking" }));
@@ -123,8 +131,8 @@ describe("MicButton", () => {
   it.each([
     ["cancelling while starting", { phase: "starting" as VoicePhase }, "Cancel recording"],
     ["cancelling while recording", { phase: "listening" as VoicePhase }, "Cancel recording"],
-    ["silencing the voice while it speaks", { speech: { phase: "speaking" as const, textShown: false, progress: 0 } }, "Stop speaking"],
-    ["silencing the voice while it prepares the answer", { speech: { phase: "preparing" as const, textShown: false, progress: 0 } }, "Stop speaking"],
+    ["silencing the voice while it speaks", { speech: speechOf("speaking") }, "Stop speaking"],
+    ["silencing the voice while it prepares the answer", { speech: speechOf("preparing") }, "Stop speaking"],
   ])("moves the focus from ⓧ to the microphone when ⓧ is used from the keyboard: %s", (_name, overrides, close) => {
     render(<MicButton voice={voiceWith(overrides)} />);
     const mic = screen.getByRole("button", { name: /^(Talk to Jarvis|Send order|Starting the microphone)$/ });

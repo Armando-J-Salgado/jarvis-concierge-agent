@@ -65,7 +65,7 @@ async def test_status_is_ready_with_the_configured_voice(
     response = await client.get("/voice", headers=_auth(app))
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "reason": None, "voice": "am_liam", "speed": 1.0}
+    assert response.json() == {"status": "ready", "reason": None, "voice": "am_liam", "speed": 0.9}
 
 
 async def test_the_voice_routes_need_the_token(
@@ -316,7 +316,7 @@ async def test_missing_models_keep_the_server_up_and_answer_503(tmp_path: Path) 
                 "status": "unavailable",
                 "reason": "models_missing",
                 "voice": "am_liam",
-                "speed": 1.0,
+                "speed": 0.9,
             }
             speak = await client.post("/voice/speak", json={"text": "Hola"}, headers=_auth(app))
             assert speak.status_code == 503

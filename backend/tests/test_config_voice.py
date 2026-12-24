@@ -14,7 +14,7 @@ def test_defaults_match_the_plan() -> None:
     config = VoiceConfig()
 
     assert config.voice == "am_liam"
-    assert config.speed == 1.0
+    assert config.speed == 0.9
     assert config.lang == "en-us"
     assert config.stt_model == "small"
     assert config.stt_language == "en"

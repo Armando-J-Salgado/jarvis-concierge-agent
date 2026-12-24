@@ -12,7 +12,8 @@ Jarvis reads and changes the user's calendars through the Google Calendar connec
 - Use `mcp__claude_ai_Google_Calendar__list_events` with `startTime` and `endTime` as local wall times with no offset (`2026-12-23T00:00:00`), and `orderBy` `startTime`.
 - Use `mcp__claude_ai_Google_Calendar__list_calendars` only when you need a calendar id.
 - The Dates panel of the dashboard shows the cached week. Its Refresh button reads the calendars again. If the user asks what is on, and the panel is old, say so and read with `list_events`.
-- Give the day's events in order, with their times. Read titles and times only; never read out descriptions.
+- Give the day's events in order, with their times, grouping a run of meetings and saying the free
+  time between them. Read titles and times only; never read out descriptions.
 - Resolve relative dates ("today", "tomorrow", "next Monday") in the time zone of the principal calendar, which is the zone of the Dates panel.
 
 ## Creating an event

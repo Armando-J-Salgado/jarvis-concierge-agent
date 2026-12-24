@@ -19,7 +19,8 @@ events on the bus:
 - ``defer_read`` (D-118): a read a tool asks for during the first turn of an order runs after that
   turn, in the order it was asked. The cancellable reads share ``READ_WAIT_SECONDS``; a read that
   cannot be cancelled (the mail triage writes to Gmail) has no cap and does not count against them.
-  Then a second turn answers with the data. The text of the first turn after the request, and its
+  Before each read the status is ``acting`` with the read's ``step`` (D-121). Then a second turn
+  answers with the data. The text of the first turn after the request, and its
   ``done``, are not published; the second turn's first text is spaced from the text already shown.
 
 Position (for ``status queued``): jobs ahead of the new one, counting the job that is running,
@@ -64,6 +65,7 @@ from jarvis.events.schema import (
     QuotaPayload,
     StatusEvent,
     StatusPayload,
+    Step,
     TextEvent,
     TextPayload,
     ToolEvent,
@@ -94,6 +96,12 @@ READ_ALREADY_TEXT: Final = (
     "read."
 )
 READ_SCHEDULED_TEXT: Final = "Refresh scheduled after the order in progress."
+# The step an ``acting`` status names while a read runs (D-121), by the read's key.
+READ_STEPS: Final[Mapping[str, Step]] = {
+    "news_refresh": "news",
+    "todos_refresh": "todos",
+    "mail_triage": "mail",
+}
 READ_OUTCOME_WORDS: Final[Mapping[str, str]] = {
     "done": "finished",
     "failed": "failed",
@@ -295,7 +303,6 @@ class CommandQueue:
             final = first.done
             if order.reads:
                 order.accepting = False
-                self._publish_acting(command_id)
                 await self._run_reads(order)
                 if not first.errored:
                     # The brain is not used by another turn while a read runs (D-048): the reads
@@ -347,15 +354,18 @@ class CommandQueue:
         cancellable reads after it time out. A read that cannot be cancelled has no cap: it is
         awaited to its end, because its writes must not be cut, and the reads after it run."""
         loop = asyncio.get_running_loop()
+        command_id = current_command_id()
         spent = 0.0
         for read in order.reads.values():
             if not read.cancellable:
                 # Awaited with ``wait``, not ``await``: a cancelled order must not cancel the write.
+                self._publish_acting(command_id, READ_STEPS.get(read.key))
                 await asyncio.wait({asyncio.create_task(self._execute_read(read, order))})
                 continue
             budget = self._read_wait - spent
             if budget <= 0:
                 continue  # timed out below, by the outcome default
+            self._publish_acting(command_id, READ_STEPS.get(read.key))
             started = loop.time()
             task = asyncio.create_task(self._execute_read(read, order))
             try:
@@ -397,13 +407,13 @@ class CommandQueue:
         if done is not None:
             self._publish(_translate(done, command_id, self._clock()))
 
-    def _publish_acting(self, command_id: str | None) -> None:
-        """The order waits for its reads: the panel and the status say so (D-118)."""
+    def _publish_acting(self, command_id: str | None, step: Step | None) -> None:
+        """The order waits for a read: the status says so, and which part it is (D-118, D-121)."""
         self._publish(
             StatusEvent(
                 command_id=command_id,
                 ts=self._clock(),
-                payload=StatusPayload(state="acting", position=None),
+                payload=StatusPayload(state="acting", position=None, step=step),
             )
         )
 

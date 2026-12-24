@@ -17,6 +17,7 @@ import { usePalette } from "../orb/palette";
 import { orbStateFromStatus } from "../orb/states";
 import { MicButton } from "./MicButton";
 import { NewsPanel } from "./NewsPanel";
+import { ActivityLabel } from "./ActivityLabel";
 import { ReplyCaption } from "./ReplyCaption";
 import { VoiceToggle } from "./VoiceToggle";
 import { QuotaBar } from "./QuotaBar";
@@ -219,6 +220,7 @@ export function Dashboard({ audio }: DashboardProps = {}) {
           />
           <VoiceToggle muted={voice.muted} onToggle={voice.toggleMuted} />
           <OrbColors palette={palette} onChange={setPalette} />
+          <ActivityLabel label={voice.label} />
           {/* One caption per answer: its fade starts again with each command (D-119). */}
           <ReplyCaption
             key={state.replyCommandId ?? "no-answer"}
@@ -232,6 +234,7 @@ export function Dashboard({ audio }: DashboardProps = {}) {
             error={state.error}
             barOpen={barOpen}
             onTypeInstead={showBar}
+            onShowText={voice.showAllText}
           />
         </section>
 

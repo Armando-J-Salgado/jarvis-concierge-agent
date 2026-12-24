@@ -3,7 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpeechState } from "../voice/speaker";
 import { ReplyCaption, type ReplyCaptionProps } from "./ReplyCaption";
 
-const idle: SpeechState = { phase: "idle", textShown: true, progress: 0 };
+/** The voice is off or the answer is silent: the whole text shows (full), nothing is spoken. */
+const idle: SpeechState = { phase: "idle", pieces: [], current: -1, full: true, lagging: false, offerFull: false };
+
+/** The voice has spoken: its pieces stay on screen, none sounds now. */
+const spokenIdle = (pieces: { text: string; paragraphEnd: boolean }[]): SpeechState => ({
+  phase: "idle",
+  pieces,
+  current: -1,
+  full: false,
+  lagging: false,
+  offerFull: false,
+});
 
 const base: ReplyCaptionProps = {
   phase: "idle",
@@ -51,22 +62,22 @@ describe("ReplyCaption: what it shows", () => {
     expect(screen.getByText("Transcribing…")).toBeTruthy();
   });
 
-  it("holds the text while the answer is prepared: the spoken order, and 'Preparing the answer…' only", () => {
+  it("holds the text while the voice prepares it: only the spoken order shows, the label says the rest", () => {
     const { container } = caption({
-      speech: { phase: "preparing", textShown: false, progress: 0 },
+      speech: { phase: "preparing", pieces: [], current: -1, full: false, lagging: false, offerFull: false },
       reply: "The whole answer, not yet.",
       spokenOrder: "open my mail",
     });
 
     expect(screen.getByText("“open my mail”")).toBeTruthy();
-    expect(screen.getByText("Preparing the answer…")).toBeTruthy();
+    expect(screen.queryByText("Preparing the answer…")).toBeNull();
     expect(screen.queryByText("The whole answer, not yet.")).toBeNull();
     expect(container.textContent).not.toContain("The whole answer");
   });
 
   it("shows the whole answer while it speaks, and turns its live region off", () => {
     const { container } = caption({
-      speech: { phase: "speaking", textShown: true, progress: 0.2 },
+      speech: { phase: "speaking", pieces: [], current: -1, full: true, lagging: false, offerFull: false },
       reply: "Done.",
     });
 
@@ -190,13 +201,20 @@ describe("ReplyCaption: the answer fades (D-119)", () => {
 
   it("fades a spoken answer 20 s after the voice ends, not while it speaks", async () => {
     const { container, rerender } = caption({
-      speech: { phase: "speaking", textShown: true, progress: 0.5 },
+      speech: {
+        phase: "speaking",
+        pieces: [{ text: "Spoken answer.", paragraphEnd: true }],
+        current: 0,
+        full: false,
+        lagging: false,
+        offerFull: false,
+      },
       reply: "Spoken answer.",
     });
     await passSeconds(60);
     expect(fadingWrapper(container).className).not.toContain("invisible");
 
-    rerender(<ReplyCaption {...base} speech={idle} reply="Spoken answer." />);
+    rerender(<ReplyCaption {...base} speech={spokenIdle([{ text: "Spoken answer.", paragraphEnd: true }])} reply="Spoken answer." />);
     await passSeconds(19.5);
     expect(fadingWrapper(container).className).not.toContain("invisible");
 
@@ -269,49 +287,73 @@ describe("ReplyCaption: the answer fades (D-119)", () => {
   });
 });
 
-describe("ReplyCaption: the text follows the voice", () => {
+describe("ReplyCaption: the lyrics follow the voice (D-120)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("moves the text in step with the progress of the voice", () => {
+  function speakingWith(pieces: { text: string; paragraphEnd: boolean }[], current: number): SpeechState {
+    return { phase: "speaking", pieces, current, full: false, lagging: false, offerFull: false };
+  }
+
+  it("shows the pieces that started: the one that sounds is bright, the earlier ones grey", () => {
+    const pieces = [
+      { text: "First line.", paragraphEnd: false },
+      { text: "Second line.", paragraphEnd: true },
+      { text: "Third line.", paragraphEnd: false },
+    ];
+    const { rerender } = caption({ reply: "First line. Second line. Third line.", speech: speakingWith(pieces.slice(0, 2), 1) });
+    expect(screen.getByText("Second line.").className).toContain("text-slate-100");
+    expect(screen.getByText("First line.").className).toContain("text-slate-400");
+    rerender(<ReplyCaption {...base} reply="First line. Second line. Third line." speech={speakingWith(pieces, 2)} />);
+    expect(screen.getByText("Third line.").className).toContain("text-slate-100");
+    expect(screen.getByText("Second line.").className).toContain("text-slate-400");
+  });
+
+  it("does not show a piece before it has started", () => {
+    const { container } = caption({ reply: "First line. Second line.", speech: speakingWith([{ text: "First line.", paragraphEnd: false }], 0) });
+    expect(container.textContent).not.toContain("Second line.");
+  });
+
+  it("marks a late piece with a discreet sign that Jarvis is still preparing", () => {
+    const { container } = caption({
+      reply: "First line.",
+      speech: { ...speakingWith([{ text: "First line.", paragraphEnd: false }], 0), lagging: true },
+    });
+    expect(container.textContent).toContain("Still preparing");
+  });
+
+  it("offers Show the text while the voice prepares, and shows the whole answer when asked", () => {
+    const onShowText = vi.fn();
+    caption({
+      reply: "Whole answer.",
+      speech: { phase: "preparing", pieces: [], current: -1, full: false, lagging: false, offerFull: true },
+      onShowText,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Show the text" }));
+    expect(onShowText).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the sounding piece in view by scrolling the caption", () => {
     const scrollTo = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
     HTMLElement.prototype.scrollTo = scrollTo;
-    const long = "word ".repeat(80).trim();
-
-    const { rerender } = caption({ reply: long, speech: { phase: "speaking", textShown: true, progress: 0.5 } });
-
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 400, behavior: "smooth" });
-    rerender(<ReplyCaption {...base} reply={long} speech={{ phase: "speaking", textShown: true, progress: 1 }} />);
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 800, behavior: "smooth" });
-
-    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
-    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+    caption({ reply: "First line. Second line.", speech: speakingWith([{ text: "First line.", paragraphEnd: false }, { text: "Second line.", paragraphEnd: false }], 1) });
+    expect(scrollTo).toHaveBeenCalled();
     Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
   });
 
   it("leaves the scroll to the user once the user has scrolled", () => {
     const scrollTo = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
-    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 200 });
     HTMLElement.prototype.scrollTo = scrollTo;
-    const long = "word ".repeat(80).trim();
-
-    const { container, rerender } = caption({ reply: long, speech: { phase: "speaking", textShown: true, progress: 0.2 } });
+    const { container, rerender } = caption({ reply: "First line. Second line.", speech: speakingWith([{ text: "First line.", paragraphEnd: false }], 0) });
     scrollTo.mockClear();
     const root = container.firstElementChild;
     if (!(root instanceof HTMLElement)) {
       throw new Error("no caption");
     }
     fireEvent.wheel(root);
-    rerender(<ReplyCaption {...base} reply={long} speech={{ phase: "speaking", textShown: true, progress: 0.6 }} />);
-
+    rerender(<ReplyCaption {...base} reply="First line. Second line." speech={speakingWith([{ text: "First line.", paragraphEnd: false }, { text: "Second line.", paragraphEnd: false }], 1)} />);
     expect(scrollTo).not.toHaveBeenCalled();
-
-    Reflect.deleteProperty(HTMLElement.prototype, "scrollHeight");
-    Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
     Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
   });
 });

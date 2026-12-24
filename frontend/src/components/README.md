@@ -8,7 +8,7 @@ Los componentes del dashboard: los paneles, el micrófono, la barra de órdenes 
 - `MicWaves.tsx`: tres anillos que salen del borde del icono al grabar, en `--jv-primary` y `--jv-secondary`. Cada cuadro lee el volumen con `requestAnimationFrame` y escribe `transform` y `opacity` directamente (sin estado de React). Con movimiento reducido, un anillo fijo cuya opacidad sigue el volumen.
 - `micWaveMath.ts`: la matemática de las ondas (progreso, escala, opacidad y suavizado del nivel), funciones puras.
 - `ActionsPanel.tsx`, `NewsPanel.tsx`, `TodosPanel.tsx`, `DatesPanel.tsx`, con sus tarjetas (`ActionCard`, `TodoCard`) y su modelo en las carpetas `src/todos/`, `src/dates/` y `src/news/`.
-- `CommandBar.tsx`, `ReplyCaption.tsx` (el subtítulo: texto retenido mientras prepara, desplazamiento en proporción a la voz, desvanecido), `captionFade.ts` (puro: los tiempos del desvanecido, D-119), `VoiceToggle.tsx`, `QuotaBar.tsx`, `Sphere.tsx` (respaldo 2D de la esfera), `SummaryView.tsx`, `CleanupView.tsx`.
+- `CommandBar.tsx`, `ActivityLabel.tsx` (la etiqueta bajo la esfera: qué hace Jarvis, en una línea de altura fija, D-121), `ReplyCaption.tsx` (el subtítulo tipo letra: cada pieza aparece al empezar a sonar, la que suena clara y las anteriores en gris, sigue la voz, «Show the text» y la marca de «sigue preparando», D-120; el texto entero en silencio, sin voz o al pedirlo), `captionFade.ts` (puro: los tiempos del desvanecido, D-119), `VoiceToggle.tsx`, `QuotaBar.tsx`, `Sphere.tsx` (respaldo 2D de la esfera), `SummaryView.tsx`, `CleanupView.tsx`.
 
 ## Cómo probar
 
