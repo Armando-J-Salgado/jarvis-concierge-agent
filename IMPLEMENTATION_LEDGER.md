@@ -10,12 +10,16 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | 1 · Voz en el backend | terminada | Coder | `feature/voz-backend` | #64 | 2026-12-23 | Whisper `small` con WER 0 en 5/5 frases y 2.57 s de transcripción media; Kokoro tarda ~1 s por frase; carga de modelos en 5–6 s |
 | 2 · Esfera 3D | terminada | Coder | `feature/esfera-3d` | #66 | 2026-12-23 | Esfera, selector de colores y rediseño de botones y paneles (D-106), revisados en el navegador |
 | 3 · Micrófono y voz en el dashboard | terminada | Coder | `feature/voz-dashboard` | #69 | 2026-12-23 | Tres encargos: la voz (D-107), los paneles Actions y TO-DOs (D-110, D-111), y tipografía, barra oculta y arreglos de la UI (D-108, D-109, D-112) |
-| 4 · Cierre de la fase | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6` | — | 2026-12-23 | Latencia, disco y `small.en` medidos (D-113); falta el Reviewer |
+| 4 · Cierre de la fase | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6` | — | 2026-12-23 | Reviewer: apta con observaciones, 6 fallas menores en corrección (`tools/qa-analysis/reports/phase6-2026-12-23.md`) |
 
-Cuota al 2026-12-23 (18:22): 5 h 3 % · semanal 23 %.
+Cuota al 2026-12-23 (18:45): 5 h 7 % · semanal 24 %.
 
 ## Bloqueos y dudas abiertas
 
+- Límites aceptados de la voz (fase 6):
+  - un resumen que termina mientras el usuario graba no se lee en voz alta; queda en pantalla (por confirmar con el usuario, D-100);
+  - mientras transcribe no se puede cancelar;
+  - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.
 - Arrastre de un TO-DO que a veces no mueve la tarjeta: 1 caso en unos 237 tras el arreglo, sin causa conocida. Los botones hacen lo mismo. Prioridad baja.
 - El usuario pidió terminar la fase y esperar indicaciones: el PR a `master` se abre sin mergear.
 - Al cerrar la fase hace falta la prueba del usuario con voz real.

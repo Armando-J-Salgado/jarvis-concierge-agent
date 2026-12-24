@@ -713,6 +713,8 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 | Cargar los modelos al arrancar | 5 a 7 s |
 | Disco de `models/` en uso | 802 MB (`whisper-small` 464, `kokoro` 338) |
 
+- Con el cerebro real (Reviewer, staging, órdenes de solo lectura), desde enviar hasta oír la primera frase: 5.7 a 6.6 s con la sesión ya iniciada y 12 s en la primera orden tras arrancar. Hubo picos sin causa determinada, con poca memoria libre en la PC. Detalle en `tools/qa-analysis/reports/phase6-2026-12-23.md`.
+
 - Comparación (`scripts/voice_eval.py`, 5 frases):
 
 | Modelo | WER medio | Frases exactas | Latencia media |
