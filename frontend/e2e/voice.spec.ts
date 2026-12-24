@@ -193,3 +193,61 @@ test("the voice runs with no Content Security Policy error in the console", asyn
 
   expect(errors).toEqual([]);
 });
+
+test("without WebGL, the 2D sphere follows a spoken order and raises no error", async ({ page }) => {
+  // No WebGL: the orb falls back to the 2D sphere, whose state changes are checked for page errors.
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value: function getContext(this: HTMLCanvasElement, kind: string, options?: unknown) {
+        if (kind.startsWith("webgl") || kind === "experimental-webgl") {
+          return null;
+        }
+        return original.call(this, kind, options);
+      },
+    });
+  });
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") {
+      problems.push(message.text());
+    }
+  });
+  await openDashboard(page);
+  await expect(orbSection(page).locator("[data-renderer]")).toHaveAttribute("data-renderer", "2d");
+
+  await mic(page, "Talk to Jarvis").click();
+  await expect(mic(page, "Send order")).toBeVisible();
+  await page.waitForTimeout(800);
+  await mic(page, "Send order").click();
+
+  await expect(page.getByText(`“${SPOKEN_ORDER}”`)).toBeVisible({ timeout: READ_TIMEOUT });
+  await expect(mic(page, "Talk to Jarvis")).toBeEnabled({ timeout: READ_TIMEOUT });
+  expect(problems.filter((text) => /KeyframeEffect|duration/.test(text))).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test("ⓧ from the keyboard hands the focus to the microphone; a mouse click leaves no focus ring (reviewer F-01)", async ({
+  page,
+}) => {
+  await openDashboard(page);
+
+  await mic(page, "Talk to Jarvis").click();
+  await expect(mic(page, "Send order")).toBeVisible();
+  await mic(page, "Send order").focus();
+  await page.keyboard.press("Tab");
+  await expect(cancel(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(mic(page, "Talk to Jarvis")).toBeFocused();
+  const ringFromKeyboard = await mic(page, "Talk to Jarvis").evaluate((element) => element.matches(":focus-visible"));
+  expect(ringFromKeyboard).toBe(true);
+
+  await mic(page, "Talk to Jarvis").click();
+  await expect(mic(page, "Send order")).toBeVisible();
+  await cancel(page).click();
+  await expect(mic(page, "Talk to Jarvis")).toBeFocused();
+  const ringFromMouse = await mic(page, "Talk to Jarvis").evaluate((element) => element.matches(":focus-visible"));
+  expect(ringFromMouse).toBe(false);
+});

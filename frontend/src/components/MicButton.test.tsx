@@ -115,6 +115,21 @@ describe("MicButton", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Talk to Jarvis" }));
   });
 
+  it.each([
+    ["cancelling while starting", { phase: "starting" as VoicePhase }, "Cancel recording"],
+    ["cancelling while recording", { phase: "listening" as VoicePhase }, "Cancel recording"],
+    ["silencing the voice while it speaks", { sentence: "Hello." }, "Stop speaking"],
+  ])("moves the focus from ⓧ to the microphone when ⓧ is used from the keyboard: %s", (_name, overrides, close) => {
+    render(<MicButton voice={voiceWith(overrides)} />);
+    const mic = screen.getByRole("button", { name: /^(Talk to Jarvis|Send order|Starting the microphone)$/ });
+    const closeButton = screen.getByRole("button", { name: close });
+    closeButton.focus();
+
+    fireEvent.click(closeButton);
+
+    expect(document.activeElement).toBe(mic);
+  });
+
   it("keeps the same microphone element while the phase changes", () => {
     const { rerender } = render(<MicButton voice={voiceWith()} />);
     const before = screen.getByRole("button", { name: "Talk to Jarvis" });

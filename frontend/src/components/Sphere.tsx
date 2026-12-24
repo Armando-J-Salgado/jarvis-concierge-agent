@@ -3,11 +3,13 @@ import { derivePalette, type OrbPalette } from "../orb/palette";
 import type { OrbState } from "../orb/states";
 
 /** The 2D sphere: the fallback of the 3D orb (no WebGL, lost context, a failed scene) and its loading view. */
+// Every state animates the same two properties (rotate and scale), so going from one state to
+// another never leaves a rotation running that the next state does not own (reviewer F-02).
 const ANIMATE: Record<OrbState, { animate: Record<string, number | number[]>; transition: Record<string, unknown> }> = {
-  idle: { animate: { scale: [1, 1.02, 1] }, transition: { duration: 4, repeat: Infinity, ease: "easeInOut" } },
-  listening: { animate: { scale: [1.02, 1.06, 1.02] }, transition: { duration: 1.2, repeat: Infinity, ease: "easeInOut" } },
-  thinking: { animate: { rotate: 360 }, transition: { duration: 2.4, repeat: Infinity, ease: "linear" } },
-  speaking: { animate: { scale: [1, 1.05, 0.99, 1.04, 1] }, transition: { duration: 0.6, repeat: Infinity, ease: "easeInOut" } },
+  idle: { animate: { scale: [1, 1.02, 1], rotate: 0 }, transition: { duration: 4, repeat: Infinity, ease: "easeInOut" } },
+  listening: { animate: { scale: [1.02, 1.06, 1.02], rotate: 0 }, transition: { duration: 1.2, repeat: Infinity, ease: "easeInOut" } },
+  thinking: { animate: { rotate: 360, scale: 1 }, transition: { duration: 2.4, repeat: Infinity, ease: "linear" } },
+  speaking: { animate: { scale: [1, 1.05, 0.99, 1.04, 1], rotate: 0 }, transition: { duration: 0.6, repeat: Infinity, ease: "easeInOut" } },
 };
 
 export function Sphere({ state, palette, reduced }: { state: OrbState; palette: OrbPalette; reduced?: boolean }) {
@@ -23,7 +25,7 @@ export function Sphere({ state, palette, reduced }: { state: OrbState; palette: 
       data-state={state}
       animate={reduceMotion ? undefined : motionFor.animate}
       transition={motionFor.transition}
-      className="aspect-square rounded-full"
+      className="relative aspect-square rounded-full"
       style={{
         width: "min(70%, 20rem)",
         background: `radial-gradient(circle at 38% 32%, ${colors.core}, ${colors.primary} 42%, ${colors.secondary} 72%, transparent 74%)`,

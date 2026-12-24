@@ -92,8 +92,14 @@ export function createVoiceAudio(): VoiceAudio {
     return context;
   }
 
+  /** One load for the page: captures started at once share it. A failed load is dropped, so the next try asks again. */
   function loadWorklet(ctx: AudioContext): Promise<void> {
-    loadingWorklet ??= ctx.audioWorklet.addModule(captureWorkletUrl);
+    if (loadingWorklet === null) {
+      loadingWorklet = ctx.audioWorklet.addModule(captureWorkletUrl).catch((error: unknown) => {
+        loadingWorklet = null;
+        throw error;
+      });
+    }
     return loadingWorklet;
   }
 

@@ -80,6 +80,11 @@ export function MicButton({ voice }: { voice: UseVoice }) {
             closeHadFocus.current = false;
           }}
           onClick={() => {
+            // ⓧ leaves with this click: if it had the focus, the focus goes to the microphone now, not in
+            // the effect (the effect would find the flag already cleared).
+            if (closeHadFocus.current) {
+              micRef.current?.focus();
+            }
             closeHadFocus.current = false;
             if (speaking) {
               voice.stopSpeaking();
