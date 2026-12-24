@@ -40,7 +40,7 @@ export default defineConfig({
       // The voice (plan phase 6): a fake microphone that is always granted, so the recording
       // runs without a prompt. It runs last: its answers are read aloud by the page it opens.
       name: "voice",
-      testMatch: "**/voice.spec.ts",
+      testMatch: "**/voice*.spec.ts",
       dependencies: ["summary"],
       use: {
         ...devices["Desktop Chrome"],

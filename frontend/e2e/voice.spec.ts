@@ -1,7 +1,8 @@
 // End-to-end scenarios of the voice on the dashboard (plan phase 6, § 6), against the FakeBrain and
 // the FakeSTT / FakeTTS of the backend (JARVIS_VOICE=fake). The browser has a fake microphone that
 // is always granted, so the recording needs no prompt. The spoken order is the FakeSTT's transcript
-// ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences.
+// ("open my mail for today"); its answer is the cassette of tests/seed_e2e.py, three sentences that are
+// spoken as one text (one request: the answer is shorter than a chunk, D-117).
 import { resolve } from "node:path";
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import { openOrderBar } from "./helpers";
@@ -81,8 +82,8 @@ test("a spoken order is recorded, sent, and its answer is spoken sentence by sen
   await mic(page, "Send order").click();
 
   await expect(page.getByText(`“${SPOKEN_ORDER}”`)).toBeVisible({ timeout: READ_TIMEOUT });
-  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(SENTENCES.length);
-  expect(spoken).toEqual(SENTENCES);
+  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(1);
+  expect(spoken).toEqual([FULL_ANSWER]);
   await expect(mic(page, "Talk to Jarvis")).toBeEnabled({ timeout: READ_TIMEOUT });
   const states = await page.evaluate(() => (window as unknown as { __orbStates: string[] }).__orbStates);
   expect(states).toEqual(expect.arrayContaining(["listening", "thinking", "speaking"]));
@@ -98,7 +99,7 @@ test("Space sends the recording, and the order is answered", async ({ page }) =>
   await page.keyboard.press("Space");
 
   await expect(page.getByText(`“${SPOKEN_ORDER}”`)).toBeVisible({ timeout: READ_TIMEOUT });
-  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(SENTENCES.length);
+  await expect.poll(() => spoken.length, { timeout: READ_TIMEOUT }).toBe(1);
 });
 
 test("cancel with ⓧ and with Escape sends nothing", async ({ page }) => {
