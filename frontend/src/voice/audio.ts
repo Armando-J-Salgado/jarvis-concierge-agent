@@ -5,6 +5,7 @@
  */
 import captureWorkletUrl from "./capture-worklet.js?url&no-inline";
 import { AudioDecodeError } from "./errors";
+import { renderWaitingSound } from "./waitingSound";
 
 export interface Capture {
   /** Stops the recording and returns it as mono 16 kHz samples (at most 30 s). */
@@ -25,9 +26,9 @@ class DecodedClip implements Clip {
   ) {}
 }
 
-/** The soft sound while Jarvis works (D-121): two sines that swell slowly, made here, no file. */
+/** The soft sound while Jarvis works (D-121): slow single notes, made in `waitingSound.ts`, no file. */
 export interface Pulse {
-  /** Starts it with a fade in. Does nothing when it already plays. */
+  /** Starts it (its notes start slowly by themselves). Does nothing when it already plays. */
   start(): void;
   /** Fades it out in `fadeSeconds` and frees its nodes. Does nothing when it is not playing. */
   stop(fadeSeconds: number): void;
@@ -58,12 +59,6 @@ export const MAX_SAMPLES = CAPTURE_RATE * 30;
 const UNLOCK_WAIT_MS = 250;
 /** Gain applied to the RMS so that normal speech reaches the top of the level scale. */
 const LEVEL_GAIN = 4;
-/** The waiting sound: two tones, a slow swell of PULSE_PERIOD_S, a peak near 0.04 (D-121). */
-export const PULSE_TONES_HZ = [220, 330] as const;
-export const PULSE_PERIOD_S = 2.4;
-export const PULSE_FADE_IN_S = 0.4;
-const PULSE_BASE_GAIN = 0.02;
-const PULSE_DEPTH = 0.02;
 
 /** The root mean square of the analyser's time-domain data, scaled to 0..1. No allocation. */
 export function rmsLevel(analyser: AnalyserNode, scratch: Float32Array<ArrayBuffer>): number {
@@ -285,7 +280,8 @@ export function createVoiceAudio(): VoiceAudio {
     },
 
     pulse(): Pulse {
-      let running: { ctx: AudioContext; envelope: GainNode; sources: AudioScheduledSourceNode[] } | null = null;
+      let sound: AudioBuffer | null = null;
+      let running: { ctx: AudioContext; envelope: GainNode; source: AudioBufferSourceNode } | null = null;
       return {
         start(): void {
           if (running !== null) {
@@ -298,50 +294,31 @@ export function createVoiceAudio(): VoiceAudio {
             // No Web Audio here: there is no waiting sound.
             return;
           }
-          const now = ctx.currentTime;
-          const envelope = ctx.createGain();
-          envelope.gain.setValueAtTime(0, now);
-          envelope.gain.linearRampToValueAtTime(1, now + PULSE_FADE_IN_S);
-          const body = ctx.createGain();
-          body.gain.value = PULSE_BASE_GAIN;
-          // The swell: a slow sine moves the body's gain between 0 and the peak.
-          const lfo = ctx.createOscillator();
-          lfo.frequency.value = 1 / PULSE_PERIOD_S;
-          const depth = ctx.createGain();
-          depth.gain.value = PULSE_DEPTH;
-          lfo.connect(depth);
-          depth.connect(body.gain);
-          const sources: AudioScheduledSourceNode[] = [lfo];
-          for (const frequency of PULSE_TONES_HZ) {
-            const tone = ctx.createOscillator();
-            tone.frequency.value = frequency;
-            const level = ctx.createGain();
-            level.gain.value = 0.5;
-            tone.connect(level);
-            level.connect(body);
-            tone.start(now);
-            sources.push(tone);
+          if (sound === null) {
+            const samples = renderWaitingSound(ctx.sampleRate);
+            sound = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+            sound.copyToChannel(samples, 0);
           }
-          body.connect(envelope);
+          const envelope = ctx.createGain();
           envelope.connect(ctx.destination);
-          lfo.start(now);
-          running = { ctx, envelope, sources };
+          const source = ctx.createBufferSource();
+          source.buffer = sound;
+          source.loop = true;
+          source.connect(envelope);
+          source.start();
+          running = { ctx, envelope, source };
         },
         stop(fadeSeconds: number): void {
           if (running === null) {
             return;
           }
-          const { ctx, envelope, sources } = running;
+          const { ctx, envelope, source } = running;
           running = null;
           const now = ctx.currentTime;
-          envelope.gain.cancelScheduledValues(now);
-          envelope.gain.setValueAtTime(envelope.gain.value, now);
+          envelope.gain.setValueAtTime(1, now);
           envelope.gain.linearRampToValueAtTime(0, now + fadeSeconds);
-          const end = now + fadeSeconds + 0.05;
-          for (const source of sources) {
-            source.stop(end);
-          }
-          sources[sources.length - 1]?.addEventListener("ended", () => envelope.disconnect());
+          source.addEventListener("ended", () => envelope.disconnect());
+          source.stop(now + fadeSeconds + 0.05);
         },
       };
     },

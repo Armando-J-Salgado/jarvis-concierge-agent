@@ -776,7 +776,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-23 · Decidió: usuario · Estado: vigente
 - Decisión:
   - **Frase de espera:** si la respuesta no llega enseguida, Jarvis dice algo corto según lo que consulta ("Let me check your calendar."). Son frases fijas, preparadas de antemano.
-  - **Sonido de espera:** después, un pulso suave hasta que Jarvis habla. Solo en órdenes y en el resumen diario, nunca con los botones Refresh. "Mute" lo apaga.
+  - **Sonido de espera:** después, notas sueltas y suaves con silencio entre ellas, hasta que Jarvis habla (el usuario pidió algo más suave que el primer sonido, dos tonos continuos). Solo en órdenes y en el resumen diario, nunca con los botones Refresh. "Mute" lo apaga.
   - **Etiqueta bajo la esfera:** dice en palabras simples qué hace: pensar, consultar algo concreto o preparar la respuesta. El servidor informa el paso en las lecturas de una orden y del resumen.
 
 ### D-122 · Jarvis interpreta los datos; el resumen baja a 150–220 palabras
