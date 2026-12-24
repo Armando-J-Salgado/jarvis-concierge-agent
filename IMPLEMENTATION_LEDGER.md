@@ -10,7 +10,7 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | 1 · Voz en el backend | terminada | Coder | `feature/voz-backend` | #64 | 2026-12-23 | Whisper `small` con WER 0 en 5/5 frases y 2.57 s de transcripción media; Kokoro tarda ~1 s por frase; carga de modelos en 5–6 s |
 | 2 · Esfera 3D | terminada | Coder | `feature/esfera-3d` | #66 | 2026-12-23 | Esfera, selector de colores y rediseño de botones y paneles (D-106), revisados en el navegador |
 | 3 · Micrófono y voz en el dashboard | terminada | Coder | `feature/voz-dashboard` | #69 | 2026-12-23 | Tres encargos: la voz (D-107), los paneles Actions y TO-DOs (D-110, D-111), y tipografía, barra oculta y arreglos de la UI (D-108, D-109, D-112) |
-| 4 · Cierre de la fase | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6` | — | 2026-12-23 | Reviewer: apta con observaciones, 6 fallas menores corregidas (`tools/qa-analysis/reports/phase6-2026-12-23.md`). En curso: micrófono sin círculo y altura de los paneles (D-115, D-116) |
+| 4 · Cierre de la fase | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6` | — | 2026-12-23 | Reviewer: apta con observaciones, 6 fallas menores corregidas (`tools/qa-analysis/reports/phase6-2026-12-23.md`). Micrófono sin círculo y altura de los paneles listos (D-115, D-116). Falta la prueba del usuario con su voz (`SMOKE_MANUAL.md`, Fase 6) |
 
 Cuota al 2026-12-23 (19:00): 5 h 9 % · semanal 24 %.
 
