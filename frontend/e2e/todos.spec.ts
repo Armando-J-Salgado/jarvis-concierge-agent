@@ -3,6 +3,7 @@
 // last. A TO-DO has no checkbox: Start or Pause, and Finish or Reopen, are buttons, and a drag to
 // the right finishes it, a drag to the left starts it.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 15_000;
 // A drag longer than the threshold (120 px at most) applies the action; a short one does nothing.
@@ -57,7 +58,7 @@ test("Refresh shows the TO-DOs of Today and Tomorrow and the time of the read", 
   await expect(button(page, "Finish", "Pagar la luz")).toBeVisible({ timeout: READ_TIMEOUT });
   await expect(list(page, "Today").getByText("Overdue")).toBeVisible();
   await expect(button(page, "Start", "Preparar el informe")).toBeVisible();
-  await expect(todosPanel(page).getByText(/^Updated \d{2}:\d{2}$/)).toBeVisible();
+  await expect(todosPanel(page).getByText(/^Updated (just now|\d+ min ago)$/)).toBeVisible();
   await expect(todosPanel(page).getByRole("checkbox")).toHaveCount(0);
 });
 
@@ -154,9 +155,48 @@ test("a short drag changes nothing, and the card goes back to its place", async 
   await expect.poll(async () => (await name.boundingBox())?.x ?? NaN).toBeCloseTo(before?.x ?? 0, 0);
 });
 
+// D-110: a drag that starts while the card still goes back to its place must move the card. The
+// pauses between the drags cross the time the card takes to settle (50, 150 and 300 ms).
+test("15 drags in a row, each started while the card settles, always move the card and change nothing", async ({
+  page,
+}) => {
+  await openDashboard(page);
+  const started = card(page, "Llamar al proveedor");
+  await expect(button(page, "Pause", "Llamar al proveedor")).toBeVisible({ timeout: READ_TIMEOUT });
+  const name = started.getByText("Llamar al proveedor", { exact: true });
+  const restX = (await name.boundingBox())?.x ?? NaN;
+  const pauses = [50, 150, 300];
+  // The counter is what the last test left: the drags must not change it.
+  const counter = todosPanel(page).getByText(/^\d+ changes? to sync$/);
+  const before = await counter.textContent();
+
+  for (let index = 0; index < 15; index += 1) {
+    const distance = index % 2 === 0 ? 145 : -145;
+    const box = await started.boundingBox();
+    if (box === null) {
+      throw new Error("the TO-DO card has no box to drag");
+    }
+    const y = box.y + box.height / 2;
+    const x = box.x + 6;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + distance, y, { steps: 12 });
+    const peak = Math.abs(((await name.boundingBox())?.x ?? restX) - restX);
+    await page.mouse.move(x, y, { steps: 12 });
+    await page.mouse.up();
+    expect(peak, `drag ${index + 1} moved the card`).toBeGreaterThanOrEqual(130);
+    await page.waitForTimeout(pauses[index % pauses.length]);
+  }
+
+  await expect(counter).toHaveText(before ?? "");
+  await expect(button(page, "Pause", "Llamar al proveedor")).toBeVisible();
+  await expect.poll(async () => (await name.boundingBox())?.x ?? NaN).toBeCloseTo(restX, 0);
+});
+
 test("an order from the bar is answered under the sphere", async ({ page }) => {
   await openDashboard(page);
 
+  await openOrderBar(page);
   await page.getByLabel("Order for Jarvis").fill("hola");
   await page.getByRole("button", { name: "Send", exact: true }).click();
 

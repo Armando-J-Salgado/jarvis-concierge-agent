@@ -1,5 +1,12 @@
-import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from "framer-motion";
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  animate,
+  motion,
+  useDragControls,
+  useMotionValue,
+  useReducedMotion,
+  type AnimationPlaybackControls,
+} from "framer-motion";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { swipeAction, swipeThreshold, type SwipeKind, type SwipeResult } from "../todos/swipe";
 import type { TodoItem, TodoStatus } from "../todos/model";
 import { Button } from "../ui/Button";
@@ -52,8 +59,21 @@ export function TodoCard({ todo, blocked, original, onChange }: TodoCardProps) {
   const offset = useMotionValue(0);
   const intensity = useMotionValue(0);
   const [shown, setShown] = useState<SwipeResult>(NO_SWIPE);
+  // The springs that take the card back to its place after a release. A new gesture stops them,
+  // so that a spring still running cannot pull the card back over the new drag (D-110).
+  const settling = useRef<AnimationPlaybackControls[]>([]);
+
+  function stopSettling(): void {
+    for (const control of settling.current) {
+      control.stop();
+    }
+    settling.current = [];
+  }
+
+  useEffect(() => stopSettling, []);
 
   function startDrag(event: ReactPointerEvent<HTMLDivElement>): void {
+    stopSettling();
     // A press on a button or a link is a click, not the start of a swipe.
     if (!swipeable || (event.target instanceof Element && event.target.closest("button, a") !== null)) {
       return;
@@ -86,8 +106,11 @@ export function TodoCard({ todo, blocked, original, onChange }: TodoCardProps) {
       intensity.set(0);
       return;
     }
-    animate(offset, 0, { type: "spring", stiffness: 500, damping: 40 });
-    animate(intensity, 0, { duration: 0.15 });
+    stopSettling();
+    settling.current = [
+      animate(offset, 0, { type: "spring", stiffness: 500, damping: 40 }),
+      animate(intensity, 0, { duration: 0.15 }),
+    ];
   }
 
   const name = todo.name;
