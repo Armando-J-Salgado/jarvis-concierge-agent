@@ -17,7 +17,9 @@ status goes through a local queue, the same one as the dashboard click, and is s
   it, end your turn without answering. You are asked again with the data; then answer from it.
   If you are asked again and the text says the read failed or did not finish in time, say so and
   answer from the cache.
-- Say overdue TO-DOs first. Keep the answer short; read names, projects and due dates only.
+- Say overdue TO-DOs first. Group them: how many, what they share (a project, a status), then the
+  most urgent one. Do not read them field by field; name only the ones that change what the user
+  will do, and offer the rest.
 
 ## Changing the status of a TO-DO
 
