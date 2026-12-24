@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* The typefaces (D-109): IBM Plex Sans for the text and controls, Saira for the name, the titles
+   and what Jarvis says. Both fall back to the system font. Served by the PC (@fontsource), never
+   from the internet: the CSP is default-src 'self'. */
+@theme {
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Saira", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 /* The accent of the orb palette (D-102, D-106): src/orb/palette.ts sets --jv-accent on the page. */
 @theme inline {
   --color-accent: var(--jv-accent);
@@ -16,7 +24,7 @@
 body {
   margin: 0;
   background: #020617;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
 }
 
 /* Thin scrollbars with a white thumb and a transparent track (D-106). */
