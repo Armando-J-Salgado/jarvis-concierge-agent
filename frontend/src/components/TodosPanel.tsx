@@ -1,20 +1,30 @@
 import { useEffect, useState } from "react";
 import { ApiError, describeError, WRITES_BLOCKED_CODE } from "../api/client";
 import { useApi, useDashboard } from "../state/contexts";
+import { updatedAgo } from "../refresh/updated";
+import { systemClock, useClock } from "../refresh/useClock";
 import { REFRESH_FAILED } from "../refresh/usePanelRefresh";
-import { changesText, formatUpdatedAt, type TodoItem, type TodoStatus } from "../todos/model";
+import { changesText, type TodoItem, type TodoStatus } from "../todos/model";
 import { Button } from "../ui/Button";
-import { CARD, GROUP_HEADING } from "../ui/classes";
+import { GROUP_HEADING } from "../ui/classes";
 import { RefreshIcon } from "../ui/icons";
 import { Panel } from "./Panel";
+import { TodoCard } from "./TodoCard";
 
 /**
  * The TO-DOs panel (plan § 9). It reads the cache when it opens (GET /todos) and then follows the
  * `panel` events. A check or Start changes the screen at once and asks the backend to queue it;
  * a refused request reads the cache again. Refresh is the only way to ask Notion (D-057).
  */
-export function TodosPanel({ className = "" }: { className?: string }) {
+export interface TodosPanelProps {
+  className?: string;
+  /** Tests fix the time; the page uses the real clock. */
+  clock?: () => Date;
+}
+
+export function TodosPanel({ className = "", clock = systemClock }: TodosPanelProps) {
   const api = useApi();
+  const now = useClock(clock);
   const { state, dispatch } = useDashboard();
   const [sending, setSending] = useState(false);
   // The reads counter when Sync was sent: Sync waits until a read (the result) arrives.
@@ -98,14 +108,14 @@ export function TodosPanel({ className = "" }: { className?: string }) {
   const message = blocked ?? error ?? (refreshFailed ? REFRESH_FAILED : null);
   const knownOriginal = (todo: TodoItem): TodoStatus | undefined =>
     todo.original_status ?? state.todoOriginals[todo.id];
-  const updated = formatUpdatedAt(todos?.updated_at ?? null);
+  const updated = updatedAgo(todos?.updated_at ?? null, now);
 
   return (
     <Panel
       id="todos-title"
       title="TO-DOs"
       className={className}
-      meta={updated !== null ? `Updated ${updated}` : "Not read yet"}
+      meta={updated ?? "Not read yet"}
       actions={
         <>
           <Button icon={<RefreshIcon spinning={sending} />} onClick={refresh} disabled={busy}>
@@ -143,7 +153,7 @@ export function TodosPanel({ className = "" }: { className?: string }) {
         <div>
           <p className="text-sm text-slate-400">No TO-DOs loaded yet</p>
           {todos?.sources_configured !== false && (
-            <p className="text-sm text-slate-500">Press Refresh to read them from Notion.</p>
+            <p className="text-sm text-slate-400">Press Refresh to read them from Notion.</p>
           )}
         </div>
       )}
@@ -186,10 +196,10 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <h3 className={GROUP_HEADING}>{`${title} (${items.length})`}</h3>
-      {items.length === 0 && <p className="text-sm text-slate-500">{empty}</p>}
+      {items.length === 0 && <p className="text-sm text-slate-400">{empty}</p>}
       <ul className="flex flex-col gap-1.5">
         {items.map((todo) => (
-          <TodoRow
+          <TodoCard
             key={todo.id}
             todo={todo}
             blocked={blocked}
@@ -202,46 +212,3 @@ function TodoList({ title, empty, items, blocked, onChange, knownOriginal }: Tod
   );
 }
 
-interface TodoRowProps {
-  todo: TodoItem;
-  blocked: boolean;
-  /** The status Notion had before this session's change; unknown after a reload. */
-  original: TodoStatus | undefined;
-  onChange: (todoId: string, status: TodoStatus) => void;
-}
-
-function TodoRow({ todo, blocked, original, onChange }: TodoRowProps) {
-  const checked = todo.status === "finished";
-  // Unchecking returns the status Notion had. Without it (after a reload) the check waits.
-  const checkDisabled = blocked || (checked && original === undefined);
-  const inputId = `todo-${todo.id}`;
-
-  return (
-    <li className={`flex flex-col gap-1 ${CARD}`}>
-      <div className="flex items-start gap-2">
-        <input
-          id={inputId}
-          type="checkbox"
-          checked={checked}
-          disabled={checkDisabled}
-          onChange={() => onChange(todo.id, checked ? (original ?? "pending") : "finished")}
-          className="mt-1 size-4 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-        />
-        <label htmlFor={inputId} className="min-w-0 flex-1 text-slate-100 break-words">
-          {todo.name}
-        </label>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 pl-6 text-xs">
-        {todo.project !== null && <span className="text-slate-400">{todo.project}</span>}
-        {todo.overdue && <span className="rounded bg-rose-500/20 px-1.5 text-rose-200">Overdue</span>}
-        {todo.status === "in_progress" && <span className="text-accent">In progress</span>}
-        {todo.pending_sync && <span className="text-amber-200">to sync</span>}
-        {todo.status === "pending" && !blocked && (
-          <Button aria-label={`Start ${todo.name}`} onClick={() => onChange(todo.id, "in_progress")}>
-            Start
-          </Button>
-        )}
-      </div>
-    </li>
-  );
-}

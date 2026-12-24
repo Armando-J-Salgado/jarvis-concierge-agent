@@ -154,13 +154,14 @@ describe("ActionsPanel mail actions and Keep (D-091)", () => {
       ...overrides,
     });
 
-  it("shows a mail action as verb, sender, subject and reason, as plain text", async () => {
+  it("shows a mail action as verb, subject, sender and reason, one per line, as plain text", async () => {
     renderPanel([mail({ id: 11, subject: "<b>Factura</b>" })]);
 
-    const line = await screen.findByText(
-      "Moved to trash · PedidosYa — <b>Factura</b> · Promotions",
-    );
-    expect(line.querySelector("b")).toBeNull();
+    const subject = await screen.findByText("<b>Factura</b>");
+    expect(subject.querySelector("b")).toBeNull();
+    expect(screen.getByText("Moved to trash")).toBeTruthy();
+    expect(screen.getByText("PedidosYa")).toBeTruthy();
+    expect(screen.getByText("Why: Promotions")).toBeTruthy();
   });
 
   it("shows a mail action from before D-091 with its generic description", async () => {
@@ -210,5 +211,26 @@ describe("ActionsPanel mail actions and Keep (D-091)", () => {
 
     await screen.findByText("Una consulta rápida");
     expect(screen.queryByRole("button", { name: /^Keep all/ })).toBeNull();
+  });
+});
+
+describe("ActionsPanel order (D-111)", () => {
+  it("shows the waiting actions first, in the order given, even past the 20 shown", async () => {
+    const done = Array.from({ length: 22 }, (_, index) =>
+      action({ id: 100 + index, description: `Done ${index}`, status: "done" }),
+    );
+    const waiting = [
+      question({ id: 1, subject: "Primera pregunta" }),
+      action({ id: 2, type: "proposed", status: "pending", description: "Segunda propuesta" }),
+    ];
+    renderPanel([...done, ...waiting]);
+
+    await screen.findByText("Primera pregunta");
+    const cards = screen.getAllByRole("listitem");
+    expect(cards).toHaveLength(20);
+    expect(cards[0]?.textContent).toContain("Primera pregunta");
+    expect(cards[1]?.textContent).toContain("Segunda propuesta");
+    expect(cards[2]?.textContent).toContain("Done 0");
+    expect(screen.queryByText("Done 19")).toBeNull();
   });
 });

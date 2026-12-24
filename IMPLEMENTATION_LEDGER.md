@@ -9,13 +9,17 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Voz en el backend | terminada | Coder | `feature/voz-backend` | #64 | 2026-12-23 | Whisper `small` con WER 0 en 5/5 frases y 2.57 s de transcripción media; Kokoro tarda ~1 s por frase; carga de modelos en 5–6 s. `small.en` sin evaluar |
 | 2 · Esfera 3D | terminada | Coder | `feature/esfera-3d` | #66 | 2026-12-23 | Esfera, selector de colores y rediseño de botones y paneles (D-106), revisados en el navegador |
-| 3 · Micrófono y voz en el dashboard | pendiente | Coder | `feature/voz-dashboard` | — | 2026-12-23 | |
+| 3 · Micrófono y voz en el dashboard | en revisión | Coder | `feature/voz-dashboard` | — | 2026-12-23 | Tres encargos: la voz (D-107), los paneles Actions y TO-DOs (D-110, D-111), y tipografía, barra oculta y arreglos de la UI (D-108, D-109, D-112) |
 | 4 · Cierre de la fase | pendiente | Orchestrator + Reviewer | — | — | 2026-12-23 | |
 
-Cuota al 2026-12-23 (14:20): 5 h 8 % · semanal 21 %.
+Cuota al 2026-12-23 (17:46): 5 h 21 % · semanal 22 %.
 
 ## Bloqueos y dudas abiertas
 
+- Arrastre de un TO-DO que a veces no mueve la tarjeta: 1 caso en unos 237 tras el arreglo, sin causa conocida. Los botones hacen lo mismo. Prioridad baja.
+- El usuario pidió terminar la fase y esperar indicaciones: el PR a `master` se abre sin mergear.
+- Al cerrar la fase hace falta la prueba del usuario con voz real.
+- `small.en` sin evaluar (D-104): se corre en el cierre con `scripts/voice_eval.py --download-small-en`.
 - Después de la fase 7 va la limpieza del rezago de correo (D-099). Son 3 857 no leídos, por categoría.
 - Los 10 correos de prueba de `jarvis-test` están en la bandeja real, así que el triage de production los procesa y puede marcarlos leídos. El usuario puede borrarlos cuando ya no se necesiten.
 - Límites aceptados del resumen diario (fase 5):

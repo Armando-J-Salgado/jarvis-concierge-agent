@@ -16,12 +16,12 @@ describe("Panel", () => {
 
   it("shows the meta next to the title and the actions on the right", () => {
     render(
-      <Panel id="p-title" title="TO-DOs" meta={<span>updated 5 min ago</span>} actions={<button type="button">Refresh</button>}>
+      <Panel id="p-title" title="TO-DOs" meta={<span>Updated 5 min ago</span>} actions={<button type="button">Refresh</button>}>
         <p>Body</p>
       </Panel>,
     );
     const region = screen.getByRole("region", { name: "TO-DOs" });
-    expect(within(region).getByText("updated 5 min ago")).toBeTruthy();
+    expect(within(region).getByText("Updated 5 min ago")).toBeTruthy();
     expect(within(region).getByRole("button", { name: "Refresh" })).toBeTruthy();
   });
 

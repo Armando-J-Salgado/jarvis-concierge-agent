@@ -1,0 +1,97 @@
+import { useEffect, useRef } from "react";
+import { availabilityMessage, type UseVoice } from "../voice/useVoice";
+import { CloseIcon, MicIcon, SendIcon } from "../ui/icons";
+
+/**
+ * The microphone at the centre of the orb (D-103). It is always the same button, so it keeps the
+ * focus: a click talks, sends while recording, and cuts the voice while it speaks. ⓧ sits beside
+ * it, in absolute position, and cancels the recording or stops the voice.
+ */
+export function MicButton({ voice }: { voice: UseVoice }) {
+  const micRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // Whether ⓧ had the focus: when it goes away with the focus, the focus goes to the microphone.
+  const closeHadFocus = useRef(false);
+  const { phase, sentence, available } = voice;
+  const recording = phase === "listening";
+  const busy = phase === "starting" || phase === "transcribing";
+  const unavailable = available.status !== "ready";
+  const message = availabilityMessage(available);
+  const speaking = sentence !== null && phase === "idle";
+  const closeLabel = phase === "listening" || phase === "starting" ? "Cancel recording" : speaking ? "Stop speaking" : null;
+
+  useEffect(() => {
+    if (closeLabel === null && closeHadFocus.current) {
+      closeHadFocus.current = false;
+      micRef.current?.focus();
+    }
+  }, [closeLabel]);
+
+  let label = "Talk to Jarvis";
+  if (recording) {
+    label = "Send order";
+  } else if (phase === "starting") {
+    label = "Starting the microphone";
+  } else if (phase === "transcribing") {
+    label = "Transcribing";
+  }
+
+  const disabled = busy || unavailable;
+  const style = recording
+    ? "bg-accent text-[#04120c]"
+    : "border-accent bg-slate-950/60 text-slate-100 backdrop-blur-md hover:bg-slate-900/70";
+
+  function onClick(): void {
+    // aria-disabled, not disabled: a disabled button loses the focus, and the focus must stay here.
+    if (disabled) {
+      return;
+    }
+    if (recording) {
+      void voice.send();
+    } else if (phase === "idle") {
+      void voice.start();
+    }
+  }
+
+  return (
+    <div className="relative flex items-center justify-center">
+      <button
+        ref={micRef}
+        type="button"
+        data-voice-mic=""
+        aria-label={label}
+        aria-busy={busy || undefined}
+        title={unavailable ? (message ?? undefined) : undefined}
+        aria-disabled={disabled || undefined}
+        onClick={onClick}
+        className={`flex h-14 w-14 items-center justify-center rounded-full border text-current transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-[0.45] aria-disabled:hover:bg-slate-950/60 motion-reduce:transition-none ${style}`}
+      >
+        {recording ? <SendIcon size={22} /> : <MicIcon size={22} />}
+      </button>
+      {closeLabel !== null && (
+        <button
+          ref={closeRef}
+          type="button"
+          aria-label={closeLabel}
+          onFocus={() => {
+            closeHadFocus.current = true;
+          }}
+          onBlur={() => {
+            closeHadFocus.current = false;
+          }}
+          onClick={() => {
+            closeHadFocus.current = false;
+            if (speaking) {
+              voice.stopSpeaking();
+            } else {
+              voice.cancel();
+            }
+          }}
+          className="absolute left-full top-1/2 ml-2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-slate-950/70 text-slate-100 backdrop-blur-md focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        >
+          <CloseIcon size={14} />
+        </button>
+      )}
+    </div>
+  );
+}

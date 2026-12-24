@@ -94,7 +94,7 @@ function CategoryRow({ run, busy, error, reviewing, onAction, onReview, children
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2 rounded-xl border border-white/10 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="text-sm font-semibold text-slate-100">
+        <h3 id={headingId} className="font-display text-sm font-semibold text-slate-100">
           {name}
         </h3>
         <div className="flex flex-wrap gap-2">
@@ -380,10 +380,12 @@ export function CleanupView({ onClose }: CleanupViewProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="cleanup-title"
-      className="fixed inset-0 z-50 flex flex-col gap-4 overflow-y-auto bg-slate-950/95 p-6 text-slate-100 backdrop-blur-md"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 p-6 text-slate-100 backdrop-blur-md"
     >
+      {/* Centred, at most 4xl wide (D-108). */}
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="cleanup-title" tabIndex={-1} className="text-xl font-semibold tracking-tight focus:outline-none">
+        <h2 id="cleanup-title" tabIndex={-1} className="font-display text-xl font-semibold tracking-tight focus:outline-none">
           Inbox cleanup
         </h2>
         <Button onClick={onClose}>
@@ -437,6 +439,7 @@ export function CleanupView({ onClose }: CleanupViewProps) {
             </CategoryRow>
           );
         })}
+      </div>
     </div>
   );
 }

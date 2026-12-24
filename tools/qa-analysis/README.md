@@ -11,7 +11,7 @@ Carpeta de trabajo de QA. El Reviewer la usa al cerrar cada fase (`.claude/agent
 | `ws_client.py` | Cliente mínimo del servidor local (uv script): envía una orden y muestra sus eventos. Lo usa el smoke. |
 | `REPORT_TEMPLATE.md` | Plantilla del reporte que escribe el Reviewer en `reports/`. |
 | `run-integration.ps1` | Pruebas de integración de la fase (`-Phase`). Desde la fase 1 corre `pytest -m integration` del backend (FakeBrain). |
-| `run-e2e.ps1` | Pruebas e2e con Playwright (Chromium) contra el FakeBrain (`-Phase`, `-Headed`). Fase 2: el panel de TO-DOs. Fase 3: Fechas y Noticias, y los de la fase 2 (`frontend/e2e`). Fase 4: el correo (`mail.spec.ts`: triage, pregunta y regla, deshacer, limpieza de Promotions), y todos los anteriores. Fase 5: el resumen diario (`summary.spec.ts`), y todos los anteriores. Fase 6: la esfera (`orb.spec.ts`), y todos los anteriores. |
+| `run-e2e.ps1` | Pruebas e2e con Playwright (Chromium) contra el FakeBrain (`-Phase`, `-Headed`). Fase 2: el panel de TO-DOs. Fase 3: Fechas y Noticias, y los de la fase 2 (`frontend/e2e`). Fase 4: el correo (`mail.spec.ts`: triage, pregunta y regla, deshacer, limpieza de Promotions), y todos los anteriores. Fase 5: el resumen diario (`summary.spec.ts`), y todos los anteriores. Fase 6: la esfera (`orb.spec.ts`) y la voz (`voice.spec.ts`, con micrófono falso y FakeSTT/FakeTTS), y todos los anteriores. |
 | `reports/` | Reportes del Reviewer: `reports/<fase>-<AAAA-MM-DD>.md`. Se commitean. |
 | `artifacts/` | Capturas y logs de las pruebas. Ignorada por Git; el reporte cita sus rutas. |
 

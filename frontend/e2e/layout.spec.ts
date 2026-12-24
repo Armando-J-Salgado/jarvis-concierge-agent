@@ -2,6 +2,7 @@
 // the seeded data of tests/seed_e2e.py. At 1536×674 the News and Dates panels show whole items, the
 // footer stays compact, nothing overflows sideways, and the accent follows the orb colour.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 30_000;
 
@@ -89,6 +90,7 @@ test("no horizontal overflow at 1536, 1024 and 400 px", async ({ page }) => {
 
 test("the accent follows the orb colour: Send changes with the Violet preset", async ({ page }) => {
   await openDashboard(page);
+  await openOrderBar(page);
   const send = page.getByRole("button", { name: "Send", exact: true });
   const background = (): Promise<string> =>
     send.evaluate((element) => getComputedStyle(element).backgroundColor);
@@ -98,4 +100,55 @@ test("the accent follows the orb colour: Send changes with the Violet preset", a
   await page.getByRole("button", { name: "Violet", exact: true }).click();
 
   await expect.poll(background).not.toBe(before);
+});
+
+// Narrow screens (D-108, D-109): the orb comes first, the footer stays at the bottom, nothing
+// overflows sideways, and the two typefaces are loaded from the PC with no CSP error.
+test.describe("narrow screens and fonts (390 px)", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("the orb comes before Actions, with no horizontal overflow", async ({ page }) => {
+    await page.goto("/");
+    const orb = page.getByRole("region", { name: "Jarvis", exact: true });
+    const actions = page.getByRole("region", { name: "Actions", exact: true });
+    await expect(actions).toBeVisible({ timeout: READ_TIMEOUT });
+
+    const orbBox = await orb.boundingBox();
+    const actionsBox = await actions.boundingBox();
+    expect(orbBox !== null && actionsBox !== null && orbBox.y < actionsBox.y).toBe(true);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test("the footer stays in view at the bottom without moving the page", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Actions", exact: true })).toBeVisible({ timeout: READ_TIMEOUT });
+
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+
+    await expect(page.locator("footer")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Type an order", exact: true })).toBeVisible();
+  });
+
+  test("both typefaces are loaded from the PC, and the CSP reports no error", async ({ page }) => {
+    const cspErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error" && /Content.Security.Policy/i.test(message.text())) {
+        cspErrors.push(message.text());
+      }
+    });
+    await page.goto("/");
+    await expect(page.getByRole("region", { name: "Actions", exact: true })).toBeVisible({ timeout: READ_TIMEOUT });
+
+    const loaded = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return {
+        plex: document.fonts.check('400 16px "IBM Plex Sans"'),
+        saira: document.fonts.check('600 16px "Saira"'),
+      };
+    });
+
+    expect(loaded).toEqual({ plex: true, saira: true });
+    expect(cspErrors).toEqual([]);
+  });
 });

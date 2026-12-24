@@ -659,3 +659,44 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 ### D-106 · Botones y paneles siguen la paleta de la esfera
 2026-12-23 · Decidió: Claude (el usuario pidió mejorar botones y paneles al revisar la esfera) · Estado: vigente
 - Decisión: Los botones, el foco y los detalles de los paneles toman su acento de la paleta de la esfera (D-102), por variables CSS. Si el color elegido es muy oscuro, el acento se aclara hasta ser legible. Los colores con significado (cuota, avisos y errores) no cambian con la paleta.
+
+### D-107 · La voz en el dashboard
+2026-12-23 · Decidió: Claude (detalle de D-100, D-103 y D-104) · Estado: vigente
+- Decisión:
+  - **Qué se dice:** solo el texto que llega en vivo por los eventos `text`, con el mismo contenido que se ve. Nunca lo recuperado al recargar, ni los errores ni los avisos.
+  - **Cuándo se dice:** cada frase se pide en cuanto está completa, sin esperar el final de la respuesta. El resto se dice al llegar `done` o `error` de esa orden, o el estado `idle`. Los trabajos en cola, como el resumen diario, no publican `done`.
+  - **Turnos:** dos respuestas seguidas suenan en orden. Una orden nueva del usuario (hablada, escrita o el botón del resumen), ⓧ, `Esc` o el silencio cortan lo que suena; lo cortado no se retoma. Un trabajo de fondo no corta la voz ni borra la respuesta de la pantalla.
+  - **Frases:** sin marcas de Markdown ni caracteres de control, de 240 caracteres como máximo. Las más largas se parten en una coma o un espacio.
+  - **Subtítulo:** mientras habla muestra la frase que suena. Al terminar, en silencio o sin voz, muestra la respuesta completa en un área de altura fija con scroll.
+  - **Teclado mientras graba:** `Espacio` y `Enter` envían y `Esc` cancela, salvo con el foco en un campo de texto u otro control, o con un diálogo abierto.
+  - **Audio del navegador:** un solo `AudioContext`. Se graba a la frecuencia del equipo y se remuestrea a 16 kHz al enviar.
+- Motivo: menos espera hasta la primera frase y un comportamiento predecible cuando se cruzan órdenes, resumen y trabajos de fondo.
+- Límite aceptado: con dos pestañas del dashboard abiertas, las dos hablan.
+
+### D-108 · Arreglos de la revisión de la UI (fase 6)
+2026-12-23 · Decidió: Claude (el usuario pidió revisar la UI) · Estado: vigente
+- Decisión:
+  - la esfera nunca se encoge por el texto de la respuesta;
+  - en pantallas angostas la esfera va primero, porque lleva el micrófono, y la barra de órdenes queda fija abajo;
+  - las vistas "Summary" e "Inbox cleanup" tienen un ancho máximo, y "Summary" usa dos columnas y estados legibles;
+  - los textos de los paneles usan el mismo formato (los TO-DOs, en D-110).
+
+### D-109 · Tipografía del dashboard
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Saira para el nombre, los títulos y lo que dice Jarvis; IBM Plex Sans para los textos y controles. Las dos son de licencia abierta (OFL) y se sirven desde la PC (`@fontsource`), nunca desde internet, porque la CSP es `default-src 'self'`.
+- Alternativas vistas: Newsreader con Hanken Grotesk y Red Hat Display con Red Hat Text.
+
+### D-110 · Los TO-DOs se manejan con botones y deslizando
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión:
+  - **Sin casilla.** Cada TO-DO tiene un botón que alterna "Start" y "Pause", y otro "Finish". Uno terminado sin sincronizar muestra "Reopen", que vuelve al estado que tenía en Notion (D-062).
+  - **Deslizar:** hacia la derecha termina y hacia la izquierda comienza (o pausa si ya está en curso). Al deslizar aparece el color y el nombre de la acción, y solo se aplica al soltar pasado el umbral. Los botones hacen lo mismo, para teclado y lector de pantalla.
+  - **Etiquetas:** el mismo formato para todas, con un color por estado, y puede haber varias a la vez: "Overdue" (rosa), "In progress" (cian), "Finished" (verde), "To sync" (ámbar). Un pendiente sin más no lleva etiqueta.
+
+### D-111 · Todas las tarjetas de Actions usan el mismo formato
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión: Cada dato va en su línea, en este orden: qué hizo Jarvis (etiqueta), asunto, remitente y motivo; debajo, el estado y los botones. Las que esperan una decisión usan el mismo formato, con la etiqueta en ámbar, van primero y llevan sus botones juntos en una fila debajo de "Waiting for your decision".
+
+### D-112 · La barra para escribir está oculta hasta que se pide
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-021
+- Decisión: El dashboard abre sin la barra. Se muestra con el botón "Type an order" o la tecla `/`, y se oculta con "Hide" o `Esc`. Sigue abierta entre órdenes hasta que se oculta. La barra de cuota queda siempre visible.

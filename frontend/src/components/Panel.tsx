@@ -26,7 +26,7 @@ export function Panel({ id, title, children, className = "", meta, actions }: Pa
         className="pointer-events-none absolute inset-x-4 -top-px h-px bg-[linear-gradient(90deg,transparent,color-mix(in_oklab,var(--jv-accent)_45%,transparent)_30%,transparent)]"
       />
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 id={id} title={title} className="min-w-0 truncate text-sm font-semibold text-slate-200">
+        <h2 id={id} title={title} className="font-display min-w-0 truncate text-sm font-semibold text-slate-200">
           {title}
         </h2>
         {meta !== undefined && meta !== null && (

@@ -12,14 +12,14 @@ export function updatedAgo(updatedAt: string | null, now: Date): string | null {
   }
   const minutes = Math.floor((now.getTime() - then) / 60_000);
   if (minutes < 1) {
-    return "updated just now";
+    return "Updated just now";
   }
   if (minutes < 60) {
-    return `updated ${minutes} min ago`;
+    return `Updated ${minutes} min ago`;
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `updated ${hours} h ago`;
+    return `Updated ${hours} h ago`;
   }
-  return `updated ${Math.floor(hours / 24)} d ago`;
+  return `Updated ${Math.floor(hours / 24)} d ago`;
 }

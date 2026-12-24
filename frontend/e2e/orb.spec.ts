@@ -2,8 +2,14 @@
 // section "Jarvis" of the dashboard: its renderer (3D or the 2D fallback) is in data-renderer, its
 // state in data-state. The colour selector changes the CSS variables at once and survives a reload.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 30_000;
+
+// The voice would speak the answers of these scenarios: they start with the mute remembered (D-107).
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("jarvis.voice.muted", "1"));
+});
 
 function orb(page: Page): Locator {
   return page.getByRole("region", { name: "Jarvis", exact: true }).locator("[data-renderer]");
@@ -49,6 +55,7 @@ test("an order from the bar moves the orb to thinking and back to idle", async (
     }
   });
 
+  await openOrderBar(page);
   await page.getByLabel("Order for Jarvis").fill("hola");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Hola, te escucho.", { exact: true })).toBeVisible({ timeout: READ_TIMEOUT });

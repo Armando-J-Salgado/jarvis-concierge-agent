@@ -1,0 +1,238 @@
+/**
+ * The browser's audio for the voice (plan phase 6, feature 3): the microphone and the sound of
+ * the answers. One AudioContext, made at first use. Nothing here is kept after a stop: the
+ * recording is handed over once and the tracks are released (the browser's indicator goes off).
+ */
+import captureWorkletUrl from "./capture-worklet.js?url&no-inline";
+import { AudioDecodeError } from "./errors";
+
+export interface Capture {
+  /** Stops the recording and returns it as mono 16 kHz samples (at most 30 s). */
+  stop(): Promise<Float32Array>;
+  /** Stops the recording and throws the samples away. */
+  cancel(): void;
+}
+
+export interface VoiceAudio {
+  /** Resumes the AudioContext; true if it is "running" within 250 ms. Never waits without a limit. */
+  unlock(): Promise<boolean>;
+  /** Asks for the microphone and starts recording. May reject with the getUserMedia DOMException. */
+  startCapture(): Promise<Capture>;
+  /** Plays a WAV recording; resolves when it ends or when the signal aborts. Rejects if it cannot be decoded. */
+  play(wav: ArrayBuffer, signal: AbortSignal): Promise<void>;
+  /** The level from 0 to 1: the microphone while recording, else the sound, else 0. */
+  level(): number;
+}
+
+/** The rate of the recordings sent to the backend (the STT model's rate). */
+export const CAPTURE_RATE = 16000;
+/** The longest recording: 30 s at 16 kHz. The dashboard sends it by itself at this length. */
+export const MAX_SAMPLES = CAPTURE_RATE * 30;
+/** How long unlock waits for the AudioContext to run (it may never resume without a gesture). */
+const UNLOCK_WAIT_MS = 250;
+/** Gain applied to the RMS so that normal speech reaches the top of the level scale. */
+const LEVEL_GAIN = 4;
+
+/** The root mean square of the analyser's time-domain data, scaled to 0..1. No allocation. */
+export function rmsLevel(analyser: AnalyserNode, scratch: Float32Array<ArrayBuffer>): number {
+  analyser.getFloatTimeDomainData(scratch);
+  let sum = 0;
+  for (const sample of scratch) {
+    sum += sample * sample;
+  }
+  const rms = Math.sqrt(sum / scratch.length);
+  return Math.min(1, rms * LEVEL_GAIN);
+}
+
+/** Joins the worklet's blocks into one array. */
+export function joinBlocks(blocks: Float32Array[]): Float32Array {
+  const total = blocks.reduce((count, block) => count + block.length, 0);
+  const joined = new Float32Array(total);
+  let offset = 0;
+  for (const block of blocks) {
+    joined.set(block, offset);
+    offset += block.length;
+  }
+  return joined;
+}
+
+/** Resamples the recording to 16 kHz mono, at most 30 s (the offline renderer does the work). */
+async function toCaptureRate(samples: Float32Array, rate: number): Promise<Float32Array> {
+  if (samples.length === 0) {
+    return new Float32Array(0);
+  }
+  const length = Math.max(1, Math.ceil((samples.length * CAPTURE_RATE) / rate));
+  const offline = new OfflineAudioContext(1, length, CAPTURE_RATE);
+  const buffer = offline.createBuffer(1, samples.length, rate);
+  buffer.copyToChannel(new Float32Array(samples), 0);
+  const source = offline.createBufferSource();
+  source.buffer = buffer;
+  source.connect(offline.destination);
+  source.start();
+  const rendered = await offline.startRendering();
+  return rendered.getChannelData(0).slice(0, MAX_SAMPLES);
+}
+
+export function createVoiceAudio(): VoiceAudio {
+  let context: AudioContext | null = null;
+  let output: AnalyserNode | null = null;
+  let playing = 0;
+  let loadingWorklet: Promise<void> | null = null;
+  let active: { stop(): Promise<Float32Array>; cancel(): void; analyser: AnalyserNode } | null = null;
+  const scratch = new Float32Array(1024);
+
+  /** The one AudioContext of the page, and the analyser that every answer goes through. */
+  function getContext(): AudioContext {
+    if (context === null) {
+      context = new AudioContext();
+      output = context.createAnalyser();
+      output.fftSize = 1024;
+      output.connect(context.destination);
+    }
+    return context;
+  }
+
+  function loadWorklet(ctx: AudioContext): Promise<void> {
+    loadingWorklet ??= ctx.audioWorklet.addModule(captureWorkletUrl);
+    return loadingWorklet;
+  }
+
+  return {
+    async unlock(): Promise<boolean> {
+      let ctx: AudioContext;
+      try {
+        ctx = getContext();
+      } catch {
+        // No Web Audio in this browser: the answers stay as text.
+        return false;
+      }
+      if (ctx.state === "running") {
+        return true;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waited = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), UNLOCK_WAIT_MS);
+      });
+      const resumed = ctx.resume().then(
+        () => ctx.state === "running",
+        () => false,
+      );
+      try {
+        return await Promise.race([resumed, waited]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
+    async startCapture(): Promise<Capture> {
+      const ctx = getContext();
+      if (navigator.mediaDevices === undefined) {
+        throw new Error("media devices are not available");
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+      });
+      const blocks: Float32Array[] = [];
+      const release = (): void => {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+      };
+      try {
+        await loadWorklet(ctx);
+      } catch (error: unknown) {
+        release();
+        throw error;
+      }
+      const source = ctx.createMediaStreamSource(stream);
+      const worklet = new AudioWorkletNode(ctx, "capture-worklet");
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      // A muted gain keeps the worklet in the graph without sending the microphone to the speakers.
+      const silence = ctx.createGain();
+      silence.gain.value = 0;
+      worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        blocks.push(event.data);
+      };
+      source.connect(worklet);
+      source.connect(analyser);
+      worklet.connect(silence);
+      silence.connect(ctx.destination);
+      const rate = ctx.sampleRate;
+
+      const teardown = (): void => {
+        worklet.port.onmessage = null;
+        source.disconnect();
+        worklet.disconnect();
+        silence.disconnect();
+        analyser.disconnect();
+        release();
+        if (active?.analyser === analyser) {
+          active = null;
+        }
+      };
+
+      const capture = {
+        analyser,
+        async stop(): Promise<Float32Array> {
+          teardown();
+          const joined = joinBlocks(blocks);
+          blocks.length = 0;
+          return toCaptureRate(joined, rate);
+        },
+        cancel(): void {
+          teardown();
+          blocks.length = 0;
+        },
+      };
+      active = capture;
+      return { stop: () => capture.stop(), cancel: () => capture.cancel() };
+    },
+
+    async play(wav: ArrayBuffer, signal: AbortSignal): Promise<void> {
+      const ctx = getContext();
+      let buffer: AudioBuffer;
+      try {
+        buffer = await ctx.decodeAudioData(wav.slice(0));
+      } catch {
+        throw new AudioDecodeError();
+      }
+      if (signal.aborted) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(output ?? ctx.destination);
+        const finish = (): void => {
+          signal.removeEventListener("abort", onAbort);
+          source.onended = null;
+          playing -= 1;
+          resolve();
+        };
+        const onAbort = (): void => {
+          try {
+            source.stop();
+          } catch {
+            // Already stopped: nothing to cut.
+          }
+          finish();
+        };
+        source.onended = finish;
+        signal.addEventListener("abort", onAbort);
+        playing += 1;
+        source.start();
+      });
+    },
+
+    level(): number {
+      if (active !== null) {
+        return rmsLevel(active.analyser, scratch);
+      }
+      if (playing > 0 && output !== null) {
+        return rmsLevel(output, scratch);
+      }
+      return 0;
+    },
+  };
+}
