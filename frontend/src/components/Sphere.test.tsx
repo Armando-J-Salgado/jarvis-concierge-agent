@@ -8,11 +8,12 @@ import { Sphere } from "./Sphere";
 // that keeps the props it was given, so the test can read the keyframes of each state.
 vi.mock("framer-motion", () => ({
   motion: {
-    div: (props: { children?: React.ReactNode; className?: string; "data-state"?: string; animate?: unknown }) => (
+    div: (props: { children?: React.ReactNode; className?: string; "data-state"?: string; animate?: unknown; transition?: unknown }) => (
       <div
         data-testid="sphere"
         data-state={props["data-state"]}
         data-animate={JSON.stringify(props.animate ?? null)}
+        data-transition={JSON.stringify(props.transition ?? null, (_key, value: unknown) => (value === Infinity ? "forever" : value))}
         className={props.className}
       >
         {props.children}
@@ -34,6 +35,17 @@ describe("Sphere", () => {
     >;
 
     expect(Object.keys(animate).sort()).toEqual(["rotate", "scale"]);
+  });
+
+  it.each(STATES)("in %s, a property that only goes back to its resting value does it once", (state) => {
+    render(<Sphere state={state} palette={PALETTE} />);
+    const sphere = screen.getByTestId("sphere");
+    const transition = JSON.parse(sphere.getAttribute("data-transition") ?? "null") as Record<string, { repeat?: unknown }>;
+    const [loops, settles] = state === "thinking" ? ["rotate", "scale"] : ["scale", "rotate"];
+
+    expect(transition[loops]?.repeat).toBe("forever");
+    expect(transition[settles]).toBeDefined();
+    expect(transition[settles]?.repeat).toBeUndefined();
   });
 
   it("is positioned, so the rings stay inside the sphere when the animation is off", () => {

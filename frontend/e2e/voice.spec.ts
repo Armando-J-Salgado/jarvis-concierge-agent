@@ -215,6 +215,12 @@ test("without WebGL, the 2D sphere follows a spoken order and raises no error", 
       problems.push(message.text());
     }
   });
+  // The fake engines answer at once: a slow transcription keeps the sphere turning ("thinking") as
+  // in a real order, which is what raised the error (reviewer F-02).
+  await page.route("**/voice/transcribe", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+    await route.continue();
+  });
   await openDashboard(page);
   await expect(orbSection(page).locator("[data-renderer]")).toHaveAttribute("data-renderer", "2d");
 
@@ -227,6 +233,21 @@ test("without WebGL, the 2D sphere follows a spoken order and raises no error", 
   await expect(mic(page, "Talk to Jarvis")).toBeEnabled({ timeout: READ_TIMEOUT });
   expect(problems.filter((text) => /KeyframeEffect|duration/.test(text))).toEqual([]);
   expect(problems).toEqual([]);
+
+  // At rest the sphere is upright and stays so: it does not turn back again and again.
+  const sphere = page.getByRole("img", { name: "Jarvis is idle" });
+  await expect(sphere).toBeVisible({ timeout: READ_TIMEOUT });
+  await page.waitForTimeout(700);
+  const turns = await sphere.evaluate(async (element) => {
+    const seen: number[] = [];
+    for (let sample = 0; sample < 20; sample += 1) {
+      const matrix = new DOMMatrix(getComputedStyle(element).transform);
+      seen.push(Math.abs(Math.round((Math.atan2(matrix.b, matrix.a) * 180) / Math.PI)));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    return Math.max(...seen);
+  });
+  expect(turns).toBe(0);
 });
 
 test("ⓧ from the keyboard hands the focus to the microphone; a mouse click leaves no focus ring (reviewer F-01)", async ({
