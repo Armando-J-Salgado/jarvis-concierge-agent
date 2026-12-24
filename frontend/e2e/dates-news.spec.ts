@@ -2,6 +2,7 @@
 // the fictitious data that tests/seed_e2e.py writes (events of tomorrow, two topics). The scenarios
 // run in order: the order of the bar creates the event that the undo then removes.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 15_000;
 const ORDER = "schedule a meeting tomorrow at 10 with Meet";
@@ -40,7 +41,7 @@ test("Refresh shows the seeded events of the next seven days, with their Meet li
   );
   await expect(tomorrow(page).getByText("Bloque de prueba")).toBeVisible();
   await expect(tomorrow(page).getByText("Jarvis Test")).toBeVisible();
-  await expect(datesPanel(page).getByText(/^updated (just now|\d+ min ago)$/)).toBeVisible();
+  await expect(datesPanel(page).getByText(/^Updated (just now|\d+ min ago)$/)).toBeVisible();
 });
 
 test("Refresh shows the headlines of each topic, as links that open in a new tab", async ({ page }) => {
@@ -69,6 +70,7 @@ test("an order from the bar puts its event in Dates at once, without a reload", 
     (window as unknown as { jarvisNoReload: boolean }).jarvisNoReload = true;
   });
 
+  await openOrderBar(page);
   await page.getByLabel("Order for Jarvis").fill(ORDER);
   await page.getByRole("button", { name: "Send", exact: true }).click();
 

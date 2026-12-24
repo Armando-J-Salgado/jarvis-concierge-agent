@@ -22,6 +22,21 @@ describe("parseEvent", () => {
     });
   });
 
+  it("keeps the optional step of a status, and accepts a step it does not know", () => {
+    const known = parseEvent(
+      raw({ type: "status", command_id: "c1", payload: { state: "acting", position: null, step: "calendar" } }),
+    );
+    expect(known?.type === "status" && known.payload.step).toBe("calendar");
+    const unknown = parseEvent(
+      raw({ type: "status", command_id: "c1", payload: { state: "acting", position: null, step: "new_step" } }),
+    );
+    expect(unknown?.type === "status" && unknown.payload.step).toBe("new_step");
+  });
+
+  it("drops a status whose step is not a string", () => {
+    expect(parseEvent(raw({ type: "status", payload: { state: "acting", position: null, step: 3 } }))).toBeNull();
+  });
+
   it.each([
     ["text", { delta: "Hola" }],
     ["tool", { name: "gmail_search", allowed: true, reason: "ok", rule: "read" }],

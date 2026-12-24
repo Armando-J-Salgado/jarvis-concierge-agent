@@ -1,0 +1,8 @@
+# Example for config/<profile>/voz.yaml. The voice of Jarvis (plan phase 6, D-051, D-104).
+# Without this file the defaults below apply. The models live in models/ (D-025).
+
+voice: am_liam          # Kokoro voice (English)
+speed: 0.9              # 0.5 to 2.0 (default 0.9, D-120)
+lang: en-us             # Kokoro language
+stt_model: small        # Whisper folder: small (models/whisper-small) or small.en (models/whisper-small-en)
+stt_language: en        # language Whisper is told to expect

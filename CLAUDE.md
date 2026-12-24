@@ -58,7 +58,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Dashboard en desarrollo (con el backend arrancado; abrir `http://localhost:5173`, no `127.0.0.1`) | desde `frontend/`: `npm run dev` |
 | Verificadores del frontend | desde `frontend/`: `npx eslint .`, `npx tsc --noEmit`, `npx vitest run`, `npm run build` |
 | Instalar el navegador del e2e (una vez) | desde `frontend/`: `npx playwright install chromium` |
-| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 5` (incluye los de las fases 2 a 4; `-Headed` para ver el navegador) |
+| E2E del dashboard (FakeBrain, carpeta de datos temporal; no va en CI) | `powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 6` (incluye los de las fases 2 a 5; `-Headed` para ver el navegador) |
 | Tests de los paneles de Fechas y Noticias (frontend) | desde `frontend/`: `npx vitest run src/dates src/news src/links src/refresh src/components/DatesPanel.test.tsx src/components/NewsPanel.test.tsx` |
 | Tests del panel de TO-DOs (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/TodosPanel.test.tsx` |
 | Mandar una orden al servidor y ver sus eventos (sin contenido; `--show-text` para el texto) | desde la raíz, con el servidor arrancado: `uv run tools/qa-analysis/ws_client.py "<orden>"` (`--data-dir <carpeta>` si el servidor usa otro `JARVIS_DATA_DIR`) |
@@ -75,6 +75,14 @@ _(Se completan a medida que cada feature los agrega.)_
 | Tests del contexto de las acciones y Keep (D-091) | desde `backend/`: `uv run pytest tests/test_api_keep.py tests/test_actions_keep.py tests/test_actions_mail_context.py tests/test_mail_context.py tests/test_store_keep.py`; desde `frontend/`: `npx vitest run src/components/ActionsPanel.test.tsx src/components/describeAction.test.ts` |
 | Tests del resumen diario (backend) | desde `backend/`: `uv run pytest tests/test_summary_*.py tests/test_tools_summary_context.py tests/test_mail_seen.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_summary_e2e.py`) |
 | Tests del resumen diario (frontend) | desde `frontend/`: `npx vitest run src/summary src/components/SummaryView.test.tsx src/components/Dashboard.test.tsx` |
+| Tests de la voz (backend; motores falsos) | desde `backend/`: `uv run pytest tests/test_voice_*.py tests/test_api_voice.py tests/test_config_voice.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`) |
+| Evaluación real de la voz (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/voice_eval.py` (`--download-small-en` para comparar con `small.en`) |
+| Tests de la esfera 3D (frontend) | desde `frontend/`: `npx vitest run src/orb src/components/Dashboard.test.tsx` |
+| Tests de botones y paneles (frontend) | desde `frontend/`: `npx vitest run src/ui src/components/Panel.test.tsx` |
+| Tests de la voz en el dashboard (frontend) | desde `frontend/`: `npx vitest run src/voice src/components/MicButton.test.tsx src/components/MicWaves.test.tsx src/components/micWaveMath.test.ts src/components/ReplyCaption.test.tsx src/components/captionFade.test.ts src/components/ActivityLabel.test.tsx src/components/VoiceToggle.test.tsx` |
+| Tests de las tarjetas de Actions y TO-DOs y de la barra para escribir (frontend) | desde `frontend/`: `npx vitest run src/todos src/components/ActionCard.test.tsx src/components/TodoCard.test.tsx src/components/CommandBar.test.tsx src/components/Dashboard.test.tsx` |
+| Vista previa de la esfera (desarrollo, sin backend) | desde `frontend/`: `npm run dev` y abrir `http://localhost:5173/orb-preview.html?state=speaking&level=0.6` |
+| Tests de las órdenes que esperan datos frescos (D-118) | desde `backend/`: `uv run pytest tests/test_api_command_queue_reads.py` (de punta a punta: `uv run pytest -m integration tests/integration/test_news_wait_e2e.py`) |
 | Tests de la API y los eventos | desde `backend/`: `uv run pytest tests/test_api_*.py tests/test_events_*.py` |
 | Prueba real del cerebro (manual, gasta cuota; no va en CI) | desde `backend/`: `uv run python scripts/brain_smoke.py` |
 | Lote exacto real en staging (manual, gasta poca cuota; lo corre el Orchestrator o el usuario) | desde `backend/`: `uv run python scripts/exact_batch_smoke.py` (`--dry-run` solo muestra el lote, sin conectores) |

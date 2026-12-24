@@ -1,0 +1,68 @@
+# frontend/src/voice
+
+La voz del dashboard (plan fase 6; D-100, D-103, D-104, D-107, D-119, D-120, D-121): el micrófono al centro de la esfera graba una orden, la transcribe con el backend y la envía por la ruta normal (`POST /command`). La respuesta se dice frase por frase: cada frase aparece cuando empieza a sonar. Mientras Jarvis trabaja, una frase corta, una etiqueta bajo la esfera y un sonido suave lo muestran. Sin dependencias nuevas: Web Audio y `fetch`.
+
+## Archivos clave
+
+- `text.ts` (puro): `speakable(text)` quita Markdown, enlaces (se dicen como su texto), URLs (`link`) y caracteres de control. `createPieceFeed()` corta el texto que llega en **piezas**: una frase por petición, con el texto original (`shown`) que muestra el subtítulo y lo que se dice (`speak`). Una frase corta (menos de 40 caracteres) se une a la siguiente de su párrafo, sin pasar de 200; un salto de párrafo cierra la pieza (`paragraphEnd`).
+- `start.ts` (puro): `mayStart(input)`, cuándo empieza a sonar la respuesta (ver abajo). `MAX_WAIT_MS = 4000`.
+- `speaker.ts` (sin React): `createSpeaker({speak, audio, accepting, onState, onNotice, clock?})` → `handle(event)`, `showAll()`, `sayFirst(clip)`, `stop()`, `busy()`, `dispose()`. Emite `SpeechState` = `{ phase, pieces, current, full, lagging, offerFull }`: las piezas que ya suenan (`pieces`), cuál suena (`current`), si se muestra el texto entero (`full`), si la siguiente pieza va tarde (`lagging`) y si se ofrece "Show the text" (`offerFull`).
+- `phrases.ts` (puro y con caché): las frases de espera fijas, `topicOfTool(name)`, `topicOfStep(step)`, `phraseDue(input)` (cuál frase y cuándo) y `createPhraseCache(...)`, que pide cada frase al motor una a una, solo cuando no hay otra petición, y la guarda decodificada.
+- `activity.ts` (puro): `activityReducer` sobre los eventos (`status`, `tool`, `text`, `done`, `error`) y el envío de una orden; `activityLabel(state, voicePreparing)` da la etiqueta; `holdLabel` la mantiene al menos 900 ms.
+- `waiting.ts` (puro en el tiempo): `createWaiting({now, clip, sayFirst, pulse})` decide cuándo se dice la frase de espera y cuándo entra el sonido de espera. `silence()` lo corta hasta la próxima orden.
+- `wav.ts` (puro): `encodeWav(samples, rate)`, PCM16 mono con cabecera de 44 bytes; recorta a [-1, 1].
+- `errors.ts`: `AudioDecodeError`, el WAV que el navegador no puede decodificar (la pieza se salta).
+- `audio.ts` (navegador): `createVoiceAudio()`, con un solo `AudioContext`. `startCapture` graba y remuestrea a 16 kHz (máx. 30 s). `decode(wav)` da el `Clip`; `now()` es el reloj del sonido; `schedule(clip, when, signal)` reproduce un clip en ese instante; `unlock()` reanuda el contexto; `level()` es el nivel del micrófono o del sonido (no incluye el sonido de espera); `pulse()` es el sonido de espera (un bucle de notas sueltas y suaves con silencio entre ellas, de `waitingSound.ts`, sin archivos y sin pasar por el analizador).
+- `capture-worklet.js`: el AudioWorklet que pasa los bloques del micrófono a la página (`?url&no-inline`; la CSP es `default-src 'self'`).
+- `keys.ts` (puro): `voiceKeyAction`: Space o Enter envían mientras se graba; Escape cancela (grabando) o calla (preparando o hablando).
+- `useVoice.ts`: el hook del dashboard. Expone `phase`, `speech`, `label` (la etiqueta ya retenida), `notice`, `seconds`, `muted` (en `localStorage`, clave `jarvis.voice.muted`), `available`, `getLevel`, y las acciones `start`, `send`, `cancel`, `stopSpeaking`, `showAllText`, `toggleMuted`.
+- `useActivityLabel.ts`: el hook que retiene la etiqueta 900 ms.
+- `events` (`src/events/schema.ts`): el `status` puede traer `step` (`calendar`, `mail`, `todos`, `news`, `writing`); un valor que no se conoce se acepta y no cambia la etiqueta.
+
+Los componentes que lo usan están en `src/components/`: `MicButton.tsx` (el micrófono y ⓧ), `ActivityLabel.tsx` (la etiqueta bajo la esfera), `ReplyCaption.tsx` (el subtítulo de altura fija, con el desvanecimiento de `captionFade.ts`) y `VoiceToggle.tsx` (silencio).
+
+## Cuándo empieza a sonar (D-120)
+
+Las piezas se piden una a una, en orden (el motor tiene un candado). La respuesta empieza cuando `mayStart` lo permite:
+
+- La primera pieza está lista, y lo ya generado alcanza para que el resto llegue a tiempo: el texto pendiente × segundos por carácter medidos × 1.3 ≤ segundos de audio listos. Si no hay texto pendiente, empieza enseguida.
+- En todo caso, empieza como máximo 4 s después de tener lista la primera pieza.
+- Las piezas se programan una tras otra en el reloj del sonido, con una pausa de 0.2 s entre piezas y de 0.7 s entre párrafos (y al final de cada respuesta). Si falta una pieza, el sonido se detiene y sigue en cuanto llega.
+- Si la voz no puede empezar (el navegador bloquea el sonido), el texto se muestra entero y se avisa.
+
+## Qué se ve y cuándo
+
+- **Subtítulo tipo letra:** cada pieza aparece cuando empieza a sonar. La que suena va clara; las anteriores, en gris. Sigue la pieza que suena, salvo si el usuario movió el texto. Si a media respuesta la siguiente pieza va tarde más de 1 s, aparece una marca discreta de que sigue preparando.
+- **Texto entero, de una vez:** en silencio, sin voz, con un fallo o un aviso del navegador, al pulsar ⓧ o `Esc`, o al pulsar "Show the text". Nunca por tiempo. El botón "Show the text" aparece tras 10 s de preparar la voz con texto ya recibido; al pulsarlo, todo el texto se ve y la voz sigue.
+- **Etiqueta bajo la esfera:** "Thinking…", "Checking your calendar…", "Reading your mail…", "Looking at your to-dos…", "Looking for the news…", "Writing your summary…", "Using tools…" o "Preparing the answer…" (hay texto y la voz se prepara). Cada una se ve al menos 900 ms. Solo cambia con las órdenes que envía el usuario (y el resumen diario); un Refresh no la cambia.
+- **Frase de espera (D-121):** una sola por orden, ya hecha. "Let me check your calendar.", "Let me look at your mail.", "Let me look at your to-dos.", "Let me look at the news." cuando se conoce el tema (no antes de 1.2 s); "One moment." si a los 4 s no hay tema ni texto. Si su clip no está listo, no se dice. La respuesta espera a que termine. El resumen no tiene frase de espera; su botón puede decir "Let me prepare your summary." si está en caché.
+- **Sonido de espera (D-121):** entra 0.6 s después de la frase (o a los 2 s del envío si no hay frase), con fundido de 0.4 s; sale con fundido de 0.25 s justo antes de la voz. Suena solo mientras Jarvis trabaja en una orden o en el resumen, o mientras prepara la voz. Nunca con Refresh, al grabar o transcribir, en silencio, con un error, tras ⓧ/Esc, ni con la voz no disponible. Corte de seguridad: 3 min.
+- **Esfera:** `thinking` mientras prepara (y 20 cuadros por segundo, ver `../orb/`), `speaking` al sonar. El sonido de espera no mueve la esfera.
+- **Un trozo rechazado** (400 o 500) se salta; un WAV que no decodifica también. Otro error de generación o de sonido corta todo y avisa.
+- **Dos respuestas seguidas** suenan en orden, sin hueco. Una orden nueva (hablada, escrita o el resumen), ⓧ, `Esc` o el silencio cortan lo que suena; lo cortado no se retoma.
+- **Trabajos de fondo** (Refresh, triage) no cortan la voz ni borran la respuesta de la pantalla.
+- Al recargar, no se dice nada.
+
+El subtítulo se desvanece 20 s después de que termina la voz, o, sin voz, `clamp(20 s, 60 ms × caracteres, 90 s)` desde que se muestra (D-119); el tiempo no corre con el cursor o el foco encima ni mientras graba, prepara o habla.
+
+## Seguridad y resiliencia
+
+- Nunca se registran ni se guardan el audio, la transcripción ni la respuesta (ni en consola, ni en `localStorage`, ni en artefactos de Playwright). El texto se muestra como texto plano.
+- Cualquier fallo de voz deja Jarvis en texto. Al desmontar se liberan el micrófono, el audio, el sonido de espera, los temporizadores y las peticiones (también con StrictMode).
+
+## Cómo probar
+
+Desde `frontend/` (todo con motores y audio falsos):
+
+```powershell
+npx vitest run src/voice
+npx vitest run src/components/MicButton.test.tsx src/components/ReplyCaption.test.tsx src/components/ActivityLabel.test.tsx src/components/captionFade.test.ts src/components/Dashboard.test.tsx
+```
+
+Punto a punto, con el backend en modo falso (FakeSTT y FakeTTS) y Chromium con micrófono falso, en `e2e/voice.spec.ts` y `e2e/voice-answer.spec.ts`:
+
+```powershell
+powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 6
+```
+
+Lo que no cubren las pruebas: el audio real del navegador (`audio.ts` se prueba solo en lo que no toca el hardware, y el sonido de espera solo en su forma de llamar a Web Audio) y la voz de Kokoro y Whisper; eso es la evaluación manual del backend.

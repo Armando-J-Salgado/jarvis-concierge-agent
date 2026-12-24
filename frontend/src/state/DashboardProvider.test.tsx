@@ -77,8 +77,8 @@ describe("dashboard with the WebSocket", () => {
     expect(api.refreshTodos).not.toHaveBeenCalled();
   });
 
-  it("shows the answer under the sphere and the thinking state", async () => {
-    await renderDashboard();
+  it("shows the answer under the sphere and the thinking state (the voice is off, so the text is not held)", async () => {
+    await renderDashboard("tok-123", fakeApi({ getVoice: async () => ({ status: "unavailable", reason: null }) }));
     act(() => {
       socket().onopen?.();
     });
@@ -104,6 +104,7 @@ describe("dashboard with the WebSocket", () => {
       socket().onopen?.();
     });
 
+    fireEvent.click(screen.getByRole("button", { name: "Type an order" }));
     fireEvent.change(screen.getByLabelText("Order for Jarvis"), { target: { value: "hola" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 

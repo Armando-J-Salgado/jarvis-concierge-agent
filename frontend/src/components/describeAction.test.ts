@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActionOut } from "../api/client";
-import { describeAction, statusLabel } from "./describeAction";
+import { actionTag, actionTitle, describeAction, statusLabel } from "./describeAction";
 
 function action(overrides: Partial<ActionOut>): ActionOut {
   return {
@@ -52,5 +52,64 @@ describe("describeAction", () => {
 
   it("names the kept status", () => {
     expect(statusLabel("kept")).toBe("Kept");
+  });
+});
+
+describe("actionTag (D-111: the one label of an action card)", () => {
+  it("labels a doubtful mail, in amber while it waits for a decision", () => {
+    const question = action({ type: "question", status: "pending", sender: "shop@example.net" });
+
+    expect(actionTag(question)).toEqual({ text: "Doubtful email", tone: "warning" });
+    expect(actionTag({ ...question, status: "answered" })).toEqual({
+      text: "Doubtful email",
+      tone: "neutral",
+    });
+  });
+
+  it("labels a proposal, in amber while it waits for a decision", () => {
+    const proposal = action({ type: "proposed", status: "pending" });
+
+    expect(actionTag(proposal)).toEqual({ text: "Proposal", tone: "warning" });
+    expect(actionTag({ ...proposal, status: "accepted" })).toEqual({ text: "Proposal", tone: "neutral" });
+  });
+
+  it("uses the verb of an executed action that has a sender", () => {
+    expect(actionTag(action({ sender: "PedidosYa", description: "Labeled Promotions" }))).toEqual({
+      text: "Labeled Promotions",
+      tone: "neutral",
+    });
+  });
+
+  it.each([
+    ["calendar", "Calendar"],
+    ["mail", "Mail"],
+    ["todos_notion", "Notion"],
+    ["news", "News"],
+    ["system", "Jarvis"],
+    ["something_new", "Jarvis"],
+  ])("names the capability %s without a sender as %s", (capability, text) => {
+    expect(actionTag(action({ capability, description: "Created a task" }))).toEqual({
+      text,
+      tone: "neutral",
+    });
+  });
+});
+
+describe("actionTitle", () => {
+  it("is the subject of a mail action", () => {
+    expect(actionTitle(action({ sender: "PedidosYa", subject: "¿Regalo?" }))).toBe("¿Regalo?");
+  });
+
+  it("says there is no subject when a mail has a sender but an empty subject", () => {
+    expect(actionTitle(action({ sender: "PedidosYa", subject: "" }))).toBe("(no subject)");
+    expect(actionTitle(action({ sender: "PedidosYa", subject: null }))).toBe("(no subject)");
+  });
+
+  it("is the description when there is neither a sender nor a subject", () => {
+    expect(actionTitle(action({ description: "Created a task" }))).toBe("Created a task");
+  });
+
+  it("is the description of a proposal", () => {
+    expect(actionTitle(action({ type: "proposed", description: "Add to junk" }))).toBe("Add to junk");
   });
 });

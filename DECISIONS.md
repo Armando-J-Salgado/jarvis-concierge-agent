@@ -569,11 +569,11 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 - Decisión: Una frase por correo importante, "remitente: de qué trata", escrita con el asunto y el fragmento. Nunca se usa el cuerpo completo.
 
 ### D-094 · La limpieza del rezago va después de la fase 5
-2026-12-23 · Decidió: usuario · Estado: vigente
+2026-12-23 · Decidió: usuario · Estado: reemplazada por D-099
 - Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 5, por categoría y con la aprobación de cada simulacro.
 
 ### D-095 · El resumen se arma en código y el modelo solo redacta
-2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente (el largo cambia en D-122)
 - Decisión:
   - **Armado:** el backend junta las cinco secciones (fechas de hoy, correos importantes, TO-DOs de hoy, limpieza de correo, titulares) como JSON con topes por sección.
   - **Redacción:** la hace Sonnet en el contexto `summary`, sin ninguna herramienta, con los datos delimitados y escapados.
@@ -601,3 +601,198 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Resumen con las noticias reusadas** (D-092): menos de 1 punto de la ventana de 5 h (15 % → 15 %). Tardó 45 s, con 339 palabras y sin respaldo.
   - **En staging:** 436 palabras en 95 s, sin respaldo.
 - Consecuencia: un resumen al día cuesta poco frente a la ventana de 5 h. Por ahora no hace falta cambiar D-092.
+
+### D-099 · La limpieza del rezago va después de la fase 7
+2026-12-23 · Decidió: usuario · Estado: vigente · Reemplaza a D-094
+- Decisión: La limpieza real de los no leídos (D-076, D-088, D-089) se hace al terminar la fase 7, antes de lo avanzado (fase 8), por categoría y con la aprobación de cada simulacro.
+
+### D-100 · Jarvis habla siempre y lee el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Toda respuesta de Jarvis se dice en voz alta, también las de órdenes escritas. Un botón de silencio corta el audio y se recuerda. El resumen diario se lee en voz alta al terminar; se puede detener, y el subtítulo avanza con la voz.
+
+### D-101 · Referencias visuales de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: La esfera toma ideas de cuatro referencias del usuario:
+  - **`jarvis-ai-orb-web-animation`** (la principal): partículas sobre una esfera de Fibonacci, núcleo con efecto Fresnel, anillos, filamentos, brillo aditivo y estados con transición suave;
+  - **"Particle Orb" de CodePen:** partículas en órbita;
+  - **"Particle Sphere Repel" de Scrollhaus:** partículas que se apartan del cursor;
+  - **"AI Voice Command Ripple" de CodeShack:** ondas que se expanden al escuchar; además, la esfera se expande con el volumen.
+- La esfera es original: código propio, sin copiar código y sin la representación de J.A.R.V.I.S. de Marvel.
+
+### D-102 · Colores de la esfera
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Por defecto, verde neón con aqua. Se configuran desde un selector en el dashboard con dos colores y presets; se guardan en la PC y se aplican al instante.
+
+### D-103 · La esfera reacciona al cursor de forma sutil
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Las partículas se apartan un poco al pasar el cursor. El clic al centro sigue siendo el micrófono.
+
+### D-104 · Ruta de la voz
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Oír:**
+    - el navegador graba en mono a 16 kHz, con un tope de 30 s, y manda el WAV a `POST /voice/transcribe`;
+    - Whisper transcribe en un hilo aparte;
+    - el texto entra por la misma ruta y los mismos filtros que una orden escrita.
+  - **Hablar:**
+    - la respuesta final se parte en frases y el navegador pide cada una a `POST /voice/speak` (Kokoro → WAV);
+    - las reproduce en orden; un `AnalyserNode` mueve la esfera y el subtítulo sigue la frase que suena.
+  - **Privacidad:** el audio nunca se guarda, y ni el audio ni el texto van a los logs.
+  - **Modelos:** se cargan una vez en segundo plano. Sin modelos, Jarvis sigue en texto.
+  - **Configuración y pruebas:** la configuración va en `voz.yaml`. Las pruebas usan motores falsos. `small.en` se adopta solo si transcribe igual o mejor y más rápido.
+
+### D-105 · La esfera 3D
+2026-12-23 · Decidió: Claude (aprobado por el usuario el 2026-12-23) · Estado: vigente
+- Decisión:
+  - **Tecnología:** `three` con `@react-three/fiber`.
+  - **Elementos:** partículas sobre una esfera de Fibonacci (unas 2 500, o 1 000 en calidad baja), núcleo con efecto Fresnel, anillos punteados, partículas en órbita y filamentos, con brillo aditivo.
+  - **Estados**, con transición suave:
+    - reposo: giro lento;
+    - escuchando: se expande con el volumen y nacen ondas desde el borde;
+    - pensando: gira más rápido y pulsa;
+    - hablando: vibra y brilla con la amplitud del audio.
+  - **Cursor:** apartamiento sutil.
+  - **Paleta:** sale de dos colores, guardada en `localStorage`.
+  - **Respaldos:** con reduced-motion, la esfera queda casi quieta; sin WebGL, se usa la esfera 2D.
+  - **Rendimiento:** pausa en segundo plano, tope de 60 fps y DPR ≤ 2.
+
+### D-106 · Botones y paneles siguen la paleta de la esfera
+2026-12-23 · Decidió: Claude (el usuario pidió mejorar botones y paneles al revisar la esfera) · Estado: vigente
+- Decisión: Los botones, el foco y los detalles de los paneles toman su acento de la paleta de la esfera (D-102), por variables CSS. Si el color elegido es muy oscuro, el acento se aclara hasta ser legible. Los colores con significado (cuota, avisos y errores) no cambian con la paleta.
+
+### D-107 · La voz en el dashboard
+2026-12-23 · Decidió: Claude (detalle de D-100, D-103 y D-104) · Estado: vigente
+- Decisión:
+  - **Qué se dice:** solo el texto que llega en vivo por los eventos `text`, con el mismo contenido que se ve. Nunca lo recuperado al recargar, ni los errores ni los avisos.
+  - **Cuándo se dice:** cada frase se pide en cuanto está completa, sin esperar el final de la respuesta. El resto se dice al llegar `done` o `error` de esa orden, o el estado `idle`. Los trabajos en cola, como el resumen diario, no publican `done`.
+  - **Turnos:** dos respuestas seguidas suenan en orden. Una orden nueva del usuario (hablada, escrita o el botón del resumen), ⓧ, `Esc` o el silencio cortan lo que suena; lo cortado no se retoma. Un trabajo de fondo no corta la voz ni borra la respuesta de la pantalla.
+  - **Frases:** sin marcas de Markdown ni caracteres de control, de 240 caracteres como máximo. Las más largas se parten en una coma o un espacio.
+  - **Subtítulo:** mientras habla muestra la frase que suena. Al terminar, en silencio o sin voz, muestra la respuesta completa en un área de altura fija con scroll.
+  - **Teclado mientras graba:** `Espacio` y `Enter` envían y `Esc` cancela, salvo con el foco en un campo de texto u otro control, o con un diálogo abierto.
+  - **Audio del navegador:** un solo `AudioContext`. Se graba a la frecuencia del equipo y se remuestrea a 16 kHz al enviar.
+- Motivo: menos espera hasta la primera frase y un comportamiento predecible cuando se cruzan órdenes, resumen y trabajos de fondo.
+- Límite aceptado: con dos pestañas del dashboard abiertas, las dos hablan.
+
+### D-108 · Arreglos de la revisión de la UI (fase 6)
+2026-12-23 · Decidió: Claude (el usuario pidió revisar la UI) · Estado: vigente
+- Decisión:
+  - la esfera nunca se encoge por el texto de la respuesta;
+  - en pantallas angostas la esfera va primero, porque lleva el micrófono, y la barra de órdenes queda fija abajo;
+  - las vistas "Summary" e "Inbox cleanup" tienen un ancho máximo, y "Summary" usa dos columnas y estados legibles;
+  - los textos de los paneles usan el mismo formato (los TO-DOs, en D-110).
+
+### D-109 · Tipografía del dashboard
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión: Saira para el nombre, los títulos y lo que dice Jarvis; IBM Plex Sans para los textos y controles. Las dos son de licencia abierta (OFL) y se sirven desde la PC (`@fontsource`), nunca desde internet, porque la CSP es `default-src 'self'`.
+- Alternativas vistas: Newsreader con Hanken Grotesk y Red Hat Display con Red Hat Text.
+
+### D-110 · Los TO-DOs se manejan con botones y deslizando
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión:
+  - **Sin casilla.** Cada TO-DO tiene un botón que alterna "Start" y "Pause", y otro "Finish". Uno terminado sin sincronizar muestra "Reopen", que vuelve al estado que tenía en Notion (D-062).
+  - **Deslizar:** hacia la derecha termina y hacia la izquierda comienza (o pausa si ya está en curso). Al deslizar aparece el color y el nombre de la acción, y solo se aplica al soltar pasado el umbral. Los botones hacen lo mismo, para teclado y lector de pantalla.
+  - **Etiquetas:** el mismo formato para todas, con un color por estado, y puede haber varias a la vez: "Overdue" (rosa), "In progress" (cian), "Finished" (verde), "To sync" (ámbar). Un pendiente sin más no lleva etiqueta.
+
+### D-111 · Todas las tarjetas de Actions usan el mismo formato
+2026-12-23 · Decidió: usuario (dirección) y Claude (detalle) · Estado: vigente
+- Decisión: Cada dato va en su línea, en este orden: qué hizo Jarvis (etiqueta), asunto, remitente y motivo; debajo, el estado y los botones. Las que esperan una decisión usan el mismo formato, con la etiqueta en ámbar, van primero y llevan sus botones juntos en una fila debajo de "Waiting for your decision".
+
+### D-112 · La barra para escribir está oculta hasta que se pide
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-021
+- Decisión: El dashboard abre sin la barra. Se muestra con el botón "Type an order" o la tecla `/`, y se oculta con "Hide" o `Esc`. Sigue abierta entre órdenes hasta que se oculta. La barra de cuota queda siempre visible.
+
+### D-113 · Latencia y disco de la voz; se queda Whisper `small`
+2026-12-23 · Decidió: Claude (según D-104) · Estado: vigente
+- Medición en esta PC (CPU, sin GPU), con una orden corta en inglés dicha por una voz sintética:
+
+| Qué | Resultado |
+| --- | --- |
+| Transcribir (en el dashboard, 3 pasadas) | 3.6 a 4.2 s |
+| Sintetizar la primera frase | 1.6 a 2.4 s |
+| Desde enviar hasta oír la primera frase, sin contar al cerebro real | 5.4 a 6.8 s |
+| Cargar los modelos al arrancar | 5 a 7 s |
+| Disco de `models/` en uso | 802 MB (`whisper-small` 464, `kokoro` 338) |
+
+- Con el cerebro real (Reviewer, staging, órdenes de solo lectura), desde enviar hasta oír la primera frase: 5.7 a 6.6 s con la sesión ya iniciada y 12 s en la primera orden tras arrancar. Hubo picos sin causa determinada, con poca memoria libre en la PC. Detalle en `tools/qa-analysis/reports/phase6-2026-12-23.md`.
+
+- Comparación (`scripts/voice_eval.py`, 5 frases):
+
+| Modelo | WER medio | Frases exactas | Latencia media |
+| --- | --- | --- | --- |
+| `small` | 0.000 | 5 de 5 | 2.82 s |
+| `small.en` | 0.040 | 4 de 5 | 2.76 s |
+
+- Decisión: se queda `small`. `small.en` no transcribe mejor y su ventaja (0.06 s) no se nota. La carpeta `models/whisper-small-en/` (464 MB) no se usa y se puede borrar.
+
+### D-114 · Grabar una orden silencia también el resumen diario
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-100
+- Decisión: Si el resumen termina mientras el usuario graba o dicta una orden, no se lee en voz alta, ni después. Queda en pantalla y en "View summary".
+
+### D-115 · El micrófono es solo el icono, con ondas al hablar
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-105, D-107
+- Contexto: Al usuario no le gusta el círculo con contorno y relleno sombreado sobre la esfera.
+- Decisión:
+  - Sobre la esfera se ve solo el icono, sin contorno, relleno ni desenfoque, en todos los estados. El núcleo de la esfera 3D deja de ser un disco con borde brillante (Fresnel, D-105) y queda como un resplandor difuso. Una sombra suave detrás del trazo lo mantiene legible sobre las partículas. El área de clic sigue siendo de 56 px.
+  - Mientras se graba, del icono salen ondas con los colores de la esfera (`--jv-primary` y `--jv-secondary`), más grandes y visibles cuanto más fuerte se habla.
+  - ⓧ sigue el mismo estilo: solo el icono.
+  - El anillo de foco se mantiene, solo al navegar con teclado (accesibilidad).
+  - Con `prefers-reduced-motion`, las ondas son un anillo fijo cuya opacidad sigue el volumen.
+
+### D-116 · Los paneles se reparten la altura según su contenido
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-106
+- Contexto: El reparto fijo 3:2 hacía aparecer scroll en un panel aunque al otro le sobrara espacio.
+- Decisión: En pantallas anchas, cada columna reparte la altura según el contenido de sus dos paneles. Si los dos caben, ninguno tiene scroll y la columna se llena en proporción 3:2. Si no caben, solo entonces hay scroll dentro de la lista, y cada panel conserva un mínimo de la columna: 45 % el de arriba y 38 % el de abajo. La página nunca tiene scroll vertical.
+
+### D-117 · Jarvis habla cuando la respuesta completa está lista, y entonces muestra el texto
+2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: reemplazada por D-120 · Precisa: D-107
+- Contexto: El usuario leía la respuesta antes de oírla y el audio llegaba cortado, con pausas largas. Medido en su PC: generar un segundo de voz toma 0.35 s con el dashboard cerrado, 0.80 s con la esfera 3D en pantalla y unos 2.2 s en su prueba, con el cerebro trabajando a la vez. Hablar frase por frase no puede ser continuo.
+- Decisión:
+  - **Respuestas:** se genera todo el audio antes de empezar. Mientras tanto no se muestra el texto: la esfera sigue en "thinking" y el subtítulo dice "Preparing the answer…". Al estar listo, aparece el texto completo y suena sin pausas.
+  - **Textos largos** (más de 600 caracteres, como el resumen diario): empiezan cuando lo ya generado alcanza para que el resto llegue a tiempo, según la velocidad medida en ese momento y con margen. Esperar el audio completo del resumen tomaría minutos.
+  - **Nunca se pierde el texto:** en silencio, sin voz, con un fallo, al pulsar ⓧ o `Esc`, o tras 45 s de espera, se muestra de inmediato.
+  - **Trozos:** el texto se pide en trozos de hasta 400 caracteres cortados al final de una frase, no frase por frase.
+  - **Esfera:** baja a 20 cuadros por segundo mientras piensa o prepara la voz, para dejarle CPU.
+
+### D-118 · Una orden que pide datos frescos espera a que lleguen
+2026-12-23 · Decidió: usuario (pedido tras su prueba de voz), detalles: Claude · Estado: vigente · Precisa: D-048, D-057
+- Contexto: Al preguntar por las noticias con la caché vacía, Jarvis pedía el Refresh y respondía que preguntara después. Los titulares llegaron 18 s más tarde.
+- Decisión: Cuando una orden pide `news_refresh`, `todos_refresh` o `mail_triage`, esa misma orden espera: termina el primer turno del cerebro, corre la lectura y el cerebro responde en un segundo turno con los datos nuevos. El texto del primer turno posterior al pedido no se muestra ni se dice. Hay una sola espera por orden; si la lectura falla, Jarvis lo dice y responde con lo que tenga. Sigue habiendo una orden a la vez (D-048), y cuándo pedir datos frescos no cambia (D-057). El botón Refresh y el resumen diario siguen igual.
+- Motivo: es el mismo resultado que un subagente que lea y avise, sin abrir otra sesión ni gastar más contexto.
+
+### D-119 · El subtítulo desaparece solo y no toca los paneles
+2026-12-23 · Decidió: usuario (pedido), detalles: Claude · Estado: vigente · Precisa: D-107
+- Decisión: La respuesta se desvanece 20 s después de que Jarvis termina de hablar. Sin voz, el tiempo depende del largo: de 20 a 90 s. No desaparece mientras el cursor o el foco están encima. Los errores se quedan hasta la siguiente orden. El subtítulo es más angosto y deja al menos 32 px a cada panel.
+
+### D-120 · Jarvis habla frase por frase y el texto aparece con cada frase
+2026-12-23 · Decidió: usuario (segunda prueba de voz), detalles: Claude · Estado: vigente · Reemplaza a: D-117 · Precisa: D-107
+- Contexto: Con D-117 las noticias tardaron más de 2 minutos en sonar y el límite de 45 s mostró el texto mucho antes. En su PC, 20 s de audio tardaron entre 27 y 75 s. Medido después: un trozo de 400 caracteres usa 1.8 GB de memoria y su primer audio tarda 11 s; frase por frase usa 1.0 GB y tarda de 0.9 a 1.5 s, con la misma velocidad total. El servidor había llegado a 4.2 GB reservados y Windows lo tenía casi todo fuera de la RAM.
+- Decisión:
+  - **Voz:** se genera y suena frase por frase, en una cola. Empieza con la primera frase lista; si la generación va lenta, junta algo de ventaja, pero no espera más de 4 s. Hay una pausa corta entre frases y una más larga entre párrafos. La velocidad por defecto baja de 1.0 a 0.9.
+  - **Texto:** cada frase aparece cuando empieza a sonar. La actual se ve clara y las anteriores quedan en gris, como la letra de una canción. Todo se desvanece según D-119.
+  - **Nunca aparece el texto antes que la voz**, salvo en silencio, sin voz, con un fallo o al detenerla. Ya no hay límite de 45 s: si la voz tarda, un botón ofrece mostrar el texto.
+  - **Esfera:** sigue a 20 cuadros por segundo mientras piensa o prepara la voz (de D-117).
+
+### D-121 · Mientras trabaja, Jarvis lo dice, suena y muestra qué hace
+2026-12-23 · Decidió: usuario · Estado: vigente
+- Decisión:
+  - **Frase de espera:** si la respuesta no llega enseguida, Jarvis dice algo corto según lo que consulta ("Let me check your calendar."). Son frases fijas, preparadas de antemano.
+  - **Sonido de espera:** después, notas sueltas y suaves con silencio entre ellas, hasta que Jarvis habla (el usuario pidió algo más suave que el primer sonido, dos tonos continuos). Solo en órdenes y en el resumen diario, nunca con los botones Refresh. "Mute" lo apaga.
+  - **Etiqueta bajo la esfera:** dice en palabras simples qué hace: pensar, consultar algo concreto o preparar la respuesta. El servidor informa el paso en las lecturas de una orden y del resumen.
+
+### D-122 · Jarvis interpreta los datos; el resumen baja a 150–220 palabras
+2026-12-23 · Decidió: usuario · Estado: vigente · Precisa: D-095
+- Decisión: Jarvis no lee listas campo por campo: agrupa, cuenta, relaciona, prioriza y dice por dónde empezar ("Three tasks are overdue: A, B and C. Two of them belong to the same project."). Nunca inventa nada que no esté en los datos. El resumen diario pasa de 300–450 a 150–220 palabras (de 1 a 1.5 minutos), con las mismas cinco secciones en orden. El detalle completo sigue en "View summary".
+
+### D-123 · La voz usa menos memoria y sigue en el procesador
+2026-12-23 · Decidió: Claude (mediciones en esta PC) · Estado: vigente · Precisa: D-104, D-113
+- Contexto: El servidor reservaba de 3.3 a 4.2 GB en una PC de 16 GB con poca memoria libre y el disco al 99 %.
+- Medido:
+
+| Qué | Memoria reservada | Velocidad |
+| --- | --- | --- |
+| Whisper `small`, como estaba | 2.7 GB | 3.0 a 3.4 s por orden |
+| Whisper `small`, con `CT2_USE_MKL=0` | 0.7 GB | 3.2 a 3.8 s; WER 0 en 5 de 5 frases |
+| Kokoro devolviendo la memoria de cada frase | 0.76 GB en lugar de 0.99 | igual |
+
+- Decisión: MKL apagado en CTranslate2 y sesión de Kokoro que devuelve la memoria tras cada frase.
+- Tarjeta gráfica (RTX 3050), descartada por ahora: con DirectML funciona tras adaptar el modelo, pero cada largo de frase nuevo se vuelve a preparar y tarda casi lo mismo que el procesador (de 1.6 a 2.1 s contra 1.8 a 2.4 s). CUDA no se probó: son 862 MB de descarga.

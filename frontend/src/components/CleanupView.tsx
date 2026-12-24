@@ -12,11 +12,9 @@ import {
   type CleanupRun,
 } from "../mail/model";
 import { useApi, useDashboard } from "../state/contexts";
+import { Button } from "../ui/Button";
 
 const PAGE_SIZE = 50;
-
-const BUTTON =
-  "rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50";
 
 const FILTERS: readonly { action: CleanupAction; label: string }[] = [
   { action: "trash", label: "Trash" },
@@ -96,50 +94,46 @@ function CategoryRow({ run, busy, error, reviewing, onAction, onReview, children
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2 rounded-xl border border-white/10 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="text-sm font-semibold text-slate-100">
+        <h3 id={headingId} className="font-display text-sm font-semibold text-slate-100">
           {name}
         </h3>
         <div className="flex flex-wrap gap-2">
           {run.status === "none" && (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction("simulate")}>
+            <Button disabled={busy} onClick={() => onAction("simulate")}>
               Simulate
-            </button>
+            </Button>
           )}
           {(run.status === "paused" || run.status === "failed") && (
-            <button
-              type="button"
-              className={BUTTON}
+            <Button
               disabled={busy}
               onClick={() => onAction("resume")}
             >
               Resume
-            </button>
+            </Button>
           )}
           {run.status === "simulated" && (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction("approve")}>
+            <Button variant="primary" disabled={busy} onClick={() => onAction("approve")}>
               Approve
-            </button>
+            </Button>
           )}
           {run.status === "approved" && (
-            <button type="button" className={BUTTON} disabled={busy} onClick={() => onAction("execute")}>
+            <Button variant="primary" disabled={busy} onClick={() => onAction("execute")}>
               Execute
-            </button>
+            </Button>
           )}
           {hasMessages && (
-            <button type="button" className={BUTTON} aria-expanded={reviewing} onClick={onReview}>
+            <Button aria-expanded={reviewing} onClick={onReview}>
               Review
-            </button>
+            </Button>
           )}
           {undoable.map((batch) => (
-            <button
+            <Button
               key={batch.batch_id}
-              type="button"
-              className={BUTTON}
               disabled={busy}
               onClick={() => onAction("undo", batch.batch_id)}
             >
               Undo batch
-            </button>
+            </Button>
           ))}
         </div>
       </div>
@@ -214,28 +208,24 @@ function CategoryMessages({ category, editable, refreshKey, onChanged }: Message
     <div className="flex flex-col gap-2">
       <div role="group" aria-label="Filter the messages" className="flex flex-wrap gap-2">
         {FILTERS.map((filter) => (
-          <button
+          <Button
             key={filter.action}
-            type="button"
             aria-pressed={action === filter.action}
-            className={BUTTON}
             onClick={() => {
               setAction(filter.action);
               setOffset(0);
             }}
           >
             {filter.label}
-          </button>
+          </Button>
         ))}
         {editable && (
-          <button
-            type="button"
-            className={BUTTON}
+          <Button
             disabled={busy || notExcluded.length === 0}
             onClick={() => void change(notExcluded, true)}
           >
             Exclude all on page
-          </button>
+          </Button>
         )}
       </div>
       {error !== null && (
@@ -265,20 +255,19 @@ function CategoryMessages({ category, editable, refreshKey, onChanged }: Message
       </ul>
       {total > 0 && (
         <nav aria-label="Pages" className="flex items-center justify-between gap-2 text-xs text-slate-400">
-          <button type="button" className={BUTTON} disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+          <Button variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
             Previous
-          </button>
+          </Button>
           <span>
             {offset + 1}–{last} of {total}
           </span>
-          <button
-            type="button"
-            className={BUTTON}
+          <Button
+            variant="ghost"
             disabled={offset + PAGE_SIZE >= total}
             onClick={() => setOffset(offset + PAGE_SIZE)}
           >
             Next
-          </button>
+          </Button>
         </nav>
       )}
     </div>
@@ -391,15 +380,17 @@ export function CleanupView({ onClose }: CleanupViewProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="cleanup-title"
-      className="fixed inset-0 z-50 flex flex-col gap-4 overflow-y-auto bg-slate-950/95 p-6 text-slate-100 backdrop-blur-md"
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/95 p-6 text-slate-100 backdrop-blur-md"
     >
+      {/* Centred, at most 4xl wide (D-108). */}
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="cleanup-title" tabIndex={-1} className="text-xl font-semibold tracking-tight focus:outline-none">
+        <h2 id="cleanup-title" tabIndex={-1} className="font-display text-xl font-semibold tracking-tight focus:outline-none">
           Inbox cleanup
         </h2>
-        <button type="button" className={BUTTON} onClick={onClose}>
+        <Button onClick={onClose}>
           Close
-        </button>
+        </Button>
       </header>
 
       <p className="text-sm text-slate-300">
@@ -414,7 +405,7 @@ export function CleanupView({ onClose }: CleanupViewProps) {
           Production: mail is not released yet. You can simulate, but executions are refused (D-028).
         </p>
       )}
-      <div aria-live="polite" className="text-sm text-sky-200">
+      <div aria-live="polite" className="text-sm text-accent">
         {progressLines.map((line) => (
           <p key={line}>{line}</p>
         ))}
@@ -448,6 +439,7 @@ export function CleanupView({ onClose }: CleanupViewProps) {
             </CategoryRow>
           );
         })}
+      </div>
     </div>
   );
 }

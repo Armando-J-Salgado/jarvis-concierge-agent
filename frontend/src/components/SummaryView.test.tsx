@@ -236,3 +236,41 @@ describe("SummaryView: keyboard and focus", () => {
     expect(document.activeElement?.id).toBe("summary-title");
   });
 });
+
+describe("SummaryView: readable states and layout (D-108)", () => {
+  function todosWith(statuses: string[]): SummaryData {
+    const items = statuses.map((status, index) => ({ name: `Task ${index}`, project: null, status }));
+    return summaryWith({ ...DONE, sections: { ...DONE.sections, todos: { items, total: items.length, stale: false, stale_reason: null } } });
+  }
+
+  it("shows the state of each TO-DO as a label, never the raw value", () => {
+    renderView(todosWith(["in_progress", "pending", "finished"]));
+
+    expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(screen.getByText("Finished")).toBeTruthy();
+    expect(screen.queryByText("in_progress")).toBeNull();
+    expect(screen.queryByText("pending")).toBeNull();
+    expect(screen.queryByText("finished")).toBeNull();
+  });
+
+  it("shows no label for a state it does not know", () => {
+    renderView(todosWith(["archived"]));
+
+    expect(screen.getByText("Task 0")).toBeTruthy();
+    expect(screen.queryByText("archived")).toBeNull();
+  });
+
+  it("centres the content at most 5xl wide and runs the sections in two columns from lg", () => {
+    renderView(summaryWith(DONE));
+
+    const dialog = screen.getByRole("dialog", { name: "Summary" });
+    expect(dialog.querySelector(".max-w-5xl")).not.toBeNull();
+    const columns = dialog.querySelector(".columns-1");
+    expect(columns?.className).toContain("lg:columns-2");
+    const sections = within(dialog).getAllByRole("region");
+    for (const section of sections) {
+      expect(section.className).toContain("break-inside-avoid");
+    }
+  });
+});

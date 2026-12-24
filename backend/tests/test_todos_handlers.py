@@ -6,7 +6,7 @@ They answer from the cache, queue the same changes as the dashboard, and only sc
 import sqlite3
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from support_actions import FakeClock, open_store
@@ -21,13 +21,19 @@ from support_todos import (
     todo_row,
 )
 
+from jarvis.brain.local_tools import ReadFailedError
 from jarvis.store.repositories import ObservedResourcesRepository, QueueRepository
 from jarvis.todos.handlers import todo_handlers
-from jarvis.todos.service import WritesBlockedError
+from jarvis.todos.service import RefreshOutcome, TodosService, WritesBlockedError
 from jarvis.tools.model import ToolCall
 from jarvis.tools.names import NOTION_PREFIX
 
 Handler = Callable[[dict[str, Any]], Awaitable[Any]]
+ReadWork = Callable[[], Awaitable[object]]
+
+
+def _no_defer(key: str, work: ReadWork, *, cancellable: bool) -> str:
+    raise AssertionError("this test does not ask for a read")
 
 
 @pytest.fixture
@@ -46,7 +52,7 @@ async def _harness_with_one_todo(conn: sqlite3.Connection) -> tuple[Harness, dic
     )
     await harness.service.refresh()
     harness.exact.batches.clear()
-    handlers = todo_handlers(harness.service)
+    handlers = todo_handlers(harness.service, _no_defer)
     return harness, handlers
 
 
@@ -63,7 +69,7 @@ async def test_todos_list_answers_from_the_cache_without_calling_notion(
 
 async def test_todos_list_says_so_when_there_is_no_cache(conn: sqlite3.Connection) -> None:
     harness = Harness(conn, FakeClock())
-    handlers = todo_handlers(harness.service)
+    handlers = todo_handlers(harness.service, _no_defer)
 
     result = await handlers["todos_list"]({})
 
@@ -90,17 +96,45 @@ async def test_todo_set_status_with_a_bad_argument_raises(conn: sqlite3.Connecti
         await handlers["todo_set_status"]({"todo_id": 7, "status": "finished"})
 
 
-async def test_todos_refresh_only_schedules_and_never_waits_for_the_read(
+async def test_todos_refresh_asks_the_order_to_wait_and_runs_nothing_now(
     conn: sqlite3.Connection,
 ) -> None:
-    harness, handlers = await _harness_with_one_todo(conn)
-    harness.scheduled.clear()
+    harness, _ = await _harness_with_one_todo(conn)
+    asked: list[tuple[str, ReadWork, bool]] = []
+
+    def defer(key: str, work: ReadWork, *, cancellable: bool) -> str:
+        asked.append((key, work, cancellable))
+        return "started"
+
+    handlers = todo_handlers(harness.service, defer)
 
     result = await handlers["todos_refresh"]({})
 
-    assert result == {"text": "refresh scheduled"}
-    assert harness.scheduled == ["refresh"]
+    assert result == {"text": "started"}
+    assert [(key, cancellable) for key, _, cancellable in asked] == [("todos_refresh", True)]
+    assert harness.scheduled == []
     assert harness.exact.batches == []
+    await asked[0][1]()
+    assert len(harness.exact.batches) == 1
+
+
+class _RefreshThatFails:
+    async def refresh(self) -> RefreshOutcome:
+        return RefreshOutcome(ok=False, reason="failed")
+
+
+async def test_a_todos_refresh_that_reads_nothing_is_a_failed_read() -> None:
+    asked: list[ReadWork] = []
+
+    def defer(key: str, work: ReadWork, *, cancellable: bool) -> str:
+        asked.append(work)
+        return "started"
+
+    handlers = todo_handlers(cast(TodosService, _RefreshThatFails()), defer)
+    await handlers["todos_refresh"]({})
+
+    with pytest.raises(ReadFailedError):
+        await asked[0]()
 
 
 def _notion_update(page: str) -> ToolCall:
@@ -150,7 +184,7 @@ async def test_todo_set_status_in_production_without_release_queues_nothing(
     conn: sqlite3.Connection,
 ) -> None:
     harness = Harness(conn, FakeClock(), writes_allowed=False, respond=notion_script([]))
-    handlers = todo_handlers(harness.service)
+    handlers = todo_handlers(harness.service, _no_defer)
 
     with pytest.raises(WritesBlockedError):
         await handlers["todo_set_status"]({"todo_id": todo_id(1), "status": "finished"})

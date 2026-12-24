@@ -38,6 +38,7 @@ from jarvis.api.security import (
 from jarvis.api.state import Services
 from jarvis.api.static import dashboard_router, mount_assets
 from jarvis.api.tickets import TicketStore
+from jarvis.api.voice_routes import voice_router
 from jarvis.api.ws import router as ws_router
 from jarvis.brain.base import Brain, BrainRequest, Error, ExactBatchBrain, ExactResult, QuotaInfo
 from jarvis.brain.fake import FakeBrain
@@ -54,7 +55,16 @@ from jarvis.dates.photos import EventPhotos
 from jarvis.dates.proposals import event_handlers
 from jarvis.dates.service import DatesService
 from jarvis.events.bus import EventBus
-from jarvis.events.schema import Clock, QuotaEvent, TextEvent, TextPayload, utc_now
+from jarvis.events.schema import (
+    Clock,
+    QuotaEvent,
+    StatusEvent,
+    StatusPayload,
+    Step,
+    TextEvent,
+    TextPayload,
+    utc_now,
+)
 from jarvis.mail.answers import QuestionAnswers
 from jarvis.mail.classify import BatchClassifier
 from jarvis.mail.cleanup import CleanupService
@@ -85,6 +95,8 @@ from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Capability, Context, FilterContext, ToolCall
 from jarvis.tools.provenance import Provenance
+from jarvis.voice.factory import make_loader
+from jarvis.voice.service import EngineLoader, VoiceService
 
 DB_FILE_NAME = "jarvis.db"
 INVALID_REQUEST = "the request is not valid"
@@ -100,12 +112,13 @@ def create_app(
     *,
     brain_factory: BrainFactory | None = None,
     clock: Clock | None = None,
+    voice_loader: EngineLoader | None = None,
 ) -> FastAPI:
     now: Clock = clock if clock is not None else utc_now
     app = FastAPI(
         title="Jarvis",
         version=__version__,
-        lifespan=_lifespan(settings, brain_factory, now),
+        lifespan=_lifespan(settings, brain_factory, now, voice_loader),
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -122,6 +135,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
     app.include_router(public)
     app.include_router(protected)
+    app.include_router(voice_router)
     app.include_router(ws_router)
     app.include_router(dashboard_router(settings))
     mount_assets(app, settings)
@@ -135,7 +149,10 @@ def create_app(
 
 
 def _lifespan(
-    settings: Settings, brain_factory: BrainFactory | None, now: Clock
+    settings: Settings,
+    brain_factory: BrainFactory | None,
+    now: Clock,
+    voice_loader: EngineLoader | None,
 ) -> LifespanFactory:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -145,9 +162,12 @@ def _lifespan(
             migrate(conn)
             token = generate_token()
             write_token_file(token_path(settings.data_dir), token)
-            services, brain = _build(settings, conn, profile, brain_factory, now, token)
+            services, brain = _build(
+                settings, conn, profile, brain_factory, now, token, voice_loader
+            )
             app.state.services = services
             worker = asyncio.create_task(services.queue.run())
+            voice_load = services.voice.start()
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
                 services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
@@ -160,6 +180,9 @@ def _lifespan(
                 with suppress(asyncio.CancelledError):
                     await worker
                 await _sync_on_close(services.todos)
+                voice_load.cancel()
+                with suppress(asyncio.CancelledError):
+                    await voice_load
                 await brain.aclose()
         finally:
             conn.close()
@@ -182,6 +205,7 @@ def _build(
     brain_factory: BrainFactory | None,
     now: Clock,
     token: str,
+    voice_loader: EngineLoader | None = None,
 ) -> tuple[Services, Brain]:
     bus = EventBus()
     repo = ActionsRepository(conn)
@@ -242,6 +266,10 @@ def _build(
 
     def schedule_job(work: Callable[[], Awaitable[object]]) -> None:
         queue.enqueue_job(work)
+
+    def defer_read(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+        """A read a local tool asks for: the order in progress waits for it (D-118)."""
+        return queue.defer_read(key, work, cancellable=cancellable)
 
     def after_settled(record: ActionRecord) -> None:
         """An accepted or undone Notion action changes the TO-DOs: a Refresh follows (D-057)."""
@@ -384,6 +412,16 @@ def _build(
             )
         )
 
+    def progress(step: Step) -> None:
+        """The part of the daily summary that starts now (D-121): the status names it."""
+        bus.publish(
+            StatusEvent(
+                command_id=current_command_id(),
+                ts=now(),
+                payload=StatusPayload(state="acting", position=None, step=step),
+            )
+        )
+
     def pending_questions() -> int:
         return sum(
             1 for record in repo.list_by_status("pending") if record.action_type == "question"
@@ -402,12 +440,13 @@ def _build(
         clock=now,
         quota=lambda: _quota_json(bus.last_quota),
         pending_questions=pending_questions,
+        progress=progress,
     )
     local_handlers: LocalHandlers = {
-        **todo_handlers(todos),
+        **todo_handlers(todos, defer_read),
         **project_handlers(projects, schedule_job),
-        **news_handlers(news, schedule_job),
-        **mail_handlers(mail, classifier, schedule_job),
+        **news_handlers(news, defer_read),
+        **mail_handlers(mail, classifier, defer_read),
         **mail_rule_handlers(rule_proposals),
         **event_handlers(registry),
         **summary_handlers(summary, schedule_job),
@@ -496,6 +535,10 @@ def _build(
         answers=answers,
         cleanup=cleanup,
         summary=summary,
+        voice=VoiceService(
+            profile.voice,
+            voice_loader if voice_loader is not None else make_loader(settings, profile.voice),
+        ),
     )
     return services, brain
 

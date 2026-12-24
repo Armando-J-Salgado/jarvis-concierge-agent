@@ -74,20 +74,6 @@ export function parseTodosData(raw: unknown): TodosData {
   };
 }
 
-/** "HH:MM" in the local zone of the PC, or null when there is no valid time. */
-export function formatUpdatedAt(iso: string | null): string | null {
-  if (iso === null) {
-    return null;
-  }
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
-
 /** The counter text of the sync control. */
 export function changesText(count: number): string {
   return `${count} ${count === 1 ? "change" : "changes"} to sync`;

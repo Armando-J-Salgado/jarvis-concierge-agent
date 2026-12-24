@@ -15,7 +15,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from claude_agent_sdk import McpSdkServerConfig, SdkMcpTool, create_sdk_mcp_server, tool
 
@@ -24,6 +24,25 @@ from jarvis.tools.names import LOCAL_SERVER_NAME
 
 LocalHandler = Callable[[dict[str, Any]], Awaitable[Any]]
 LocalHandlers = Mapping[str, LocalHandler]
+
+
+class ReadFailedError(Exception):
+    """A read a tool asked for ran and did not get its data. Its message is never shown."""
+
+
+class ReadDefer(Protocol):
+    """Asks the order in progress to wait for a read (D-118). It returns the text the tool answers
+    with. ``cancellable`` says whether the read can be cut short without leaving a write half done.
+    """
+
+    def __call__(
+        self,
+        key: str,
+        work: Callable[[], Awaitable[object]],
+        *,
+        cancellable: bool,
+    ) -> str: ...
+
 
 _OBJECT_SCHEMA: dict[str, Any] = {"type": "object", "properties": {}}
 
@@ -57,7 +76,8 @@ _SPECS: tuple[_Spec, ...] = (
     ),
     _Spec(
         "todos_refresh",
-        "Ask for a fresh read of the TO-DOs from Notion.",
+        "Ask for a fresh read of the TO-DOs from Notion. The read runs now, and you are asked "
+        "again with the data: when you call it, end your turn without answering.",
         _OBJECT_SCHEMA,
     ),
     _Spec(
@@ -126,8 +146,8 @@ _SPECS: tuple[_Spec, ...] = (
     ),
     _Spec(
         "news_refresh",
-        "Ask for a fresh search of every news topic. It is scheduled after this order; the panel "
-        "updates when it is done.",
+        "Ask for a fresh search of every news topic. The search runs now, and you are asked again "
+        "with the headlines: when you call it, end your turn without answering.",
         _OBJECT_SCHEMA,
     ),
     _Spec(
@@ -138,8 +158,9 @@ _SPECS: tuple[_Spec, ...] = (
     ),
     _Spec(
         "mail_triage",
-        "Ask for a triage of the new unread mail. It is scheduled after this order; the panel "
-        "updates when it is done. Pass days only when there is no earlier triage.",
+        "Ask for a triage of the new unread mail. The triage runs now, and you are asked again "
+        "with its result: when you call it, end your turn without answering. Pass days only when "
+        "there is no earlier triage.",
         {
             "type": "object",
             "properties": {

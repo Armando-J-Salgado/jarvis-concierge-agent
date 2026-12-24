@@ -15,6 +15,8 @@ ENV_VARS = (
     "JARVIS_SESSION_IDLE_MINUTES",
     "ANTHROPIC_API_KEY",
     "CLAUDE_CONFIG_DIR",
+    "JARVIS_VOICE",
+    "JARVIS_MODELS_DIR",
 )
 
 
@@ -133,3 +135,29 @@ def test_sdk_brain_rejects_missing_claude_config_dir(
 
     with pytest.raises(ConfigError, match=r"CLAUDE_CONFIG_DIR|claude"):
         load_settings()
+
+
+def test_voice_defaults_to_real_and_models_under_the_repo() -> None:
+    settings = Settings()
+
+    assert settings.voice == "real"
+    assert settings.models_dir == REPO_ROOT / "models"
+
+
+def test_voice_and_models_dir_come_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("JARVIS_VOICE", "fake")
+    monkeypatch.setenv("JARVIS_MODELS_DIR", str(tmp_path))
+
+    settings = Settings()
+
+    assert settings.voice == "fake"
+    assert settings.models_dir == tmp_path
+
+
+def test_an_unknown_voice_mode_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JARVIS_VOICE", "cloud")
+
+    with pytest.raises(ValidationError):
+        Settings()
