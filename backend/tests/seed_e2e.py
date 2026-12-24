@@ -376,8 +376,17 @@ def write_mail(directory: Path, config_dir: Path) -> None:
             "profile": "staging",
             "steps": [
                 {"tool": {"name": LOCAL_PREFIX + "mail_triage", "input": {"days": MAIL_DAYS}}},
-                {"text": "Listo, revisé tu correo."},
             ],
+        },
+    )
+    # The order waits for the triage, and its second turn gives the answer (D-118).
+    write_cassette(
+        directory,
+        "mail_order_answer.yaml",
+        {
+            "match": {"regex": "reads of this order have ended: mail_triage finished"},
+            "profile": "staging",
+            "steps": [{"text": "Listo, revisé tu correo."}],
         },
     )
     write_cassette(
