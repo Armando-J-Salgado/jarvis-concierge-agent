@@ -26,7 +26,7 @@ class DecodedClip implements Clip {
   ) {}
 }
 
-/** The soft sound while Jarvis works (D-121): slow single notes, made in `waitingSound.ts`, no file. */
+/** The soft sound while Jarvis works (D-121, D-124): three quick notes and a rest, made in `waitingSound.ts`, no file. */
 export interface Pulse {
   /** Starts it (its notes start slowly by themselves). Does nothing when it already plays. */
   start(): void;

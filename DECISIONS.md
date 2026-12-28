@@ -773,7 +773,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
   - **Esfera:** sigue a 20 cuadros por segundo mientras piensa o prepara la voz (de D-117).
 
 ### D-121 · Mientras trabaja, Jarvis lo dice, suena y muestra qué hace
-2026-12-23 · Decidió: usuario · Estado: vigente
+2026-12-23 · Decidió: usuario · Estado: vigente (el sonido cambia en D-124)
 - Decisión:
   - **Frase de espera:** si la respuesta no llega enseguida, Jarvis dice algo corto según lo que consulta ("Let me check your calendar."). Son frases fijas, preparadas de antemano.
   - **Sonido de espera:** después, notas sueltas y suaves con silencio entre ellas, hasta que Jarvis habla (el usuario pidió algo más suave que el primer sonido, dos tonos continuos). Solo en órdenes y en el resumen diario, nunca con los botones Refresh. "Mute" lo apaga.
@@ -796,3 +796,8 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 
 - Decisión: MKL apagado en CTranslate2 y sesión de Kokoro que devuelve la memoria tras cada frase.
 - Tarjeta gráfica (RTX 3050), descartada por ahora: con DirectML funciona tras adaptar el modelo, pero cada largo de frase nuevo se vuelve a preparar y tarda casi lo mismo que el procesador (de 1.6 a 2.1 s contra 1.8 a 2.4 s). CUDA no se probó: son 862 MB de descarga.
+
+### D-124 · El sonido de espera es un ritmo de tres notas
+2026-12-28 · Decidió: usuario (comparó cinco opciones) · Estado: vigente · Precisa: D-121
+- Contexto: El primer sonido (dos tonos continuos) molestaba por fuerte. El segundo (notas sueltas cada 3 s) era demasiado lento y no daba la sensación de que algo está cargando.
+- Decisión: tres notas cortas que suben y una pausa breve, como los puntos de "escribiendo…", en un bucle de 1.17 s y unos 6 dB por debajo del primer sonido. No cambia cuándo suena ni que "Mute" lo apaga.
