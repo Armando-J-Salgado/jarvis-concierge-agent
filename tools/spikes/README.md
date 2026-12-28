@@ -42,3 +42,21 @@ Paquetes: `kokoro-onnx` 0.6.1 (README del paquete: modelos v1.0), `faster-whispe
 **`av<19`:** `faster-whisper` 1.2.1 llama `av.open(..., metadata_errors=...)`, argumento que PyAV quitó en la versión 19. Las versiones 14.3 y 14.4 no tienen wheel para Windows y Python 3.12 (compilan y piden Visual Studio). Con `<19` uv resuelve 18.x, que sí tiene wheel.
 
 **Estado:** terminado. Resultado y conclusiones en `DECISIONS.md` (D-035).
+
+## wake/ — spike de la palabra de activación (plan 6B, D-125)
+
+Corre los modelos de openWakeWord con `onnxruntime`, sin instalar `openwakeword`. Todo se corre desde `backend/` y usa su entorno. No se guarda audio: solo puntuaciones, en `results/wake_trial_*.json`.
+
+| Archivo | Para qué |
+| --- | --- |
+| `detector.py` | El detector: bloques de 80 ms a 16 kHz, una puntuación de 0 a 1 por bloque |
+| `synthetic.py` | Lo comprueba con voces de Kokoro: `uv run python ../tools/spikes/wake/synthetic.py` |
+| `trial.py` | La prueba con la voz del usuario: `uv run python ../tools/spikes/wake/trial.py` y abrir `http://127.0.0.1:8770/` (`--fast` acorta las pruebas) |
+
+Modelos en `models/wake/`, desde `https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/`. Licencia CC BY-NC-SA 4.0, solo uso no comercial.
+
+| Archivo | Bytes | SHA-256 |
+| --- | --- | --- |
+| `melspectrogram.onnx` | 1 087 958 | `ba2b0e0f8b7b875369a2c89cb13360ff53bac436f2895cced9f479fa65eb176f` |
+| `embedding_model.onnx` | 1 326 578 | `70d164290c1d095d1d4ee149bc5e00543250a7316b59f31d056cff7bd3075c1f` |
+| `hey_jarvis_v0.1.onnx` | 1 271 370 | `94a13cfe60075b132f6a472e7e462e8123ee70861bc3fb58434a73712ee0d2cb` |

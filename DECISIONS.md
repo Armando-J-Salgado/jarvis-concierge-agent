@@ -801,3 +801,32 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-28 · Decidió: usuario (comparó cinco opciones) · Estado: vigente · Precisa: D-121
 - Contexto: El primer sonido (dos tonos continuos) molestaba por fuerte. El segundo (notas sueltas cada 3 s) era demasiado lento y no daba la sensación de que algo está cargando.
 - Decisión: tres notas cortas que suben y una pausa breve, como los puntos de "escribiendo…", en un bucle de 1.17 s y unos 6 dB por debajo del primer sonido. No cambia cuándo suena ni que "Mute" lo apaga.
+
+### D-125 · Palabra de activación: "Hey Jarvis", cambiable
+2026-12-28 · Decidió: usuario · Estado: vigente
+- Decisión: se hace antes de la fase 7. La frase es "Hey Jarvis", con un diseño que permita cambiarla. Funciona solo con el dashboard abierto. Al terminar la respuesta, Jarvis escucha unos segundos más sin repetir la frase. Interruptor apagado por defecto e indicador visible.
+
+### D-126 · La escucha usa el micrófono sin filtros y un umbral de 0.8
+2026-12-28 · Decidió: Claude (medido con la voz del usuario) · Estado: vigente · Precisa: D-125
+- Contexto: prueba inicial del plan 6B con los modelos de openWakeWord, en esta PC y con parlantes.
+- Medido:
+
+| Qué | Resultado |
+| --- | --- |
+| La frase, con cancelación de eco y supresión de ruido | 20 de 20 (0.884 la más baja) |
+| Encima de la voz de Jarvis, con los dos filtros | 5 de 10 y 8 de 10 con umbral 0.5; 3 y 6 con 0.8 |
+| Encima, solo con cancelación de eco | 7 de 10 |
+| Encima, sin filtros | 9 de 10, con 0.5 y con 0.8 |
+| Jarvis solo, 5 min con filtros y 1 min sin ellos | ninguna activación; máximo 0.014 y 0.159 |
+| Ambiente, 30 min de audio con filtros | una activación (0.994); el usuario confirma que alguien dijo la frase |
+| Pestaña oculta, unos 20 min | sin huecos mayores de 0.2 s |
+| Audio perdido con un `AudioContext` a 16 kHz | del 15 % al 34 % |
+| Audio perdido a la frecuencia del equipo (48 kHz) | nada |
+| Procesador | de 6.6 % a 7.9 % de un núcleo, por encima del 5 % previsto |
+| "Hey Travis" con voces sintéticas | hasta 0.77 |
+
+- Decisión:
+  - **Micrófono:** sin cancelación de eco, supresión de ruido ni ganancia automática mientras el interruptor está encendido. Con la cancelación, las dos primeras frases de cada tanda puntuaron casi 0.
+  - **Umbral:** 0.8, configurable.
+  - **Frecuencia:** se captura a la del equipo y se remuestrea a 16 kHz en la página.
+- Pendiente: 30 min de ambiente sin filtros, y bajar el procesador del 5 % de un núcleo.

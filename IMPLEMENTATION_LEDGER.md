@@ -3,16 +3,19 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: ninguna · Última fase cerrada: 6 — Voz y esfera (PR #71 a `master`, 2026-12-28; reporte en `tools/qa-analysis/reports/phase6-2026-12-23.md`)
+Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de-activacion.md`, aprobado el 2026-12-28) · Última fase cerrada: 6 — Voz y esfera (PR #71 a `master`, 2026-12-28; reporte en `tools/qa-analysis/reports/phase6-2026-12-23.md`)
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
+| 1 · Prueba inicial con la voz del usuario | en curso | Orchestrator | `feature/palabra-activacion` | — | 2026-12-28 | La frase, 20 de 20; encima de la voz de Jarvis, 9 de 10 sin los filtros del navegador (D-126). Falta repetir 30 min de ambiente con esa configuración |
+| 2 · Escucha en el servidor | pendiente | Coder | — | — | 2026-12-28 | |
+| 3 · Palabra de activación en el dashboard | pendiente | Coder | — | — | 2026-12-28 | |
+| 4 · Cierre | pendiente | Orchestrator + Reviewer | — | — | 2026-12-28 | |
 
 Cuota al 2026-12-28 14:58: 5 h 3 % · semanal 0 %.
 
 ## Bloqueos y dudas abiertas
 
-- Palabra de activación (después de la fase 6, decidido por el usuario el 2026-12-23): el usuario podría cambiarle el nombre a Jarvis, así que el diseño debe permitir otra frase. Candidatos: openWakeWord (modelo "hey jarvis" listo, solo uso no comercial) o un detector de vocabulario abierto. Interruptor apagado por defecto e indicador visible.
 - Límites aceptados de la voz (fase 6):
   - mientras transcribe no se puede cancelar;
   - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.
