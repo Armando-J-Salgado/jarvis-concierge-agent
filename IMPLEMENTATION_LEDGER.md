@@ -3,16 +3,19 @@
 > Avance real de la fase activa. Solo lo escribe el Orchestrator, en cada cambio de estado (D-022).
 > Estados: `pendiente` · `en curso` · `en revisión` · `terminada`.
 
-Fase activa: ninguna · Última fase cerrada: 6 — Voz y esfera (PR #71 a `master`, 2026-12-28; reporte en `tools/qa-analysis/reports/phase6-2026-12-23.md`)
+Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de-activacion.md`, aprobado el 2026-12-28) · Última fase cerrada: 6 — Voz y esfera (PR #71 a `master`, 2026-12-28; reporte en `tools/qa-analysis/reports/phase6-2026-12-23.md`)
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
+| 1 · Prueba inicial con la voz del usuario | en curso | Orchestrator | `feature/palabra-activacion` | — | 2026-12-28 | Detector comprobado con voces sintéticas (0.996 o más con la frase; "Hey Travis" llega a 0.77, así que el umbral debe subir). Falta que el usuario haga la prueba en `tools/spikes/wake/trial.py` |
+| 2 · Escucha en el servidor | pendiente | Coder | — | — | 2026-12-28 | |
+| 3 · Palabra de activación en el dashboard | pendiente | Coder | — | — | 2026-12-28 | |
+| 4 · Cierre | pendiente | Orchestrator + Reviewer | — | — | 2026-12-28 | |
 
 Cuota al 2026-12-28 14:58: 5 h 3 % · semanal 0 %.
 
 ## Bloqueos y dudas abiertas
 
-- Palabra de activación (D-125): plan propuesto en `docs/Plans/PHASE_6B_palabra-de-activacion.md`, espera la aprobación del usuario. Va antes de la fase 7.
 - Límites aceptados de la voz (fase 6):
   - mientras transcribe no se puede cancelar;
   - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.

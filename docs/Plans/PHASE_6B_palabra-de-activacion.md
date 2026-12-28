@@ -1,6 +1,6 @@
 # Palabra de activación · Plan de implementación
 
-Fecha: 2026-12-28 · Estado: propuesto, espera la aprobación del usuario · Va entre la fase 6 y la fase 7 · Decisiones: D-125 (del usuario) y las propuestas de § 3
+Fecha: 2026-12-28 · Estado: aprobado por el usuario (2026-12-28) · Va entre la fase 6 y la fase 7 · Decisiones: D-125 (del usuario) y las propuestas de § 3
 
 **Objetivo:** decir "Hey Jarvis", soltar la orden y oír la respuesta sin tocar la PC.
 

@@ -1,0 +1,54 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Prueba de "Hey Jarvis"</title>
+<style>
+body{background:#0b1020;color:#e2e8f0;font:16px/1.55 system-ui;max-width:42rem;margin:2rem auto;padding:0 1rem}
+h1{margin-bottom:.2rem}p{margin:.4rem 0}small,.dim{color:#a3b1c6}
+#stage{margin:1.2rem 0;padding:1.4rem;border-radius:14px;background:#151c30;text-align:center;min-height:7.5rem}
+#big{font-size:1.9rem;font-weight:600;margin:.2rem 0}#stage.say{background:#13403a}
+#meter{height:6px;border-radius:3px;background:#263149;margin-top:1rem;overflow:hidden}#meter i{display:block;height:100%;width:0;background:#34d399}
+section{border:1px solid #334155;border-radius:14px;padding:.9rem 1.1rem;margin:.8rem 0}section h2{font-size:1.05rem;margin:0}
+button{margin-top:.6rem;padding:.55rem 1.1rem;border-radius:10px;border:1px solid #34d399;background:#13302c;color:inherit;font:inherit;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}button:focus-visible{outline:2px solid #34d399;outline-offset:2px}
+#stop{border-color:#64748b;background:#1e293b}.out{margin-top:.5rem;color:#a7f3d0}
+</style>
+<h1>Prueba de "Hey Jarvis"</h1>
+<p class="dim">Usa los parlantes, no audífonos, y siéntate como siempre. Dilo en inglés: "Hey Jarvis", con la J de "jeans". No se guarda audio, solo puntuaciones.</p>
+<div id="stage" aria-live="polite"><div id="big">Elige una prueba</div><div id="sub" class="dim">Empieza por la 1. El navegador te pedirá permiso para el micrófono.</div><div id="meter"><i></i></div><button id="stop" hidden>Detener</button></div>
+<div id="list"></div>
+<audio id="speech" src="/speech.wav" loop preload="auto"></audio>
+<script>
+const TESTS=[
+ ["phrase","1. Di la frase 20 veces","Cuando el cuadro se ponga verde, di \"Hey Jarvis\". Dura cerca de 1 minuto y medio."],
+ ["over","2. Dila mientras Jarvis habla, 10 veces","Jarvis hablará por los parlantes al volumen normal. Dilo encima cuando el cuadro se ponga verde."],
+ ["self","3. Jarvis habla solo, 5 minutos","No digas nada: comprueba que no se active con su propia voz."],
+ ["room","4. Ambiente, 30 minutos","Haz tu vida: conversa, pon música o videos en español e inglés, pero no digas la frase. Pasa al menos 10 minutos en otra pestaña o ventana, con esta oculta."]];
+const $=id=>document.getElementById(id);let run=null;
+function say(big,sub,green){$("big").textContent=big;$("sub").textContent=sub;$("stage").className=green?"say":""}
+function summary(m){
+ const lost=m.clock_s-m.audio_s>1||m.longest_gap_s>1?` · cortes de audio: hasta ${m.longest_gap_s} s`:"";
+ if(m.hits){const n=m.peaks.length;return `Detectadas ${m.hits["0.5"]} de ${n} (con un umbral más exigente: ${m.hits["0.8"]} de ${n})${lost}`}
+ return `Activaciones falsas: ${m.wakes["0.5"]} (con un umbral más exigente: ${m.wakes["0.8"]})${lost}`+(m.test==="room"?` · oculta ${Math.round(m.hidden_s/60)} min`:"")}
+function stop(){if(!run)return;const r=run;run=null;r.ws?.close();r.stream?.getTracks().forEach(t=>t.stop());r.ctx?.close();$("speech").pause();$("stop").hidden=true;$("meter").firstChild.style.width="0";document.querySelectorAll("section button").forEach(b=>b.disabled=false)}
+async function start(name){
+ const r=run={};document.querySelectorAll("section button").forEach(b=>b.disabled=true);$("stop").hidden=false;say("Preparando…","Acepta el permiso del micrófono si aparece.");
+ try{
+  r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+  r.ctx=new AudioContext({sampleRate:16000});await r.ctx.audioWorklet.addModule("/worklet.js");await r.ctx.resume();
+ }catch(e){if(run!==r)return;stop();say("No pude abrir el micrófono",e.name+": revisa el permiso del navegador.");return}
+ if(run!==r){r.stream.getTracks().forEach(t=>t.stop());r.ctx?.close();return}
+ const node=new AudioWorkletNode(r.ctx,"blocks"),mute=r.ctx.createGain();mute.gain.value=0;
+ r.ctx.createMediaStreamSource(r.stream).connect(node);node.connect(mute).connect(r.ctx.destination);
+ const speaks=name==="over"||name==="self";
+ if(speaks){$("speech").currentTime=0;try{await $("speech").play()}catch{stop();say("No pude reproducir la voz","Haz clic en la prueba otra vez.");return}}
+ const ws=r.ws=new WebSocket(`ws://${location.host}/listen/${name}`);let finished=false;
+ ws.onopen=()=>{say("Prepárate…",speaks?"Jarvis está hablando.":"");node.port.onmessage=e=>{let top=0;for(const v of e.data)top=Math.max(top,Math.abs(v));$("meter").firstChild.style.width=Math.min(100,top/160)+"%";
+  if(ws.readyState!==1)return;const out=new Uint8Array(1+e.data.byteLength);out[0]=document.hidden?1:0;out.set(new Uint8Array(e.data.buffer),1);ws.send(out)}};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.say)say('Di "Hey Jarvis"',`${m.say} de ${m.of}`,true);
+  else if(m.wait)say(m.heard?"Oída":"No la detectó","Espera…");
+  else if(m.left!==undefined)say(`${Math.floor(m.left/60)}:${String(m.left%60).padStart(2,"0")}`,name==="room"?"Sigue con lo tuyo. No digas la frase.":"No digas nada.");
+  else if(m.done){finished=true;stop();const t=summary(m);$("out-"+name).textContent=t;say("Listo",t)}};
+ ws.onclose=()=>{if(!finished&&run===r){stop();say("Se cortó la conexión","Repite esta prueba.")}};
+}
+for(const[n,t,d]of TESTS){const s=document.createElement("section");const h=document.createElement("h2");h.textContent=t;const p=document.createElement("p");p.className="dim";p.textContent=d;const b=document.createElement("button");b.textContent="Empezar";b.id="go-"+n;b.onclick=()=>start(n);const o=document.createElement("div");o.className="out";o.id="out-"+n;s.append(h,p,b,o);$("list").append(s)}
+$("stop").onclick=()=>{stop();say("Detenida","Esta prueba no se guardó. Puedes repetirla.")};
+</script></html>
