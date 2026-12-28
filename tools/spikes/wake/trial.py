@@ -34,6 +34,7 @@ SAY, PAUSE = 3.0, 1.2
 TESTS = {
     "phrase": {"times": 3 if FAST else 20},
     "over": {"times": 3 if FAST else 10},
+    "short": {"seconds": 8 if FAST else 60},
     "self": {"seconds": 8 if FAST else 300},
     "room": {"seconds": 8 if FAST else 1800},
 }
@@ -127,7 +128,7 @@ def speech() -> FileResponse:
 
 
 @app.websocket("/listen/{name}")
-async def listen(ws: WebSocket, name: str) -> None:
+async def listen(ws: WebSocket, name: str, mic: str = "", rate: int = 0) -> None:
     allowed = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
     if ws.headers.get("origin") not in allowed or name not in TESTS:
         await ws.close(code=1008)
@@ -147,7 +148,8 @@ async def listen(ws: WebSocket, name: str) -> None:
             if not scores:
                 began = now
             last = now
-            block = np.frombuffer(data[1:], dtype="<i2")
+            missing, elapsed = np.frombuffer(data[1:9], dtype="<u4")
+            block = np.frombuffer(data[9:], dtype="<i2")
             if len(block) != BLOCK:
                 await ws.close(code=1003)
                 return
@@ -162,9 +164,13 @@ async def listen(ws: WebSocket, name: str) -> None:
                 heard = len(scores) * BLOCK_S
                 message |= {
                     "test": name,
+                    "mic": mic if mic in ("full", "echo", "raw") else "",
+                    "device_rate": rate,
                     "at": datetime.now().isoformat(timespec="seconds"),
                     "audio_s": round(heard, 1),
                     "clock_s": round(last - began, 1),
+                    "context_s": round(int(elapsed) / 1000, 1),
+                    "no_input_s": round(int(missing) / 1000, 1),
                     "longest_gap_s": round(longest_gap, 2),
                     "hidden_s": round(hidden_blocks * BLOCK_S),
                     "microphone_peak": round(loudest, 3),
@@ -172,7 +178,7 @@ async def listen(ws: WebSocket, name: str) -> None:
                 }
                 stamp = datetime.now().strftime("%H%M%S")
                 kind = "check" if FAST else "trial"
-                path = RESULTS / f"wake_{kind}_{name}_{stamp}.json"
+                path = RESULTS / f"wake_{kind}_{name}_{message['mic']}_{stamp}.json"
                 path.write_text(json.dumps(message, indent=1), encoding="utf-8")
             await ws.send_json(message)
             if message.get("done"):
