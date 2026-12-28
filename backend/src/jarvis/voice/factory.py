@@ -12,10 +12,19 @@ import os
 from pathlib import Path
 from typing import Any
 
-from jarvis.config.schemas import VoiceConfig
+from jarvis.config.schemas import VoiceConfig, WakeConfig
 from jarvis.settings import Settings
+from jarvis.voice.endpoint import FakeSpeechDetector, SileroSpeechDetector
 from jarvis.voice.engines import FakeSTT, FakeTTS, KokoroTTS, WhisperSTT
 from jarvis.voice.service import EngineLoader, ModelsMissingError
+from jarvis.voice.wake import (
+    FakeWakeDetector,
+    OpenWakeWordDetector,
+    WakeEngines,
+    WakeSessions,
+    open_session,
+)
+from jarvis.voice.wake_service import WakeLoader
 
 WHISPER_FOLDERS: dict[str, str] = {"small": "whisper-small", "small.en": "whisper-small-en"}
 WHISPER_MODEL_FILE = "model.bin"
@@ -81,3 +90,57 @@ def real_loader(models_dir: Path, config: VoiceConfig) -> EngineLoader:
 
 def _fake_loader() -> tuple[FakeSTT, FakeTTS]:
     return FakeSTT(), FakeTTS()
+
+
+WAKE_FOLDER = "wake"
+WAKE_MELSPECTROGRAM_FILE = "melspectrogram.onnx"
+WAKE_EMBEDDING_FILE = "embedding_model.onnx"
+SILERO_FILE = "silero_vad_v6.onnx"  # ships inside faster-whisper; its assets folder, not models/
+
+
+def make_wake_loader(settings: Settings, config: WakeConfig) -> WakeLoader:
+    """The fake wake word for ``JARVIS_VOICE=fake``; the real models otherwise (plan 6B)."""
+    if settings.voice == "fake":
+        return _fake_wake_loader
+    return real_wake_loader(settings.models_dir, config)
+
+
+def real_wake_loader(models_dir: Path, config: WakeConfig) -> WakeLoader:
+    folder = models_dir / WAKE_FOLDER
+    melspectrogram = folder / WAKE_MELSPECTROGRAM_FILE
+    embedding = folder / WAKE_EMBEDDING_FILE
+    wake_model = folder / f"{config.model}.onnx"
+    required = (melspectrogram, embedding, wake_model)
+
+    def load() -> WakeEngines:
+        missing = [path.name for path in required if not path.is_file()]
+        if missing:
+            raise ModelsMissingError("missing model files: " + ", ".join(missing))
+
+        silero_model = silero_model_path()
+        sessions = WakeSessions(
+            melspectrogram=open_session(melspectrogram),
+            embedding=open_session(embedding),
+            wake=open_session(wake_model),
+        )
+        silero = open_session(silero_model)
+        return WakeEngines(
+            detector=lambda: OpenWakeWordDetector(sessions),
+            speech=lambda: SileroSpeechDetector(silero),
+        )
+
+    return load
+
+
+def silero_model_path() -> Path:
+    """The Silero VAD model that faster-whisper ships. Raises ModelsMissingError if it is absent."""
+    from faster_whisper.utils import get_assets_path
+
+    path = Path(get_assets_path()) / SILERO_FILE
+    if not path.is_file():
+        raise ModelsMissingError(f"missing model files: {SILERO_FILE}")
+    return path
+
+
+def _fake_wake_loader() -> WakeEngines:
+    return WakeEngines(detector=FakeWakeDetector, speech=FakeSpeechDetector)
