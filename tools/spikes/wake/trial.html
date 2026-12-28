@@ -12,7 +12,7 @@ button:disabled{opacity:.4;cursor:default}button:focus-visible{outline:2px solid
 </style>
 <h1>Prueba de "Hey Jarvis"</h1>
 <p class="dim">Usa los parlantes, no audífonos, y siéntate como siempre. Dilo en inglés: "Hey Jarvis", con la J de "jeans". No se guarda audio, solo puntuaciones.</p>
-<div id="stage" aria-live="polite"><div id="big">Elige una prueba</div><div id="sub" class="dim">Ahora toca la segunda ronda. El navegador te pedirá permiso para el micrófono.</div><div id="meter"><i></i></div><button id="stop" hidden>Detener</button></div>
+<div id="stage" aria-live="polite"><div id="big">Elige una prueba</div><div id="sub" class="dim">Ahora solo falta la prueba 4. El navegador te pedirá permiso para el micrófono.</div><div id="meter"><i></i></div><button id="stop" hidden>Detener</button></div>
 <div id="list"></div>
 <audio id="speech" src="/speech.wav" loop preload="auto"></audio>
 <script>
@@ -20,7 +20,7 @@ const TESTS=[
  ["phrase","1. Di la frase 20 veces","Cuando el cuadro se ponga verde, di \"Hey Jarvis\". Dura cerca de 1 minuto y medio."],
  ["over","2. Dila mientras Jarvis habla, 10 veces","Jarvis hablará por los parlantes al volumen normal. Dilo encima cuando el cuadro se ponga verde."],
  ["self","3. Jarvis habla solo, 5 minutos","No digas nada: comprueba que no se active con su propia voz."],
- ["room","4. Ambiente, 30 minutos","Haz tu vida: conversa, pon música o videos en español e inglés, pero no digas la frase. Pasa al menos 10 minutos en otra pestaña o ventana, con esta oculta."]];
+ ["room","4. Ambiente, 30 minutos (con la configuración elegida)","Haz tu vida: conversa, pon música o videos en español e inglés, pero no digas la frase. Pasa al menos 10 minutos en otra pestaña o ventana, con esta oculta."]];
 const $=id=>document.getElementById(id);let run=null;
 function say(big,sub,green){$("big").textContent=big;$("sub").textContent=sub;$("stage").className=green?"say":""}
 function summary(m){
@@ -56,6 +56,6 @@ async function start(name,mic="full",ended=()=>{}){
  ws.onclose=()=>{if(!finished&&run===r){stop();say("Se cortó la conexión","Repite esta prueba.")}};
 }
 TESTS.unshift(["round","Segunda ronda, 4 minutos","Jarvis habla por los parlantes. En las tres primeras partes di \"Hey Jarvis\" encima de su voz, 10 veces cada una, cuando el cuadro se ponga verde. En la última, de 1 minuto, no digas nada. Avanza sola."]);
-for(const[n,t,d]of TESTS){const s=document.createElement("section");const h=document.createElement("h2");h.textContent=t;const p=document.createElement("p");p.className="dim";p.textContent=d;const b=document.createElement("button");b.textContent="Empezar";b.id="go-"+n;b.onclick=()=>n==="round"?round():start(n);const o=document.createElement("div");o.className="out";o.id="out-"+n;s.append(h,p,b,o);$("list").append(s)}
+for(const[n,t,d]of TESTS){const s=document.createElement("section");const h=document.createElement("h2");h.textContent=t;const p=document.createElement("p");p.className="dim";p.textContent=d;const b=document.createElement("button");b.textContent="Empezar";b.id="go-"+n;b.onclick=()=>n==="round"?round():start(n,n==="room"?"raw":"full");const o=document.createElement("div");o.className="out";o.id="out-"+n;s.append(h,p,b,o);$("list").append(s)}
 $("stop").onclick=()=>{stop();say("Detenida","Esta prueba no se guardó. Puedes repetirla.")};
 </script></html>

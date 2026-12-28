@@ -61,6 +61,8 @@ Un script desechable en `tools/spikes/wake/`. No toca el producto. Decide si se 
 | Pestaña oculta 10 min | sin cortes de audio |
 | Procesador | menos del 5 % de un núcleo |
 
+**Resultado (2026-12-28, D-126):** el detector sirve, con el micrófono sin filtros y un umbral de 0.8. Quedan por medir 30 min de ambiente con esa configuración, en paralelo al paso 2, y por bajar el procesador (de 7 a 8 % de un núcleo).
+
 Se registran solo las puntuaciones y los conteos, nunca el audio. Si no llega al mínimo, primero se ajusta el umbral; si sigue sin llegar, se para y se consulta al usuario antes de probar otro detector.
 
 ## 5. Paso 2 — Escucha en el servidor (Coder)
@@ -69,13 +71,14 @@ Se registran solo las puntuaciones y los conteos, nunca el audio. Si no llega al
 - `voice/endpoint.py`: inicio y fin del habla con Silero, contados en muestras.
 - `api/listen_ws.py`: la ruta `/voice/listen`. Tope por mensaje y por ritmo de llegada; una sola sesión; cierre limpio si faltan modelos.
 - `GET /voice` agrega `wake: ready | unavailable`. Sin los modelos, el resto de la voz sigue igual.
-- `voz.yaml`: `wake.model`, `wake.threshold`, `wake.silence_ms`, `wake.follow_up_ms`.
+- **Procesador:** menos del 5 % de un núcleo, por ejemplo sin correr los modelos mientras hay silencio. Se mide con un script manual.
+- `voz.yaml`: `wake.model`, `wake.threshold` (0.8), `wake.silence_ms`, `wake.follow_up_ms`.
 - Script de descarga de los modelos con verificación.
 - **Pruebas:** contrato con detector falso, límites, ticket usado o ausente, segunda sesión, fin de frase con señales sintéticas y logs sin contenido.
 
 ## 6. Paso 3 — Dashboard (Coder)
 
-- `audio.ts`: un solo micrófono compartido entre la escucha continua y la grabación, con cancelación de eco.
+- `audio.ts`: un solo micrófono compartido entre la escucha continua y la grabación, sin filtros del navegador y a la frecuencia del equipo (D-126).
 - `voice/wake.ts` (puro): la máquina de estados (apagado, esperando la frase, escuchando, trabajando, seguimiento).
 - `useVoice.ts`: conecta esa máquina con `start`, `send` y `cancel`. La ruta de la orden no cambia.
 - Interruptor e indicador, el aviso corto (Web Audio, sin archivos) y la reconexión del WebSocket.

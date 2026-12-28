@@ -7,7 +7,7 @@ Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de
 
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 · Prueba inicial con la voz del usuario | en curso | Orchestrator | `feature/palabra-activacion` | — | 2026-12-28 | Detector comprobado con voces sintéticas (0.996 o más con la frase; "Hey Travis" llega a 0.77, así que el umbral debe subir). Falta que el usuario haga la prueba en `tools/spikes/wake/trial.py` |
+| 1 · Prueba inicial con la voz del usuario | en curso | Orchestrator | `feature/palabra-activacion` | — | 2026-12-28 | La frase, 20 de 20; encima de la voz de Jarvis, 9 de 10 sin los filtros del navegador (D-126). Falta repetir 30 min de ambiente con esa configuración |
 | 2 · Escucha en el servidor | pendiente | Coder | — | — | 2026-12-28 | |
 | 3 · Palabra de activación en el dashboard | pendiente | Coder | — | — | 2026-12-28 | |
 | 4 · Cierre | pendiente | Orchestrator + Reviewer | — | — | 2026-12-28 | |
