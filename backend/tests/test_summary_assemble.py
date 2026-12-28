@@ -1,6 +1,6 @@
 """The summary sections (phase 5, D-095): fixed order, caps, today's events only, stale marks."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from jarvis.mail.seen import SeenMessage
@@ -106,7 +106,9 @@ def test_mail_is_capped_at_eight_with_sender_subject_and_snippet() -> None:
 
 
 def test_todos_are_capped_at_fifteen() -> None:
-    todos = [{"name": f"Task {i}", "project": None, "status": "pending"} for i in range(20)]
+    todos: list[dict[str, Any]] = [
+        {"name": f"Task {i}", "project": None, "status": "pending"} for i in range(20)
+    ]
 
     section = _assemble(todos=todos)["todos"]
 
@@ -203,3 +205,40 @@ def test_informational_mail_lists_sender_subject_and_date_capped_at_fifty() -> N
 
 def test_informational_mail_is_empty_when_there_is_none() -> None:
     assert informational_section([]) == []
+
+
+def test_todos_carry_their_due_date_and_how_late_they_are() -> None:
+    late = (TODAY - timedelta(days=3)).isoformat()
+    todos: list[dict[str, Any]] = [
+        # The name says something else on purpose: the dates are the truth.
+        {
+            "name": "Due tomorrow",
+            "project": "Work",
+            "status": "pending",
+            "end_estimated": late,
+            "overdue": True,
+        },
+        {
+            "name": "Pay the rent",
+            "project": None,
+            "status": "pending",
+            "end_estimated": TODAY.isoformat(),
+            "overdue": False,
+        },
+        {
+            "name": "No date",
+            "project": None,
+            "status": "in_progress",
+            "end_estimated": None,
+            "overdue": False,
+        },
+    ]
+
+    section = _assemble(todos=todos)["todos"]
+
+    assert section["overdue"] == 1
+    assert [(item["due"], item["days_overdue"]) for item in section["items"]] == [
+        (late, 3),
+        (TODAY.isoformat(), 0),
+        (None, 0),
+    ]

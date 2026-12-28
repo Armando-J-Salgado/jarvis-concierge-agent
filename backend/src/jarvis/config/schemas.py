@@ -7,7 +7,7 @@ services.
 
 import datetime as dt
 import re
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -233,3 +233,20 @@ class Sandbox(_Schema):
     notion_root: str | None = None
     calendar_id: str | None = None
     gmail_label: str = "jarvis-test"
+
+
+# ---- voz.yaml (phase 6, D-104) -----------------------------------------------
+
+
+class VoiceConfig(_Schema):
+    """The voice of Jarvis: Kokoro's voice, speed and language, and the Whisper model (D-051).
+
+    ``stt_model`` picks the Whisper folder under ``models/``; ``small.en`` is adopted only if the
+    evaluation of phase 6 (feature 1) says so.
+    """
+
+    voice: str = "am_liam"
+    speed: float = Field(default=0.9, ge=0.5, le=2.0)
+    lang: str = "en-us"
+    stt_model: Literal["small", "small.en"] = "small"
+    stt_language: str = "en"

@@ -8,7 +8,19 @@ export const SESSION_FILE_NAME = "session.token";
 /** The placeholder in `index.html`; the backend (or this plugin in dev) puts the token in it. */
 export const TOKEN_SLOT = "__JARVIS_SLOT__";
 
-const API_ROUTES = ["/command", "/actions", "/quota", "/todos", "/session", "/health"];
+const API_ROUTES = [
+  "/command",
+  "/actions",
+  "/quota",
+  "/todos",
+  "/dates",
+  "/news",
+  "/mail",
+  "/summary",
+  "/session",
+  "/health",
+  "/voice",
+];
 const WEBSOCKET_ROUTE = "/ws";
 
 /** Same rule as `backend/src/jarvis/settings.py`: `JARVIS_DATA_DIR`, else `<repo>/data`. */

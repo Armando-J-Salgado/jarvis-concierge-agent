@@ -1,20 +1,22 @@
 """The handlers of the TO-DO local tools (plan § 6, D-056). The brain calls them for
 ``mcp__jarvis__todos_list``, ``todo_set_status`` and ``todos_refresh``.
 
-They run inside an order, so they never wait for Notion: a refresh is only scheduled (D-057).
-A bad argument raises; the brain turns that into an error result for the model.
+They run inside an order. A refresh is not waited for here: ``todos_refresh`` asks the order in
+progress to wait for it (D-118), so the order answers with the new data. A refresh that fails
+is reported as a failed read (``ReadFailedError``). A bad argument raises; the brain turns that
+into an error result for the model.
 """
 
 from collections.abc import Awaitable, Callable
 from datetime import date
 from typing import Any
 
-from jarvis.brain.local_tools import LocalHandler
+from jarvis.brain.local_tools import LocalHandler, ReadDefer, ReadFailedError
 from jarvis.todos.projects import ProjectsService
 from jarvis.todos.service import TodosService
 
 
-def todo_handlers(service: TodosService) -> dict[str, LocalHandler]:
+def todo_handlers(service: TodosService, defer: ReadDefer) -> dict[str, LocalHandler]:
     async def todos_list(_arguments: dict[str, Any]) -> Any:
         return {"text": service.summary_text()}
 
@@ -27,8 +29,10 @@ def todo_handlers(service: TodosService) -> dict[str, LocalHandler]:
         return {"text": "status queued"}
 
     async def todos_refresh(_arguments: dict[str, Any]) -> Any:
-        service.schedule_refresh()
-        return {"text": "refresh scheduled"}
+        # Reads Notion and stores the result in one transaction at the end: cutting it short
+        # leaves the cache as it was (cancellable).
+        text = defer("todos_refresh", lambda: _read_todos(service), cancellable=True)
+        return {"text": text}
 
     handlers: dict[str, LocalHandler] = {
         "todos_list": todos_list,
@@ -36,6 +40,13 @@ def todo_handlers(service: TodosService) -> dict[str, LocalHandler]:
         "todos_refresh": todos_refresh,
     }
     return handlers
+
+
+async def _read_todos(service: TodosService) -> None:
+    """The read of a ``todos_refresh``: a refresh that did not read its data is a failed read."""
+    outcome = await service.refresh()
+    if not outcome.ok:
+        raise ReadFailedError(outcome.reason)
 
 
 def project_handlers(

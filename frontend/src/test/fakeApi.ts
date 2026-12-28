@@ -37,6 +37,9 @@ export function fakeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     undoCleanupBatch: vi.fn(async () => ({ command_id: "c11", position: 1 })),
     getSummary: vi.fn(async () => parseSummaryData({})),
     runSummary: vi.fn(async () => ({ command_id: "c12", position: 1 })),
+    getVoice: vi.fn(async () => ({ status: "ready" as const, reason: null })),
+    transcribe: vi.fn(async () => "open my mail"),
+    speak: vi.fn(async () => new ArrayBuffer(44)),
     ...overrides,
   };
 }

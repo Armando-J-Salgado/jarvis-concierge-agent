@@ -3,6 +3,7 @@
 // scenarios run in order: the triage creates the questions and the trash that the next ones answer
 // and undo, and the cleanup of Promotions runs last.
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openOrderBar } from "./helpers";
 
 const READ_TIMEOUT = 15_000;
 const TRIAGE_ORDER = "revisa mi correo";
@@ -35,6 +36,7 @@ async function openCleanup(page: Page): Promise<void> {
 test("the triage order of the seeded mail shows its counts in the cleanup view", async ({ page }) => {
   await openDashboard(page);
 
+  await openOrderBar(page);
   await page.getByLabel("Order for Jarvis").fill(TRIAGE_ORDER);
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText(TRIAGE_REPLY)).toBeVisible({ timeout: READ_TIMEOUT });
@@ -43,6 +45,32 @@ test("the triage order of the seeded mail shows its counts in the cleanup view",
   await expect(
     cleanup(page).getByText("Last triage: 1 marked read, 2 moved to trash, 1 labeled, 2 doubtful."),
   ).toBeVisible({ timeout: READ_TIMEOUT });
+});
+
+test("the three answers of a doubtful mail share one row, at 1536 and at 390 px (D-111)", async ({ page }) => {
+  await openDashboard(page);
+  const junk = actions(page).getByRole("button", { name: /^Junk: / }).first();
+  await expect(junk).toBeVisible({ timeout: READ_TIMEOUT });
+  const card = junk.locator("xpath=ancestor::li[1]");
+
+  for (const viewport of [
+    { width: 1536, height: 674 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const answers = ["Important", "Informational", "Junk"].map((text) =>
+      card.getByRole("button", { name: new RegExp(`^${text}: `) }),
+    );
+    for (const answer of answers) {
+      await expect(answer).toBeVisible();
+    }
+    const tops = await Promise.all(answers.map(async (answer) => (await answer.boundingBox())?.y ?? NaN));
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(1);
+    // No label is cut: each answer's text fits its button.
+    for (const answer of answers) {
+      expect(await answer.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  }
 });
 
 test("a doubtful mail answered as Junk makes a rule that Actions shows as accepted", async ({ page }) => {
@@ -56,7 +84,8 @@ test("a doubtful mail answered as Junk makes a rule that Actions shows as accept
   const accept = actions(page).getByRole("button", { name: /^Accept: Add to junk/ });
   await expect(accept).toBeVisible({ timeout: READ_TIMEOUT });
   await accept.click();
-  await expect(actions(page).getByText("Proposal · Accepted", { exact: true })).toBeVisible({
+  const proposal = actions(page).getByRole("listitem").filter({ hasText: "Add to junk" });
+  await expect(proposal.getByText("Accepted", { exact: true })).toBeVisible({
     timeout: READ_TIMEOUT,
   });
 });

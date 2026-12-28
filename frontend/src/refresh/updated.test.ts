@@ -10,13 +10,13 @@ describe("updatedAgo", () => {
   });
 
   it("says just now for the first minute, and never a negative age", () => {
-    expect(updatedAgo("2026-12-22T14:59:40Z", NOW)).toBe("updated just now");
-    expect(updatedAgo("2026-12-22T15:00:30Z", NOW)).toBe("updated just now");
+    expect(updatedAgo("2026-12-22T14:59:40Z", NOW)).toBe("Updated just now");
+    expect(updatedAgo("2026-12-22T15:00:30Z", NOW)).toBe("Updated just now");
   });
 
   it("counts minutes, then hours, then days", () => {
-    expect(updatedAgo("2026-12-22T14:55:00Z", NOW)).toBe("updated 5 min ago");
-    expect(updatedAgo("2026-12-22T12:00:00Z", NOW)).toBe("updated 3 h ago");
-    expect(updatedAgo("2026-12-20T15:00:00Z", NOW)).toBe("updated 2 d ago");
+    expect(updatedAgo("2026-12-22T14:55:00Z", NOW)).toBe("Updated 5 min ago");
+    expect(updatedAgo("2026-12-22T12:00:00Z", NOW)).toBe("Updated 3 h ago");
+    expect(updatedAgo("2026-12-20T15:00:00Z", NOW)).toBe("Updated 2 d ago");
   });
 });

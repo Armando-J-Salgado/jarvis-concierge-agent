@@ -6,12 +6,10 @@ import { updatedAgo } from "../refresh/updated";
 import { systemClock, useClock } from "../refresh/useClock";
 import { usePanelRefresh } from "../refresh/usePanelRefresh";
 import { useApi, useDashboard } from "../state/contexts";
+import { Button } from "../ui/Button";
+import { CARD, GROUP_HEADING, LINK } from "../ui/classes";
+import { RefreshIcon } from "../ui/icons";
 import { Panel } from "./Panel";
-
-const BUTTON =
-  "rounded-lg border border-white/20 px-3 py-1 text-sm text-slate-100 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none disabled:opacity-50";
-const LINK =
-  "break-words text-slate-100 underline underline-offset-2 hover:text-sky-100 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none";
 
 interface NewsPanelProps {
   className?: string;
@@ -55,20 +53,23 @@ export function NewsPanel({ className = "", clock = systemClock }: NewsPanelProp
   const message = refresh.error ?? loadError;
 
   return (
-    <Panel id="news-title" title="News" className={className}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-400">{updated ?? "Not read yet"}</p>
-        <button
-          type="button"
+    <Panel
+      id="news-title"
+      title="News"
+      className={className}
+      meta={updated ?? "Not read yet"}
+      actions={
+        <Button
           aria-label="Refresh news"
           aria-busy={refresh.reading}
           onClick={refresh.refresh}
           disabled={busy}
-          className={BUTTON}
+          icon={<RefreshIcon spinning={refresh.reading} />}
         >
           Refresh
-        </button>
-      </div>
+        </Button>
+      }
+    >
       {refresh.reading && <p className="text-sm text-slate-300">Reading…</p>}
       {message !== null && (
         <p role="alert" className="text-sm text-rose-300">
@@ -89,7 +90,7 @@ function TopicsList({ news }: { news: NewsData }) {
     return <p className="text-sm text-slate-400">No headlines yet.</p>;
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+    <div className="jv-list flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
       {news.topics.map((topic) => (
         <TopicView key={topic.name} topic={topic} />
       ))}
@@ -100,12 +101,12 @@ function TopicsList({ news }: { news: NewsData }) {
 function TopicView({ topic }: { topic: Topic }) {
   return (
     <section aria-label={topic.name} className="flex flex-col gap-2">
-      <h3 className="text-xs font-semibold tracking-wide text-slate-400 uppercase">{topic.name}</h3>
+      <h3 className={GROUP_HEADING}>{topic.name}</h3>
       {topic.error !== null && <p className="text-sm text-amber-200">Could not read this topic</p>}
       {topic.error === null && topic.headlines.length === 0 && (
-        <p className="text-sm text-slate-500">No headlines for this topic</p>
+        <p className="text-sm text-slate-400">No headlines for this topic</p>
       )}
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-1.5">
         {topic.headlines.map((headline) => (
           <HeadlineRow key={`${headline.url}-${headline.title}`} headline={headline} />
         ))}
@@ -117,7 +118,7 @@ function TopicView({ topic }: { topic: Topic }) {
 function HeadlineRow({ headline }: { headline: Headline }) {
   const href = safeHref(headline.url);
   return (
-    <li className="flex flex-col gap-0.5 rounded-xl border border-white/10 bg-white/5 p-2 text-sm">
+    <li className={`flex flex-col gap-0.5 text-sm ${CARD}`}>
       {href === null ? (
         <span className="break-words text-slate-100">{headline.title}</span>
       ) : (

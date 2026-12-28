@@ -20,6 +20,10 @@ export interface DashboardState {
   replyCommandId: string | null;
   /** An error of the last order or job, as the backend words it (fixed English text, D-051). */
   error: string | null;
+  /** The order the user spoke last, shown above the answer. Null when it was typed or a summary. */
+  spokenOrder: string | null;
+  /** How many orders the user sent from this page (typed, spoken or the summary button). */
+  ordersSent: number;
   /** The order waiting in the queue, with its position; null once it leaves the queue. */
   queued: { commandId: string; position: number | null } | null;
   quota: QuotaPayload | null;
@@ -78,6 +82,7 @@ export type DashboardAction =
   | { type: "mail-loaded"; data: MailSummary }
   | { type: "cleanup-loaded"; data: CleanupData }
   | { type: "summary-loaded"; data: SummaryData }
+  | { type: "order-sent"; spoken: string | null }
   | { type: "summary-starting" }
   | { type: "summary-start-failed" };
 
@@ -88,6 +93,8 @@ export function initialState(connection: ConnectionState): DashboardState {
     reply: "",
     replyCommandId: null,
     error: null,
+    spokenOrder: null,
+    ordersSent: 0,
     queued: null,
     quota: null,
     actionsVersion: 0,
@@ -213,19 +220,16 @@ function clearIfSame(
 function applyEvent(state: DashboardState, event: DashboardEvent): DashboardState {
   switch (event.type) {
     case "status": {
-      const startsOrder = event.payload.state === "queued" || event.payload.state === "thinking";
-      const isNewOrder = startsOrder && event.command_id !== state.replyCommandId;
       const queued =
         event.payload.state === "queued" && event.command_id !== null
           ? { commandId: event.command_id, position: event.payload.position }
           : null;
+      // A status never clears the answer: a background job (Refresh, triage) must not erase it.
       return {
         ...state,
         status: event.payload,
         queued,
         error: event.payload.state === "queued" ? null : state.error,
-        reply: isNewOrder ? "" : state.reply,
-        replyCommandId: isNewOrder ? event.command_id : state.replyCommandId,
       };
     }
     case "text": {
@@ -316,8 +320,20 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return { ...state, mailCleanup: action.data };
     case "summary-loaded":
       return { ...state, summary: action.data };
+    case "order-sent":
+      return {
+        ...state,
+        reply: "",
+        replyCommandId: null,
+        error: null,
+        spokenOrder: action.spoken,
+        ordersSent: state.ordersSent + 1,
+      };
     case "summary-starting":
-      return { ...state, summaryStarting: true };
+      return {
+        ...dashboardReducer(state, { type: "order-sent", spoken: null }),
+        summaryStarting: true,
+      };
     case "summary-start-failed":
       return { ...state, summaryStarting: false };
   }

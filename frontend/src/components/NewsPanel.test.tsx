@@ -62,7 +62,7 @@ describe("NewsPanel: reading and Refresh (D-071)", () => {
 
   it("asks the backend to read, shows that it is reading, and shows the topics when the result arrives", async () => {
     const api = renderPanel(fakeApi({ getNews: vi.fn(async () => news()) }));
-    await screen.findByText("updated 5 min ago");
+    await screen.findByText("Updated 5 min ago");
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh news" }));
 

@@ -1,6 +1,6 @@
 ---
 name: resumen-diario
-description: Give the user the daily summary of their day, for example "give me my daily summary", "daily briefing" or "what's my day like". Use it for any order that asks for an overview of the day across the calendar, TO-DOs, mail and news. It schedules the summary, which reads the sources again and is shown as text when it is done.
+description: Give the user the daily summary of their day, for example "give me my daily summary", "daily briefing" or "brief me on my day". Use it only when the user asks for a summary or a briefing: it takes about a minute. For a quick question such as "what do I have today", answer from the calendar and the TO-DOs instead. It schedules the summary, which reads the sources again and is shown as text when it is done.
 ---
 
 # Daily summary

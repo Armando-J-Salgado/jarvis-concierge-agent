@@ -41,38 +41,58 @@ async def _no_run(_calls: Any) -> list[Any]:
     raise AssertionError("a local news tool must not run a search")
 
 
-async def test_news_read_answers_the_cache_as_it_is(conn: sqlite3.Connection) -> None:
-    handlers = news_handlers(_service(conn), lambda _work: None)
-
-    answer = await handlers["news_read"]({})
-
-    assert answer == {"updated_at": None, "topics": []}
+def _no_defer(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+    raise AssertionError("news_read must not ask for a read")
 
 
-async def test_news_read_with_a_topic_that_is_not_cached_answers_no_topics(
+async def test_news_read_answers_the_cache_as_it_is(
+    conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cached = {"updated_at": NOW.isoformat(), "topics": []}
+    service = _service(conn)
+    monkeypatch.setattr(service, "panel_data", lambda _topic=None: cached)
+    handlers = news_handlers(service, _no_defer)
+
+    assert await handlers["news_read"]({}) == cached
+    assert await handlers["news_read"]({"topic": "Tennis"}) == cached
+
+
+async def test_news_never_read_starts_the_search_without_being_asked(
     conn: sqlite3.Connection,
 ) -> None:
-    handlers = news_handlers(_service(conn), lambda _work: None)
+    asked: list[tuple[str, bool]] = []
+
+    def defer(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+        asked.append((key, cancellable))
+        return "started"
+
+    handlers = news_handlers(_service(conn), defer)
 
     answer = await handlers["news_read"]({"topic": "Tennis"})
 
-    assert answer == {"updated_at": None, "topics": []}
+    assert asked == [("news_refresh", True)]
+    assert answer == {"updated_at": None, "topics": [], "text": "started"}
 
 
 async def test_news_read_rejects_a_topic_that_is_not_text(conn: sqlite3.Connection) -> None:
-    handlers = news_handlers(_service(conn), lambda _work: None)
+    handlers = news_handlers(_service(conn), _no_defer)
 
     with pytest.raises(ValueError):
         await handlers["news_read"]({"topic": 7})
 
 
-async def test_news_refresh_schedules_the_refresh_and_runs_nothing_now(
+async def test_news_refresh_asks_the_order_to_wait_and_runs_nothing_now(
     conn: sqlite3.Connection,
 ) -> None:
-    scheduled: list[Callable[[], Awaitable[object]]] = []
-    handlers = news_handlers(_service(conn), scheduled.append)
+    asked: list[tuple[str, bool]] = []
+
+    def defer(key: str, work: Callable[[], Awaitable[object]], *, cancellable: bool) -> str:
+        asked.append((key, cancellable))
+        return "started"
+
+    handlers = news_handlers(_service(conn), defer)
 
     answer = await handlers["news_refresh"]({})
 
-    assert len(scheduled) == 1
-    assert answer == {"text": "news refresh scheduled"}
+    assert asked == [("news_refresh", True)]
+    assert answer == {"text": "started"}

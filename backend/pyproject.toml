@@ -5,11 +5,15 @@ description = "Jarvis: concierge personal que corre en la PC del usuario."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "av<19",
     "claude-agent-sdk>=0.2.193",
     "fastapi>=0.168.1",
+    "faster-whisper==1.2.1",
+    "kokoro-onnx==0.6.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.4",
+    "soundfile==0.14.0",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.56.0",
 ]

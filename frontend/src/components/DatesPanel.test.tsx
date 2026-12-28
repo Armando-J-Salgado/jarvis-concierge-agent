@@ -78,12 +78,12 @@ describe("DatesPanel: reading and Refresh (D-071)", () => {
   it("shows how long ago the last read was", async () => {
     renderPanel(fakeApi({ getDates: vi.fn(async () => dates()) }));
 
-    expect(await screen.findByText("updated 5 min ago")).toBeTruthy();
+    expect(await screen.findByText("Updated 5 min ago")).toBeTruthy();
   });
 
   it("asks the backend to read, shows that it is reading, and stops when the result arrives", async () => {
     const api = renderPanel(fakeApi({ getDates: vi.fn(async () => dates()) }));
-    await screen.findByText("updated 5 min ago");
+    await screen.findByText("Updated 5 min ago");
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh dates" }));
 

@@ -17,7 +17,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 - Si una respuesta no se entiende o una llamada no se ejecuta, la caché **no se toca**, se marca `stale` y el panel lo dice.
 - Si el perfil no tiene `fuentes-notion` (o le falta una de las dos bases), Refresh **no llama a Notion**, responde `not_configured` y no marca `stale`: el panel lo dice con `sources_configured: false` (F-02).
 - Éxito: guarda `todos` y `projects` (con la hora) y vuelve a aplicar la cola encima de la lectura fresca. Un cambio que ya es cierto en Notion se cancela.
-- Quién la pide: la ruta `POST /todos/refresh`, la herramienta `todos_refresh` (una lectura: solo agenda un Refresh para después de la orden, nunca la espera; permitida también en production sin liberación, D-057) y, tras una orden de chat que escribió un TO-DO, un proyecto o una base de `fuentes-notion`, el `on_executed` del cerebro (D-057). Nunca al abrir el dashboard.
+- Quién la pide: la ruta `POST /todos/refresh`, la herramienta `todos_refresh` (una lectura que la orden espera: corre después de su primer turno y el segundo turno responde con los datos, D-118; permitida también en production sin liberación, D-057) y, tras una orden de chat que escribió un TO-DO, un proyecto o una base de `fuentes-notion`, el `on_executed` del cerebro (D-057). Nunca al abrir el dashboard.
 
 ## Cola local y sincronización
 
@@ -53,7 +53,7 @@ Los TO-DOs de Notion en Jarvis (fase 2, plan § 6): se leen con Refresh, se guar
 
 - `service.py`: `TodosService`, errores (`WritesBlockedError`, `UnknownTodoError`, `InvalidStatusError`), `SHUTDOWN_SYNC_TIMEOUT`, `WRITES_BLOCKED_CODE` y `WRITES_BLOCKED_REASON`.
 - `sync.py`: `sync_pending`, `build_plan` (llamada e inversa), `status_names`.
-- `handlers.py`: `todo_handlers(service)` (`todos_list`, `todo_set_status`, `todos_refresh`) y `project_handlers(projects, schedule)` (`project_create`, `project_finish`).
+- `handlers.py`: `todo_handlers(service, defer)` (`todos_list`, `todo_set_status`, `todos_refresh`; el Refresh de `todos_refresh` se pide con `defer` a la orden, D-118, y una lectura sin datos es `ReadFailedError`) y `project_handlers(projects, schedule)` (`project_create`, `project_finish`).
 - `projects.py`: `ProjectsService` (crear, finalizar, la propuesta de borrado) y `ProjectOutcome`.
 - `calls.py`, `parse.py`, `views.py`, `model.py`: como se describe arriba.
 

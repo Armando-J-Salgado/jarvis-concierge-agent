@@ -77,7 +77,7 @@ Cada cambio es un compare-and-set (`UPDATE … WHERE id=? AND status=?`), así q
 
 **Registro (hook).** Tras cada llamada permitida, `ToolGate` llama a `record_executed(call, response, ctx)`:
 - Lecturas y herramientas de sistema o noticias: no se registran.
-- `todo_set_status`, `todos_refresh`, `project_create` y `project_finish` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat; solo agendan trabajo y el trabajo registra lo que escribe. El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
+- `todo_set_status`, `todos_refresh`, `project_create` y `project_finish` (`QUEUED_LOCAL_TOOLS`): no se registran en el chat; solo agendan trabajo y el trabajo registra lo que escribe. (`todos_refresh` no escribe: pide una lectura que la orden espera, D-118.) El cambio se registra una sola vez, cuando la sincronización lo sube a Notion (`record_done`), con la inversa armada con los valores previos de la caché (plan § 6).
 - `event_propose` (`QUEUED_LOCAL_TOOLS`, D-052): tampoco se registra en el chat. Su handler llama a `propose_calls` con la `create_event` exacta, y así la propuesta es la única acción que aparece. Al aceptar, la llamada corre en exact y su evento queda `accepted` con la inversa `delete_event` (el par cuenta como propio, D-072).
 - Contexto `exact`: no crea acción nueva (la maneja el servicio); guarda la respuesta para calcular la inversa de una propuesta aceptada.
 - Respuesta con error del conector (`isError: true` o un dict con `error`): no se registra.

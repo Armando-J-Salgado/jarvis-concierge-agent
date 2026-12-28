@@ -10,7 +10,7 @@ Sobre de eventos que el backend envía por el WebSocket (versión 1) y el bus en
 
 | Tipo | Payload | Notas |
 | --- | --- | --- |
-| `status` | `state` (`idle`, `queued`, `thinking`, `acting`), `position` | `position` solo en `queued`. `idle` llega con `command_id: null` |
+| `status` | `state` (`idle`, `queued`, `thinking`, `acting`), `position`, `step` | `position` solo en `queued`. `idle` llega con `command_id: null`. `step` (`calendar`, `mail`, `todos`, `news`, `writing`, o `null`) solo viene con `acting` de una lectura de una orden o de una parte del resumen diario (D-121); es un literal fijo, nunca contenido. `step` es opcional: los clientes que no lo leen siguen igual |
 | `text` | `delta` | Respuesta por partes |
 | `tool` | `name`, `allowed`, `reason`, `rule` | Nunca argumentos ni el texto de la orden (D-050) |
 | `action` | `action_id`, `action_type`, `status`, `capability`, `description`, `reason` | Solo identificadores y estado |

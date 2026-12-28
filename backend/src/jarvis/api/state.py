@@ -19,6 +19,7 @@ from jarvis.settings import Settings
 from jarvis.store.repositories import ActionsRepository
 from jarvis.summary.service import SummaryService
 from jarvis.todos.service import TodosService
+from jarvis.voice.service import VoiceService
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class Services:
     answers: QuestionAnswers
     cleanup: CleanupService
     summary: SummaryService
+    voice: VoiceService
 
 
 def get_services(connection: HTTPConnection) -> Services:

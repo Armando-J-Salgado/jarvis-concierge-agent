@@ -7,7 +7,7 @@ Noticias: los titulares de cada tema de interés, leídos con el Refresh del pan
 - `model.py`: `Headline`, `TopicReading`, `NewsSnapshot` (lo que guarda la caché), `search_query` (la consulta: `query` o `name`, `latest news` y el mes y el año en inglés), `snapshot_to_json`/`snapshot_from_json` y `panel_json` (el contrato de abajo).
 - `calls.py`: `web_search_call(topic, today)`: un `WebSearch` por tema con `query`, y `allowed_domains` solo si el tema tiene `sites`.
 - `service.py`: `NewsService`. `refresh()` es un lote exacto en contexto `news` (D-042, D-055): una llamada por tema, en el orden del archivo. `panel_data(topic=None)` lee la caché.
-- `handlers.py`: las herramientas locales `news_read` (lee la caché, con `topic` opcional) y `news_refresh` (agenda el Refresh después de la orden, D-048).
+- `handlers.py`: las herramientas locales `news_read` (lee la caché, con `topic` opcional) y `news_refresh` (pide a la orden que espere el Refresh, D-118: corre después del primer turno, cancelable, y el segundo turno responde con los titulares).
 
 ## Refresh
 

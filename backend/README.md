@@ -14,6 +14,7 @@ Los skills de runtime de Jarvis vivirán en `runtime/plugin/skills/` y se cargan
 - `src/jarvis/settings.py`: `Settings` (variables `JARVIS_*`), `load_settings()` y `ConfigError`. Aborta si `ANTHROPIC_API_KEY` está definida o, con `JARVIS_BRAIN=sdk`, si falta la carpeta de la cuenta personal.
 - `src/jarvis/config/`: esquemas pydantic (`schemas.py`) y cargador de los cinco YAML por perfil (`loader.py`). Ver `config/README.md` en la raíz.
 - `src/jarvis/logging_setup.py`: JSON lines en `data/logs/jarvis.log` con rotación por tamaño (5 MB, 5 copias). `log_tool_event` registra solo identificadores y la decisión (D-050).
+- `src/jarvis/voice/`: la voz (fase 6): `engines.py` (contratos y motores falsos), `audio.py` (WAV), `service.py` (carga en segundo plano, estados y candados), `factory.py` (modelos reales o falsos). Ver `voice/README.md`.
 - `src/jarvis/store/`: SQLite en `data/jarvis.db` (`db.py`, `migrations.py`, `repositories.py`).
 - `src/jarvis/tools/`: filtro de herramientas (D-037, D-041 a D-043, D-049): catálogo, prohibiciones, destinos, guards, inversas, procedencia de staging y `ToolFilter.decide`. Ver `tools/README.md`.
 - `src/jarvis/actions/`: acciones con deshacer y propuestas (D-049). `registry.py` (`ActionsRegistry`, síncrono: registra lo ejecutado, `is_jarvis_event`, propuestas y transiciones) y `service.py` (`ActionsService`, asíncrono: `undo`, `accept`, `reject`, `expire_stale`, con un lock y `publish`). Ver `src/jarvis/actions/README.md`.
@@ -37,6 +38,8 @@ Todas empiezan con `JARVIS_`. Sin variables, Jarvis arranca en staging con el ce
 | `JARVIS_CONFIG_DIR` | `<repo>/config` | Carpeta de los perfiles (`staging/`, `production/`). |
 | `JARVIS_SESSION_IDLE_MINUTES` | `30` | Minutos sin órdenes antes de reiniciar la sesión (D-039). |
 | `CLAUDE_CONFIG_DIR` | `%USERPROFILE%\.claude-personal` | Carpeta de la cuenta personal, usada si `JARVIS_BRAIN=sdk`. |
+| `JARVIS_VOICE` | `real` | Motores de voz: `real` carga los modelos de `models/`; `fake` usa los motores de prueba (tests y e2e). |
+| `JARVIS_MODELS_DIR` | `<repo>/models` | Carpeta de los modelos de voz (Whisper y Kokoro, D-025). Ignorada por Git. |
 
 `ANTHROPIC_API_KEY` **no debe estar definida**: Jarvis usa la suscripción de la cuenta personal.
 
@@ -66,6 +69,7 @@ uv run pytest tests/test_ws_client.py                                # cliente d
 uv run pytest tests/test_tools_*.py                                # filtro de herramientas (sin conectores reales)
 uv run pytest -k brain                                             # cerebro: FakeBrain, SdkBrain con cliente simulado, cuota (sin cuenta)
 uv run python scripts/brain_smoke.py                                  # smoke manual del cerebro con la cuenta personal (no es CI)
+uv run python scripts/voice_eval.py                                   # WER y latencia de la voz con los modelos de models/ (manual, no es CI)
 uv run --with pytest-cov pytest --cov=jarvis.tools                   # cobertura del filtro (evidencia)
 ```
 

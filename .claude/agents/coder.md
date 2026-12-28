@@ -36,7 +36,7 @@ Eres el **Coder** del equipo que desarrolla Jarvis. Escribes código a partir de
 
 ## Convenciones
 
-- El código, los identificadores, los comentarios y los commits van en inglés. Los textos de la UI van en español (D-014).
+- El código, los identificadores, los comentarios y los commits van en inglés. Los textos de la UI también van en inglés (D-051); la documentación del proyecto va en español (D-014).
 - Windows: los scripts van en PowerShell 5.1 compatible (sin `&&`, `?:` ni `??`).
 - Python 3.12 con uv (D-004); el código va tipado.
 

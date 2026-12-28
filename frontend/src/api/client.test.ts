@@ -306,3 +306,59 @@ describe("createApiClient: the daily summary", () => {
     expect(failure).toMatchObject({ status: 409, code: "summary_running" });
   });
 });
+
+describe("voice routes", () => {
+  it("reads the voice status and reads anything unknown as unavailable", async () => {
+    const ready = createApiClient({
+      token: "tok",
+      fetch: recordingFetch(jsonResponse(200, { status: "ready", reason: null, voice: "am_liam" })),
+    });
+    expect(await ready.getVoice()).toEqual({ status: "ready", reason: null });
+
+    const odd = createApiClient({
+      token: "tok",
+      fetch: recordingFetch(jsonResponse(200, { status: "dancing", reason: 7 })),
+    });
+    expect(await odd.getVoice()).toEqual({ status: "unavailable", reason: null });
+  });
+
+  it("posts the WAV bytes with audio/wav and reads the text", async () => {
+    const fetchMock = recordingFetch(jsonResponse(200, { text: "open my mail" }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+    const wav = new ArrayBuffer(44);
+
+    const text = await api.transcribe(wav);
+
+    const [url, init] = fetchMock.mock.calls[0] ?? [];
+    expect(url).toBe("/voice/transcribe");
+    expect(init?.method).toBe("POST");
+    expect(new Headers(init?.headers).get("Content-Type")).toBe("audio/wav");
+    expect(new Headers(init?.headers).get("X-Jarvis-Token")).toBe("tok");
+    expect(init?.body).toBe(wav);
+    expect(text).toBe("open my mail");
+  });
+
+  it("posts the text as JSON to /voice/speak and returns the WAV bytes", async () => {
+    const wav = new Uint8Array([1, 2, 3]).buffer;
+    const fetchMock = recordingFetch(new Response(wav, { status: 200, headers: { "content-type": "audio/wav" } }));
+    const api = createApiClient({ token: "tok", fetch: fetchMock });
+
+    const audio = await api.speak("Hello.");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/voice/speak");
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ text: "Hello." }));
+    expect(new Uint8Array(audio)).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("keeps the code of a voice refusal that has no reason, with the status as message", async () => {
+    const api = createApiClient({
+      token: "tok",
+      fetch: recordingFetch(jsonResponse(503, { detail: { code: "voice_not_ready", status: "loading" } })),
+    });
+
+    const failure = await api.speak("Hi").catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 503, code: "voice_not_ready", message: "HTTP 503" });
+  });
+});

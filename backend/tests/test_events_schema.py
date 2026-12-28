@@ -56,6 +56,25 @@ def test_idle_status_has_no_command_and_no_position() -> None:
     assert _wire(event)["payload"] == {"state": "idle", "position": None}
 
 
+def test_acting_status_names_its_step_and_other_statuses_have_no_step_key() -> None:
+    acting = StatusEvent(
+        command_id="abc", ts=TS, payload=StatusPayload(state="acting", position=None, step="news")
+    )
+    thinking = StatusEvent(
+        command_id="abc", ts=TS, payload=StatusPayload(state="thinking", position=None)
+    )
+
+    assert _wire(acting)["payload"] == {"state": "acting", "position": None, "step": "news"}
+    assert _wire(thinking)["payload"] == {"state": "thinking", "position": None}
+
+
+def test_a_step_outside_the_fixed_list_is_rejected() -> None:
+    with pytest.raises(pydantic.ValidationError):
+        StatusPayload.model_validate(
+            {"state": "acting", "position": None, "step": "Refreshing my inbox"}
+        )
+
+
 def test_unknown_status_state_is_rejected() -> None:
     with pytest.raises(pydantic.ValidationError):
         StatusPayload.model_validate({"state": "sleeping", "position": None})

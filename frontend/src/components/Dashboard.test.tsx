@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardEvent } from "../events/schema";
 import { ApiError } from "../api/client";
@@ -163,5 +163,191 @@ describe("Dashboard: the daily summary", () => {
 
     await screen.findByRole("button", { name: "Daily summary" });
     expect(screen.queryByRole("button", { name: "View summary" })).toBeNull();
+  });
+});
+
+describe("Dashboard: the voice", () => {
+  it("offers the microphone at the centre and the mute control, and sends a spoken order", async () => {
+    const api = fakeApi();
+    const audio = {
+      unlock: vi.fn(async () => true),
+      startCapture: vi.fn(async () => ({
+        stop: async () => new Float32Array(1600),
+        cancel: () => undefined,
+      })),
+      decode: vi.fn(async () => ({ seconds: 1 })),
+      now: () => 0,
+      schedule: vi.fn(async () => undefined),
+      level: () => 0,
+      pulse: () => ({ start: () => undefined, stop: () => undefined }),
+    };
+    render(
+      <Harness api={api}>
+        <Dashboard audio={audio} />
+      </Harness>,
+    );
+
+    // The button is off until GET /voice says ready.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Talk to Jarvis" }).getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send order" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Send order" }));
+
+    await waitFor(() => expect(api.postCommand).toHaveBeenCalledWith("open my mail"));
+    expect(screen.getByRole("button", { name: "Mute voice" })).toBeTruthy();
+  });
+});
+
+/** A `status` event: an order that waits in the queue (position) or runs (no position). */
+function statusEvent(payload: Record<string, unknown>) {
+  const event = {
+    v: 1,
+    type: "status",
+    command_id: "c1",
+    ts: "2026-12-23T12:00:00Z",
+    payload,
+  } as unknown as DashboardEvent;
+  act(() => {
+    probe.dispatch?.({ type: "event", event });
+  });
+}
+
+describe("Dashboard: the order bar (D-112)", () => {
+  function renderDashboard() {
+    const api = fakeApi();
+    render(
+      <Harness api={api}>
+        <Dashboard />
+      </Harness>,
+    );
+    return api;
+  }
+
+  const toggle = () => screen.getByRole("button", { name: /Type an order|Hide/ });
+  const field = () => screen.getByLabelText("Order for Jarvis");
+
+  it("starts with the bar hidden, and the button says so", () => {
+    renderDashboard();
+
+    expect(toggle().textContent).toBe("Type an order");
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    expect(toggle().getAttribute("aria-controls")).toBe("command-bar");
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+  });
+
+  it("opens the bar from its button with the focus in the field, and the button says Hide", () => {
+    renderDashboard();
+
+    fireEvent.click(toggle());
+
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(false);
+    expect(document.activeElement).toBe(field());
+    expect(toggle().textContent).toBe("Hide");
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("hides the bar from Hide and keeps the focus on the button", () => {
+    renderDashboard();
+    fireEvent.click(toggle());
+
+    fireEvent.click(toggle());
+
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("opens with / and does not type the slash", () => {
+    renderDashboard();
+
+    fireEvent.keyDown(document.body, { key: "/" });
+
+    expect(document.activeElement).toBe(field());
+    expect((field() as HTMLInputElement).value).toBe("");
+  });
+
+  it("only focuses the field with / when the bar is already open", () => {
+    renderDashboard();
+    fireEvent.click(toggle());
+    toggle().focus();
+
+    fireEvent.keyDown(document.body, { key: "/" });
+
+    expect(document.activeElement).toBe(field());
+    expect(toggle().textContent).toBe("Hide");
+  });
+
+  it("ignores / with a modifier, inside a text field, and in a dialog", () => {
+    renderDashboard();
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: "/" });
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+    input.remove();
+
+    fireEvent.keyDown(document.body, { key: "/", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "/", altKey: true });
+    fireEvent.keyDown(document.body, { key: "/", metaKey: true });
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.appendChild(dialog);
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+    dialog.remove();
+  });
+
+  it("ignores / while the microphone records", async () => {
+    const audio = {
+      unlock: vi.fn(async () => true),
+      startCapture: vi.fn(async () => ({
+        stop: async () => new Float32Array(1600),
+        cancel: () => undefined,
+      })),
+      decode: vi.fn(async () => ({ seconds: 1 })),
+      now: () => 0,
+      schedule: vi.fn(async () => undefined),
+      level: () => 0,
+      pulse: () => ({ start: () => undefined, stop: () => undefined }),
+    };
+    render(
+      <Harness api={fakeApi()}>
+        <Dashboard audio={audio} />
+      </Harness>,
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Talk to Jarvis" }).getAttribute("aria-disabled")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Talk to Jarvis" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send order" })).toBeTruthy());
+
+    fireEvent.keyDown(document.body, { key: "/" });
+
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+  });
+
+  it("hides on Escape in the field and gives the focus back to the button", () => {
+    renderDashboard();
+    fireEvent.click(toggle());
+
+    fireEvent.keyDown(field(), { key: "Escape" });
+
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it("shows the queue position in the footer while the bar is hidden", () => {
+    renderDashboard();
+
+    statusEvent({ state: "queued", position: 2 });
+
+    expect(screen.getByText("Queued at position 2")).toBeTruthy();
+    expect((document.getElementById("command-bar") as HTMLFormElement).hidden).toBe(true);
+  });
+
+  it("reads the quota as a plain sentence before the first order", () => {
+    renderDashboard();
+
+    expect(screen.getByText("Plan usage appears after the first order")).toBeTruthy();
+    expect(screen.queryByText(/quota: no data/)).toBeNull();
   });
 });

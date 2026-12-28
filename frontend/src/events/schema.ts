@@ -9,6 +9,12 @@ export type StatusState = "idle" | "queued" | "thinking" | "acting";
 export interface StatusPayload {
   state: StatusState;
   position: number | null;
+  /**
+   * What the order is doing now, in simple terms (D-121): "calendar", "mail", "todos", "news" or
+   * "writing". Optional and open: a value the dashboard does not know is kept as it is, and is
+   * ignored by the label. Null or absent when there is nothing to say.
+   */
+  step?: string | null;
 }
 
 export interface TextPayload {
@@ -96,7 +102,8 @@ const STATUS_STATES: readonly string[] = ["idle", "queued", "thinking", "acting"
 const PAYLOAD_GUARDS: Record<EventType, Guard> = {
   status: (p) =>
     isRecord(p) && typeof p["state"] === "string" && STATUS_STATES.includes(p["state"]) &&
-    isNullable(isNumber)(p["position"]),
+    isNullable(isNumber)(p["position"]) &&
+    (p["step"] === undefined || isNullable(isString)(p["step"])),
   text: (p) => isRecord(p) && isString(p["delta"]),
   tool: (p) =>
     isRecord(p) &&

@@ -27,7 +27,7 @@ export default defineConfig({
   projects: [
     {
       name: "main",
-      testIgnore: "**/summary.spec.ts",
+      testIgnore: ["**/summary.spec.ts", "**/voice.spec.ts"],
       use: { ...devices["Desktop Chrome"] },
     },
     {
@@ -35,6 +35,20 @@ export default defineConfig({
       testMatch: "**/summary.spec.ts",
       dependencies: ["main"],
       use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      // The voice (plan phase 6): a fake microphone that is always granted, so the recording
+      // runs without a prompt. It runs last: its answers are read aloud by the page it opens.
+      name: "voice",
+      testMatch: "**/voice*.spec.ts",
+      dependencies: ["summary"],
+      use: {
+        ...devices["Desktop Chrome"],
+        permissions: ["microphone"],
+        launchOptions: {
+          args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+        },
+      },
     },
   ],
 });

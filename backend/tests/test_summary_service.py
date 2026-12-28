@@ -113,6 +113,7 @@ def _service(
     news: News | None = None,
     write: Writer | None = None,
     clock: Clock | None = None,
+    steps: list[str] | None = None,
 ) -> tuple[SummaryService, list[str], list[Event]]:
     replies: list[str] = []
     events: list[Event] = []
@@ -133,8 +134,46 @@ def _service(
         clock=clock or Clock(),
         quota=lambda: None,
         pending_questions=lambda: 0,
+        progress=(steps if steps is not None else []).append,
     )
     return service, replies, events
+
+
+def test_the_run_reports_each_part_in_order(conn: sqlite3.Connection) -> None:
+    steps: list[str] = []
+    service, _, _ = _service(conn, steps=steps)
+
+    asyncio.run(service.run())
+
+    assert steps == ["calendar", "todos", "mail", "news", "writing"]
+
+
+def test_a_failed_read_does_not_stop_the_steps_after_it(conn: sqlite3.Connection) -> None:
+    steps: list[str] = []
+    service, _, _ = _service(conn, dates=Dates(RuntimeError("boom")), steps=steps)
+
+    asyncio.run(service.run())
+
+    assert steps == ["calendar", "todos", "mail", "news", "writing"]
+
+
+def test_the_recent_news_is_not_reported_as_a_step(conn: sqlite3.Connection) -> None:
+    steps: list[str] = []
+    news = News((NOW - timedelta(hours=1)).isoformat())
+    service, _, _ = _service(conn, news=news, steps=steps)
+
+    asyncio.run(service.run())
+
+    assert steps == ["calendar", "todos", "mail", "writing"]
+
+
+def test_the_mail_is_not_reported_when_it_is_not_released(conn: sqlite3.Connection) -> None:
+    steps: list[str] = []
+    service, _, _ = _service(conn, mail=Mail(enabled=False), steps=steps)
+
+    asyncio.run(service.run())
+
+    assert steps == ["calendar", "todos", "news", "writing"]
 
 
 def test_news_read_less_than_three_hours_ago_is_reused() -> None:

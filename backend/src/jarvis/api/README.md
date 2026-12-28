@@ -16,14 +16,15 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 
 ## Archivos clave
 
-- `app.py`: `create_app(settings, *, brain_factory=None, clock=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
-- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048).
+- `app.py`: `create_app(settings, *, brain_factory=None, clock=None, voice_loader=None)`. Monta los middlewares y las rutas. El `lifespan` abre el almacén, carga la configuración del perfil, escribe un token nuevo, crea el registro, el filtro, el cerebro, el servicio, el bus y la cola, y arranca el worker. Al salir cancela el worker, cierra el cerebro y el almacén.
+- `command_queue.py`: `CommandQueue` (FIFO con un worker, tamaño máximo), `current_command_id()` (la orden en curso: un valor del worker, no una ContextVar, porque el cliente del SDK conserva el contexto de su creación; F-04) y `action_event(...)`. Traduce `BrainEvent` a eventos. `enqueue_job(work)` encola una tarea de TO-DOs (lectura de Notion o sincronización) que corre en turno con las órdenes (D-048). `defer_read(key, work, cancellable=)` registra una lectura que una herramienta pide durante el primer turno de una orden (D-118): la orden la espera (ver "Lecturas que la orden espera").
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
+- `voice_routes.py`: las rutas de la voz (`GET /voice`, `POST /voice/transcribe`, `POST /voice/speak`), con token. Ver la sección "Voz" al final y `jarvis/voice/README.md`.
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, y `summary: SummaryService`, el resumen diario).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, `summary: SummaryService`, el resumen diario, y `voice: VoiceService`, la voz).
 
 ## Flujo de una orden
 
@@ -36,6 +37,22 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 Posición: cuenta las órdenes por delante **incluida la que se ejecuta**, más uno. Con el worker libre, la primera recibe 1; una orden enviada mientras otra corre recibe 2.
 
 Un fallo del cerebro o del servicio emite `error` con `kind: "internal_error"` y un mensaje fijo, sin la excepción ni el texto de la orden. El worker sigue vivo para la siguiente.
+
+### Lecturas que la orden espera (D-118)
+
+Cuando una orden pide datos frescos (`news_refresh`, `todos_refresh`, `mail_triage`), la orden no responde con "va en camino": espera a la lectura.
+
+- El primer turno del cerebro registra la lectura (`defer_read`) y la herramienta responde "Refresh started. End this turn now…". Dos pedidos de la misma lectura cuentan una vez; lecturas distintas corren todas, en el orden en que se pidieron.
+- Terminado el primer turno, el worker corre las lecturas dentro del mismo trabajo de la cola. Antes de cada una emite `status acting` con el `command_id` de la orden y su `step` (`news_refresh`→`news`, `todos_refresh`→`todos`, `mail_triage`→`mail`, D-121) (una orden a la vez, D-048, y el segundo turno no empieza hasta que todas terminan). Las lecturas cancelables comparten un tope de 90 s (`READ_WAIT_SECONDS`); el tiempo de una lectura no cancelable no les descuenta.
+- Después, un segundo `brain.run` en la misma sesión recibe un texto interno fijo en inglés: las lecturas terminaron (o fallaron, o no acabaron a tiempo, nombradas); que responda la última orden con la caché. Pedir otra lectura en ese turno devuelve "already read" y no la agenda.
+- Del primer turno no se publica el `text` posterior al pedido de la lectura, ni su `done`. El `done` de la orden es uno solo, el del último turno. `quota`, `tool` y `status` se publican como siempre. Si el primer turno ya publicó texto, el primer `text` del segundo se publica con un espacio delante (salvo que ya empiece por uno): el panel une los `delta` y la voz corta por los espacios.
+- `order_scope` (la pasada de correo, D-086) envuelve cada turno por separado; las lecturas corren fuera de él, y el triage abre su propia pasada.
+- Un `error` del primer turno termina la orden sin segundo turno; las lecturas pendientes corren igual, para no dejar el panel viejo.
+- Al vencer el tope, una lectura cancelable que sigue corriendo se cancela, y las cancelables que quedan dan `timeout` sin correr; el segundo turno lo dice. El triage de correo (`cancellable: false`) escribe en Gmail: no se corta y no tiene tope; la orden lo espera hasta el final, y después hace el segundo turno con su resultado. Las lecturas que vienen después de él también corren.
+- Cierre del servidor durante la espera: se cancelan las lecturas que se pueden cortar.
+- Fuera de una orden, `defer_read` encola la lectura como un trabajo, igual que antes.
+- Los botones Refresh (`/news/refresh`, `/todos/refresh`, `/mail/triage`…) no pasan por `defer_read`: no publican `step` ni `acting`.
+- Registro: `order read finished` con el nombre de la lectura, su duración y su resultado (`done`, `failed`); nunca el texto de la orden ni los datos (D-050).
 
 Un deshacer, aceptar o rechazar que el servicio rechaza sin cambiar el estado (motivos `not_found`, `invalid_state`, `not_undoable`, `state_changed`, o `internal_error` sin estado, que es el fallo interno del servicio) emite `error` con `kind: "action_rejected"` y el `command_id` de la orden, con el mensaje fijo `action not undone: <motivo>` (o `accepted` / `rejected`). Si el rechazo sí cambió el estado (`undo_failed`, `failed`, `expired`), solo sale el evento `action`.
 
@@ -82,6 +99,9 @@ Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos
 - Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
 - Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
 - El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
+| `GET /voice` | sí | Estado de la voz: `{status, reason, voice, speed}`; `status` es `loading`, `ready` o `unavailable`. Nunca carga nada (ver "Voz") |
+| `POST /voice/transcribe` (`audio/wav`) | sí | WAV de hasta 30 s y 1 MiB → `200 {text}`. `413 audio_too_large`, `400 invalid_audio`, `503 voice_not_ready` con `status` |
+| `POST /voice/speak` `{text}` | sí | Texto de 1 a 600 caracteres, sin caracteres de control ni sustitutos sueltos → `200 audio/wav` (24 kHz). `400 invalid_text` (también un cuerpo que no es `{text}` o un JSON demasiado anidado), `503 voice_not_ready` con `status` |
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
 
 `GET /actions` no devuelve `reason`: el almacén no guarda el motivo de cada estado; el motivo viaja solo en el evento `action`. Por eso el campo sale como `null`.
@@ -104,7 +124,8 @@ Desde `backend/`:
 
 ```powershell
 uv run pytest tests/test_api_static.py                       # dashboard: meta con token, CSP, assets, sin dist
-uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest tests/test_api_security.py tests/test_api_tickets.py tests/test_api_command_queue.py tests/test_api_command_queue_reads.py tests/test_api_http.py tests/test_api_ws.py tests/test_api_app.py
+uv run pytest -m integration tests/integration/test_news_wait_e2e.py   # una orden de noticias espera el Refresh (D-118)
 uv run pytest tests/test_api_todos.py                       # rutas de TO-DOs y regla de production (D-028)
 uv run pytest -m integration tests/integration/test_todos_e2e.py   # refresh, marcar, sincronizar y cierre
 ```
@@ -132,6 +153,15 @@ Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_acti
 
 - `POST /summary` (202) encola `services.summary.run_claimed`: el slot se toma con `claim()` antes de encolar y se libera al terminar o si la cola rechaza el trabajo. Con el slot tomado, otro `POST /summary` (o `summary_run`) responde `409 {"detail": {"code": "summary_running", ...}}` sin encolar.
 - `GET /summary` devuelve el último resumen desde SQLite; antes del primero, `status: "none"`. El evento `panel` con `panel: "summary"` lleva el mismo cuerpo, al empezar (`running`) y al terminar.
+- El resumen publica `status acting` con `step` antes de cada parte que corre: `calendar`, `todos`, `mail` (si el triage está liberado), `news` (solo si se relee) y `writing` (D-121). Vale para la orden y para `POST /summary`. El `idle` final lo emite la cola al vaciarse.
 - El texto final sale también como evento `text` de la orden en curso (el trabajo del resumen), así que el subtítulo lo muestra igual que una respuesta.
 - Al arrancar, `services.summary.recover_interrupted()` marca como `failed` (motivo `restart`) un resumen que quedó `running`.
 - Pruebas: `uv run pytest -m integration tests/integration/test_summary_e2e.py` (FakeBrain, cassette de la redacción, sin conectores) y `uv run pytest tests/test_summary_service.py tests/test_summary_handlers.py tests/test_summary_compose.py tests/test_summary_assemble.py`.
+
+## Voz (fase 6, feature 1, D-104)
+
+- Las rutas de voz no pasan por la cola de órdenes: el texto que devuelve `/voice/transcribe` lo envía el frontend por la ruta normal `POST /command` (feature 3), así que tiene los mismos filtros.
+- `services.voice.start()` carga los modelos en segundo plano desde el `lifespan`; el servidor arranca aunque falten (estado `unavailable`, motivo `models_missing`).
+- Límites antes de decodificar: `Content-Length` por encima del tope se rechaza sin leer el cuerpo; sin esa cabecera, la lectura en streaming se corta en 1 MiB + 1 byte. El `{text}` de `/voice/speak` se lee con tope de 8 KiB. Un error del motor es `500 voice_error` con solo el nombre de la excepción en el log.
+- Los logs solo llevan duraciones (`voice transcription done: 2.00 s of audio`) y estados. Nunca el texto transcrito, el texto a hablar ni el audio (hay un test con `caplog`).
+- Pruebas: `uv run pytest tests/test_api_voice.py`; de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`.

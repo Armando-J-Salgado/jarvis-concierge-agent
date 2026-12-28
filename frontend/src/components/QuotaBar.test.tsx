@@ -46,10 +46,10 @@ describe("QuotaBar", () => {
     expect(text).toContain("resets ");
   });
 
-  it("says there is no data when the quota is unknown", () => {
+  it("says the plan usage appears after the first order when the quota is unknown", () => {
     const { container } = render(<QuotaBar quota={null} />);
 
-    expect(container.textContent).toBe("quota: no data");
+    expect(container.textContent).toBe("Plan usage appears after the first order");
   });
 
   it("shows one decimal so a value at the threshold reads as its colour", () => {
