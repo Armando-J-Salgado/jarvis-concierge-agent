@@ -20,6 +20,7 @@ from jarvis.store.repositories import ActionsRepository
 from jarvis.summary.service import SummaryService
 from jarvis.todos.service import TodosService
 from jarvis.voice.service import VoiceService
+from jarvis.voice.wake_service import WakeService
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Services:
     cleanup: CleanupService
     summary: SummaryService
     voice: VoiceService
+    wake: WakeService
 
 
 def get_services(connection: HTTPConnection) -> Services:

@@ -27,6 +27,7 @@ from jarvis.voice.audio import (
     encode_wav,
 )
 from jarvis.voice.service import VoiceNotReadyError, VoiceService, VoiceStatus
+from jarvis.voice.wake_service import WakeStatus
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ class VoiceStatusOut(BaseModel):
     reason: str | None
     voice: str
     speed: float
+    wake: WakeStatus
+    wake_follow_up_ms: int
 
 
 class TranscriptOut(BaseModel):
@@ -59,8 +62,14 @@ class _BodyTooLargeError(Exception):
 @voice_router.get("/voice", response_model=VoiceStatusOut)
 async def voice_status(services: ServicesDep) -> VoiceStatusOut:
     voice = services.voice
+    wake = services.wake
     return VoiceStatusOut(
-        status=voice.status, reason=voice.reason, voice=voice.voice, speed=voice.speed
+        status=voice.status,
+        reason=voice.reason,
+        voice=voice.voice,
+        speed=voice.speed,
+        wake=wake.status,
+        wake_follow_up_ms=wake.follow_up_ms,
     )
 
 
