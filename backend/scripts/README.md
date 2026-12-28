@@ -6,6 +6,10 @@ Utilidades manuales del backend. No corren en CI ni en `pytest`.
 
 - `brain_smoke.py`: primera prueba real del cerebro (feature 3). Envía dos órdenes en staging con config vacía (una lectura de calendario y un intento de enviar correo) con la cuenta personal (`CLAUDE_CONFIG_DIR`, sin API key). Imprime solo tipos de evento, herramientas, decisiones y cuota; nunca el texto de las respuestas.
 
+- `download_wake_models.py`: baja los tres modelos de la palabra de activación (openWakeWord v0.5.1) a `models/wake/` y verifica tamaño y SHA-256 de cada uno (fase 6B). No toca los que ya están bien; si uno no coincide, lo borra y sale con código 1. Licencia CC BY-NC-SA 4.0, solo uso no comercial. Uso desde `backend/`: `uv run python scripts/download_wake_models.py [--models-dir <carpeta>]`.
+
+- `wake_eval.py`: evaluación manual de la palabra (fase 6B). Sintetiza con Kokoro las frases de `tools/spikes/wake` y mide: cuántas veces se detecta "Hey Jarvis" y cuántos falsos aciertos hay, con la compuerta de voz encendida y apagada, y el procesador en silencio y con voz (porcentaje de un núcleo). No guarda audio ni imprime puntuaciones; tarda menos de un minuto. Sale con código 2 si faltan modelos. No corre en CI. Uso desde `backend/`: `uv run python scripts/wake_eval.py`.
+
 - `voice_eval.py`: evaluación manual de la voz (fase 6, feature 1). Sintetiza cinco frases en inglés con Kokoro, las transcribe con `small` (y con `small.en` si está en `models/whisper-small-en/`) e imprime el WER aproximado y la latencia. No baja nada salvo con `--download-small-en`. Sale con código 2 si faltan los modelos. No corre en CI. Ver `src/jarvis/voice/README.md`.
 
 ## Cómo correr
