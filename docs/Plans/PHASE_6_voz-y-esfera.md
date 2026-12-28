@@ -1,6 +1,6 @@
 # Fase 6 — Voz y esfera · Plan de implementación
 
-Fecha: 2026-12-23 · Estado: aprobado por el usuario (2026-12-23) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 6 · Diseño: § 4 (voz) y § 6 (esfera, micrófono, subtítulo) · Decisiones: D-001 a D-098 y D-099 a D-105 (este plan)
+Fecha: 2026-12-23 · Estado: cerrada (PR #71 a `master`, 2026-12-28) · Plan general: `docs/Plans/GENERAL_PLAN.md` § Fase 6 · Diseño: § 4 (voz) y § 6 (esfera, micrófono, subtítulo) · Decisiones: D-001 a D-098 y D-099 a D-105 (este plan)
 
 **Objetivo de la fase:** que Jarvis se opere principalmente por voz.
 
