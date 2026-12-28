@@ -10,24 +10,28 @@ function peak(from: number, to: number): number {
 }
 
 describe("renderWaitingSound", () => {
-  it("is one loop, never louder than its peak, far below the voice", () => {
+  it("is one short loop, never louder than its peak, far below the voice", () => {
     expect(sound.length).toBe(Math.round(LOOP_S * RATE));
+    expect(LOOP_S).toBeLessThan(1.5);
     expect(peak(0, LOOP_S)).toBeCloseTo(PEAK, 4);
     expect(PEAK).toBeLessThan(0.37 / 10);
   });
 
-  it("starts and ends in silence, so the loop has no click", () => {
-    expect(peak(0, 0.1)).toBe(0);
-    expect(peak(LOOP_S - 0.1, LOOP_S)).toBe(0);
+  it("has three quick notes, each one a little louder than the one before", () => {
+    const first = peak(0, 0.08);
+    const second = peak(0.142, 0.222);
+    const third = peak(0.284, 0.364);
+    expect(first).toBeGreaterThan(PEAK * 0.5);
+    expect(second).toBeGreaterThan(first);
+    expect(third).toBeGreaterThan(second);
   });
 
-  it("has two notes with a quiet moment between them, not a steady tone", () => {
-    expect(peak(0.1, 1)).toBeGreaterThan(PEAK * 0.8);
-    expect(peak(3.3, 4.2)).toBeGreaterThan(PEAK * 0.8);
-    expect(peak(2.4, 3.3)).toBeLessThan(PEAK * 0.05);
+  it("rests after the third note, so it is a rhythm and not a steady tone", () => {
+    expect(peak(0.9, LOOP_S)).toBeLessThan(PEAK * 0.05);
   });
 
-  it("starts each note slowly", () => {
-    expect(peak(0.1, 0.13)).toBeLessThan(PEAK * 0.2);
+  it("starts each note without a click, and the loop has no seam", () => {
+    expect(peak(0, 0.002)).toBeLessThan(PEAK * 0.1);
+    expect(peak(LOOP_S - 0.002, LOOP_S)).toBeLessThan(PEAK * 0.01);
   });
 });

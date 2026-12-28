@@ -13,9 +13,9 @@ Fase activa: 6 — Voz y esfera (plan `docs/Plans/PHASE_6_voz-y-esfera.md`, apro
 | 4 · Cierre de la fase | en revisión | Orchestrator + Reviewer | `feature/cierre-fase-6` | #70, #71 (a `master`, sin mergear) | 2026-12-23 | Reviewer: apta con observaciones, 6 fallas menores corregidas (`tools/qa-analysis/reports/phase6-2026-12-23.md`). Micrófono sin círculo y altura de los paneles listos (D-115, D-116). Falta la prueba del usuario con su voz (`SMOKE_MANUAL.md`, Fase 6) |
 | 5 · Observaciones de la prueba de voz | terminada | Coder (2) | `feature/voz-observaciones` | #73 | 2026-12-23 | Voz sin pausas y texto con el primer sonido (D-117), órdenes que esperan los datos frescos (D-118), subtítulo con margen y desvanecido (D-119). Con Claude y voz reales: noticias sin nada guardado, 42 s hasta la voz (20 s de búsqueda); calendario, 8.4 s; TO-DOs con refresh, 30 s; pausa máxima entre trozos, 0.12 s. El usuario lo probó: la voz tardó más de 2 min en sonar (ver D-120) |
 | 6 · Voz natural (segunda prueba) | terminada | Coder (2) | `feature/voz-natural` | #74 | 2026-12-23 | Voz y texto frase por frase (D-120), espera con frase, sonido y etiqueta (D-121), tono que interpreta y resumen de 130 a 240 palabras (D-122), servidor de 3.3 a 1.1 GB (D-123). Con Claude y voz reales: primera señal hablada a los 2–4 s; calendario, 19 s; noticias sin nada guardado, 44 s; resumen, 55 s. El resumen ahora recibe las fechas de los TO-DOs (antes las deducía del nombre). El usuario lo probó: más fluida |
-| 7 · Sonido de espera más suave | en revisión | Orchestrator | `feature/sonido-espera` | #75 | 2026-12-23 | Notas sueltas con silencio en lugar de dos tonos continuos. Mergeado; falta que el usuario lo oiga |
+| 7 · Sonido de espera | en revisión | Orchestrator | `feature/sonido-carga` | #75 y el PR de esta rama | 2026-12-28 | El de #75 era demasiado lento para el usuario. Eligió tres notas cortas que suben y una pausa (D-124) entre cinco opciones. Falta su OK para mergear #71 a `master` |
 
-Cuota al 2026-12-23 23:41: 5 h 5 % · semanal 28 %.
+Cuota al 2026-12-28 13:26: 5 h 1 % · semanal 0 %.
 
 ## Bloqueos y dudas abiertas
 
@@ -39,6 +39,7 @@ Cuota al 2026-12-23 23:41: 5 h 5 % · semanal 28 %.
   - la propuesta no muestra la línea YAML exacta.
 - Una primera página llena de dudosos ya vistos puede frenar el triage (`backend/src/jarvis/mail/README.md`).
 - Sin probar con el cerebro real:
+  - ordenar el correo con una orden hablada o escrita (solo pruebas automáticas);
   - la segunda señal de Promociones;
   - `updates` y `primary` en production;
   - aceptar una propuesta con invitados.
