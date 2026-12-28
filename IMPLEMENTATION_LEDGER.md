@@ -12,7 +12,7 @@ Cuota al 2026-12-28 14:58: 5 h 3 % · semanal 0 %.
 
 ## Bloqueos y dudas abiertas
 
-- Palabra de activación (después de la fase 6, decidido por el usuario el 2026-12-23): el usuario podría cambiarle el nombre a Jarvis, así que el diseño debe permitir otra frase. Candidatos: openWakeWord (modelo "hey jarvis" listo, solo uso no comercial) o un detector de vocabulario abierto. Interruptor apagado por defecto e indicador visible.
+- Palabra de activación (D-125): plan propuesto en `docs/Plans/PHASE_6B_palabra-de-activacion.md`, espera la aprobación del usuario. Va antes de la fase 7.
 - Límites aceptados de la voz (fase 6):
   - mientras transcribe no se puede cancelar;
   - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.

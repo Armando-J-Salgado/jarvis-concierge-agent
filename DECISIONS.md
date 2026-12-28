@@ -801,3 +801,7 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 2026-12-28 · Decidió: usuario (comparó cinco opciones) · Estado: vigente · Precisa: D-121
 - Contexto: El primer sonido (dos tonos continuos) molestaba por fuerte. El segundo (notas sueltas cada 3 s) era demasiado lento y no daba la sensación de que algo está cargando.
 - Decisión: tres notas cortas que suben y una pausa breve, como los puntos de "escribiendo…", en un bucle de 1.17 s y unos 6 dB por debajo del primer sonido. No cambia cuándo suena ni que "Mute" lo apaga.
+
+### D-125 · Palabra de activación: "Hey Jarvis", cambiable
+2026-12-28 · Decidió: usuario · Estado: vigente
+- Decisión: se hace antes de la fase 7. La frase es "Hey Jarvis", con un diseño que permita cambiarla. Funciona solo con el dashboard abierto. Al terminar la respuesta, Jarvis escucha unos segundos más sin repetir la frase. Interruptor apagado por defecto e indicador visible.
