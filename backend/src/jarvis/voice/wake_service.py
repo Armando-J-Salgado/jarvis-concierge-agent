@@ -1,6 +1,6 @@
 """``WakeService``: loads the wake word and the speech detector in the background, reports their
 state, builds one listener per listening session and keeps only one session at a time (plan 6B,
-§ 5). A new session replaces the old one: the old task is cancelled and marked as replaced.
+§ 5). A new session takes the slot, and the old one is told through ``taken_over``.
 
 The state is ``loading`` until the loader returns, then ``ready``, or ``unavailable`` with the same
 short reasons as the voice (``models_missing`` or ``load_failed``). The service never logs audio,

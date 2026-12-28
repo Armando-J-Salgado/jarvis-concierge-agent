@@ -819,14 +819,16 @@ Se armó con los nombres reales de las herramientas de los conectores de la cuen
 | Encima, sin filtros | 9 de 10, con 0.5 y con 0.8 |
 | Jarvis solo, 5 min con filtros y 1 min sin ellos | ninguna activación; máximo 0.014 y 0.159 |
 | Ambiente, 30 min de audio con filtros | una activación (0.994); el usuario confirma que alguien dijo la frase |
+| Ambiente, otros 30 min con filtros, a 48 kHz y con la pestaña oculta | ninguna activación; máximo 0.286 |
 | Pestaña oculta, unos 20 min | sin huecos mayores de 0.2 s |
 | Audio perdido con un `AudioContext` a 16 kHz | del 15 % al 34 % |
 | Audio perdido a la frecuencia del equipo (48 kHz) | nada |
-| Procesador | de 6.6 % a 7.9 % de un núcleo, por encima del 5 % previsto |
+| Procesador, en la prueba | de 6.4 % a 7.9 % de un núcleo |
+| Procesador, en el servidor de Jarvis (`wake_eval.py`) | 0.3 % en silencio y 2.2 % con voz: los modelos solo corren cuando hay voz, sin perder detecciones |
 | "Hey Travis" con voces sintéticas | hasta 0.77 |
 
 - Decisión:
   - **Micrófono:** sin cancelación de eco, supresión de ruido ni ganancia automática mientras el interruptor está encendido. Con la cancelación, las dos primeras frases de cada tanda puntuaron casi 0.
   - **Umbral:** 0.8, configurable.
   - **Frecuencia:** se captura a la del equipo y se remuestrea a 16 kHz en la página.
-- Pendiente: 30 min de ambiente sin filtros, y bajar el procesador del 5 % de un núcleo.
+- Pendiente: 30 min de ambiente sin filtros, con el Jarvis real (cierre del plan 6B).
