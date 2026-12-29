@@ -5,7 +5,8 @@
 # Phase 4 adds the mail scenarios (mail.spec.ts) and runs all of them again. Phase 5 adds the daily
 # summary (summary.spec.ts) and runs all of them, phases 2 to 4 included. Phase 6 adds the orb
 # (orb.spec.ts) and runs all of them, phases 2 to 5 included. Phase 6 also adds the voice
-# (voice.spec.ts): the backend runs with JARVIS_VOICE=fake (FakeSTT and FakeTTS), and the browser
+# (voice.spec.ts) and "Hey Jarvis" (wake.spec.ts, phase 6B: a generated WAV is the microphone): the backend
+# runs with JARVIS_VOICE=fake (FakeSTT, FakeTTS and the fake wake detector), and the browser
 # gets a fake microphone. Other phases have none yet and exit 0. The script builds the frontend if
 # needed, prepares a throwaway data folder (never the real data/), starts the backend on a free
 # port with JARVIS_BRAIN=fake, runs Playwright and stops
