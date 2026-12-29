@@ -3,7 +3,7 @@
  * order, sends it through the normal route, and speaks the answer sentence by sentence. The
  * components only read the state and call the actions; the browser audio is injected in tests.
  */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { ApiError, describeError, type VoiceStatus, type WakeAvailability } from "../api/client";
 import { useApi, useDashboard, useDashboardEvents } from "../state/contexts";
 import { CAPTURE_RATE, createVoiceAudio, type Capture, type VoiceAudio } from "./audio";
@@ -181,6 +181,9 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   // The orders this page sent from the microphone: a new order of another kind cuts the follow-up.
   const ownOrdersRef = useRef(new Set<number>());
   const speakingRef = useRef(false);
+  // "Hey Jarvis" takes an order now: an answer that comes meanwhile is shown, never spoken over it.
+  const wakeOpenRef = useRef(false);
+  const wakeWordsRef = useRef(false);
   speakingRef.current = speech.phase !== "idle";
 
   const captureRef = useRef<Capture | null>(null);
@@ -237,7 +240,12 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   );
 
   const accepting = useCallback(
-    () => availableRef.current.status === "ready" && !mutedRef.current && phaseRef.current === "idle",
+    () =>
+      availableRef.current.status === "ready" &&
+      !mutedRef.current &&
+      phaseRef.current === "idle" &&
+      !wakeOpenRef.current &&
+      !wakeWordsRef.current,
     [],
   );
 
@@ -370,6 +378,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       const controller = new AbortController();
       controllerRef.current = controller;
       let heard: string;
+      wakeWordsRef.current = true;
       try {
         heard = await api.transcribe(encodeWav(samples, LISTEN_RATE), controller.signal);
       } catch (error: unknown) {
@@ -381,6 +390,8 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
         }
         showNotice(TRANSCRIBE_FAILED);
         return NO_ORDER;
+      } finally {
+        wakeWordsRef.current = false;
       }
       const order = (source === "wake" ? stripWakePhrase(heard) : heard.trim()).slice(0, MAX_ORDER);
       if (order === "") {
@@ -582,6 +593,9 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   // Keys: Space or Enter sends, Escape cancels or silences, while the voice is busy (D-107).
   const speaking = speech.phase !== "idle";
   const wakeOpen = wake.open;
+  useLayoutEffect(() => {
+    wakeOpenRef.current = wakeOpen;
+  }, [wakeOpen]);
   useEffect(() => {
     const active = phase === "starting" || phase === "listening" || speaking || wakeOpen;
     if (!active) {

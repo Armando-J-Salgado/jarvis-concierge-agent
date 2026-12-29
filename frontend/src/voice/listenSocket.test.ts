@@ -150,11 +150,22 @@ describe("createListenSocket", () => {
     expect(onState).toHaveBeenLastCalledWith("unavailable");
   });
 
-  it("stops with unauthorized when the close is 1008 or the ticket is refused", async () => {
+  it("comes back when an open socket closes with 1008: a page that slept sent its audio at once", async () => {
     const onState = vi.fn();
     createListenSocket({ origin: "http://h", requestTicket: async () => "t", isRefused: () => false, onEvent: vi.fn(), onState, createSocket: factory });
     await settle();
     last().open();
+    last().drop(1008);
+    expect(onState).toHaveBeenLastCalledWith("reconnecting");
+    vi.advanceTimersByTime(1000);
+    await settle();
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
+
+  it("stops with unauthorized when 1008 comes before it opens or the ticket is refused", async () => {
+    const onState = vi.fn();
+    createListenSocket({ origin: "http://h", requestTicket: async () => "t", isRefused: () => false, onEvent: vi.fn(), onState, createSocket: factory });
+    await settle();
     last().drop(1008);
     expect(onState).toHaveBeenLastCalledWith("unauthorized");
 

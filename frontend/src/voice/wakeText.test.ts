@@ -17,6 +17,16 @@ describe("stripWakePhrase", () => {
     expect(stripWakePhrase("tell me about Jarvis")).toBe("tell me about Jarvis");
   });
 
+  it("takes off what was heard just before the phrase: Jarvis's own voice, or the room", () => {
+    expect(stripWakePhrase("five important emails. Hey Jarvis, what's on my calendar?")).toBe("what's on my calendar?");
+    expect(stripWakePhrase("and it needs an answer. Hey, Jarvis.")).toBe("");
+  });
+
+  it("keeps a phrase that comes late in the order", () => {
+    const long = `Jarvis, ${"write this down ".repeat(8)}and say hey Jarvis at the end`;
+    expect(stripWakePhrase(long)).toBe(long.slice("Jarvis, ".length));
+  });
+
   it("does not take a word that only starts with Jarvis", () => {
     expect(stripWakePhrase("Jarvisito is a dog")).toBe("Jarvisito is a dog");
   });

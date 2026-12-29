@@ -9,6 +9,7 @@ import { fakeApi } from "../test/fakeApi";
 import type { Capture, VoiceAudio } from "./audio";
 import { UNAVAILABLE_NOTICE } from "./speaker";
 import { PHRASES } from "./phrases";
+import { WAKE_KEY } from "./useWake";
 import { AUTO_SEND_MS, MAX_ORDER, MIC_BLOCKED, MIC_FAILED, MIC_MISSING, MUTED_KEY, NO_WORDS, TRANSCRIBE_FAILED, availabilityMessage, useVoice } from "./useVoice";
 
 const TS = "2026-12-23T15:00:00Z";
@@ -492,5 +493,55 @@ describe("useVoice: notices end with the next order", () => {
     expect(hook.result.current.notice).toBe(TRANSCRIBE_FAILED);
     act(() => dispatchRef.current?.({ type: "summary-starting" }));
     expect(hook.result.current.notice).toBeNull();
+  });
+});
+
+describe("useVoice: an answer that comes while \"Hey Jarvis\" takes an order", () => {
+  it("is shown as text and not spoken over the user; the next answer is spoken", async () => {
+    window.localStorage.setItem(WAKE_KEY, "1");
+    const sockets: { onopen: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null }[] = [];
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        readyState = 1;
+        binaryType = "";
+        onopen: (() => void) | null = null;
+        onmessage: ((event: { data: unknown }) => void) | null = null;
+        onclose: (() => void) | null = null;
+        constructor() {
+          sockets.push(this);
+        }
+        send(): void {
+          return undefined;
+        }
+        close(): void {
+          return undefined;
+        }
+      },
+    );
+    const audio = Object.assign(fakeAudio(), { openMic: vi.fn(async () => ({ close: vi.fn() })), chime: vi.fn() });
+    const api = fakeApi({
+      getVoice: vi.fn(async () => ({ status: "ready" as const, reason: null, wake: "ready" as const, wakeFollowUpMs: 6000 })),
+      requestSocketTicket: vi.fn(async () => "t"),
+    });
+    const { hook, emit } = setup({ api, audio });
+    await flush();
+    act(() => sockets[0]?.onopen?.());
+    act(() => sockets[0]?.onmessage?.({ data: '{"type":"wake"}' }));
+    expect(hook.result.current.wakeOpen).toBe(true);
+
+    act(() => emit({ ...text("The old answer, from the order before this one. "), command_id: "old" } as DashboardEvent));
+    act(() => emit({ ...done(), command_id: "old" } as DashboardEvent));
+    await flush();
+    expect(answerSpeaks(api)).toHaveLength(0);
+    expect(hook.result.current.speech.full).toBe(true);
+
+    act(() => sockets[0]?.onmessage?.({ data: '{"type":"speech_end","reason":"silence"}' }));
+    await flush();
+    act(() => emit(text("The new answer, long enough to be a piece of its own. ")));
+    act(() => emit(done()));
+    await flush();
+    expect(answerSpeaks(api)).toHaveLength(1);
+    vi.unstubAllGlobals();
   });
 });

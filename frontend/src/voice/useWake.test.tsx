@@ -69,6 +69,8 @@ function block(value: number): Int16Array {
 
 interface FakeMic {
   close: ReturnType<typeof vi.fn>;
+  /** The microphone goes away: unplugged, or taken by the system. */
+  lose(): void;
   feed(data: Int16Array): void;
 }
 
@@ -105,12 +107,13 @@ function setup(overrides: SetupOptions = {}) {
   };
   const audio = {
     unlock: vi.fn(async () => overrides.unlock ?? true),
-    openMic: vi.fn(async (onBlock: (value: Int16Array) => void) => {
+    openMic: vi.fn(async (onBlock: (value: Int16Array) => void, onLost: () => void) => {
       if (overrides.openError !== undefined) {
         throw overrides.openError;
       }
       const mic: FakeMic = {
         close: vi.fn(),
+        lose: () => onLost(),
         feed: (data) => onBlock(data),
       };
       mics.push(mic);
@@ -226,6 +229,27 @@ describe("useWake: the switch and the microphone", () => {
     expect(harness.mics).toHaveLength(0);
   });
 
+  it("says there is no microphone when it is unplugged, drops the order, and tries again when a device appears", async () => {
+    const devices = new EventTarget();
+    vi.stubGlobal("navigator", { mediaDevices: devices });
+    const { hook, harness } = await listening();
+    lastSocket().receive('{"type":"wake"}');
+    await flush();
+    act(() => harness.mics[0]?.lose());
+    await flush();
+    expect(hook.result.current.indicator?.text).toBe("No microphone found");
+    expect(hook.result.current.open).toBe(false);
+    expect(harness.mics[0]?.close).toHaveBeenCalled();
+    expect(lastSocket().closed).toBe(true);
+
+    await act(async () => {
+      devices.dispatchEvent(new Event("devicechange"));
+    });
+    await flush();
+    expect(harness.audio.openMic).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
   it("waits for a press when the browser does not run the sound yet, then tries again", async () => {
     const { hook, harness } = setup({ unlock: false });
     await flush();
@@ -285,7 +309,7 @@ describe("useWake: the switch and the microphone", () => {
     );
     await flush();
     hook.unmount();
-    const late: FakeMic = { close: vi.fn(), feed: vi.fn() };
+    const late: FakeMic = { close: vi.fn(), lose: vi.fn(), feed: vi.fn() };
     await act(async () => {
       resolveOpen?.(late as unknown as OpenMic);
     });

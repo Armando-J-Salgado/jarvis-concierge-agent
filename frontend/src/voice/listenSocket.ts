@@ -95,10 +95,12 @@ export function createListenSocket(options: ListenSocketOptions): ListenSocket {
   }
 
   function open(ticket: string): void {
+    let opened = false;
     const socket = createSocket(buildListenUrl(options.origin, ticket));
     socket.binaryType = "arraybuffer";
     current = socket;
     socket.onopen = () => {
+      opened = true;
       attempt = 0;
       options.onState("open");
     };
@@ -121,7 +123,9 @@ export function createListenSocket(options: ListenSocketOptions): ListenSocket {
         options.onState("unavailable");
         return;
       }
-      if (close.code === CLOSE_UNAUTHORIZED) {
+      // After it opened, 1008 only means audio above real time (a page that slept sends it at once):
+      // a new session starts clean.
+      if (close.code === CLOSE_UNAUTHORIZED && !opened) {
         options.onState("unauthorized");
         return;
       }

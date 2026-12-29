@@ -256,6 +256,20 @@ export function useWake(options: UseWakeOptions): UseWake {
       };
     }
 
+    // Without a microphone, a device that appears tries again (a headset plugged back in).
+    const devices = (navigator as { mediaDevices?: MediaDevices }).mediaDevices;
+    let removeDevices: (() => void) | null = null;
+    const retryOnDevice = (): void => {
+      const onChange = (): void => {
+        removeDevices?.();
+        removeDevices = null;
+        setAttempt((value) => value + 1);
+      };
+      removeDevices?.();
+      devices?.addEventListener("devicechange", onChange);
+      removeDevices = () => devices?.removeEventListener("devicechange", onChange);
+    };
+
     let removeGesture: (() => void) | null = null;
     const onGesture = (): void => {
       removeGesture?.();
@@ -281,14 +295,27 @@ export function useWake(options: UseWakeOptions): UseWake {
       }
       let mic: OpenMic;
       try {
-        mic = await optionsRef.current.audio.openMic((block) => {
-          ring.current.push(block);
-          order.current?.push(block);
-          live.current.socket?.send(block.buffer as ArrayBuffer);
-        });
+        mic = await optionsRef.current.audio.openMic(
+          (block) => {
+            ring.current.push(block);
+            order.current?.push(block);
+            live.current.socket?.send(block.buffer as ArrayBuffer);
+          },
+          () => {
+            if (active) {
+              release();
+              dispatchRef.current({ type: "block", block: "no-mic" });
+              retryOnDevice();
+            }
+          },
+        );
       } catch (error: unknown) {
         if (active) {
-          dispatchRef.current({ type: "block", block: micBlockOf(error) });
+          const block = micBlockOf(error);
+          dispatchRef.current({ type: "block", block });
+          if (block !== "mic-blocked") {
+            retryOnDevice();
+          }
         }
         return;
       }
@@ -328,6 +355,7 @@ export function useWake(options: UseWakeOptions): UseWake {
     return () => {
       active = false;
       removeGesture?.();
+      removeDevices?.();
       release();
       buffer.clear();
       order.current = null;

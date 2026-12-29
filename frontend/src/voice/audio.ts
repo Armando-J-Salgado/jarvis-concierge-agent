@@ -21,6 +21,8 @@ interface SharedMic {
   worklet: AudioWorkletNode;
   silence: GainNode;
   listeners: Set<(block: Int16Array) => void>;
+  /** Told once when the microphone goes away by itself (unplugged, or taken by the system). */
+  lost: Set<() => void>;
 }
 
 export interface Capture {
@@ -68,9 +70,10 @@ export interface VoiceAudio {
   /**
    * Opens the shared microphone for "Hey Jarvis" (plan 6B, § 6): no echo cancellation, noise
    * suppression or gain control, the device's rate, and blocks of 80 ms at 16 kHz to `onBlock`.
-   * May reject like getUserMedia. While it is open, a click recording shares it.
+   * May reject like getUserMedia. While it is open, a click recording shares it. `onLost` is called
+   * when the microphone goes away by itself; it is already released then.
    */
-  openMic(onBlock: (block: Int16Array) => void): Promise<OpenMic>;
+  openMic(onBlock: (block: Int16Array) => void, onLost: () => void): Promise<OpenMic>;
   /** The short soft chime for a heard phrase (plan 6B): made here, at most 150 ms. */
   chime(): void;
 }
@@ -179,7 +182,7 @@ export function createVoiceAudio(): VoiceAudio {
     // A muted gain keeps the worklet in the graph without sending the microphone to the speakers.
     const silence = ctx.createGain();
     silence.gain.value = 0;
-    const mic: SharedMic = { stream, source, worklet, silence, listeners: new Set() };
+    const mic: SharedMic = { stream, source, worklet, silence, listeners: new Set(), lost: new Set() };
     worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       const block = new Int16Array(event.data);
       sharedRms = blockLevel(block);
@@ -190,6 +193,17 @@ export function createVoiceAudio(): VoiceAudio {
     source.connect(worklet);
     worklet.connect(silence);
     silence.connect(ctx.destination);
+    for (const track of stream.getTracks()) {
+      // Not fired by our own stop(): only when the device goes away.
+      track.addEventListener("ended", () => {
+        const lost = [...mic.lost];
+        mic.lost.clear();
+        closeShared(mic);
+        for (const tell of lost) {
+          tell();
+        }
+      });
+    }
     shared = mic;
     return mic;
   }
@@ -409,7 +423,7 @@ export function createVoiceAudio(): VoiceAudio {
       });
     },
 
-    async openMic(onBlock: (block: Int16Array) => void): Promise<OpenMic> {
+    async openMic(onBlock: (block: Int16Array) => void, onLost: () => void): Promise<OpenMic> {
       if (shared === null && opening === null) {
         opening = openShared().finally(() => {
           opening = null;
@@ -417,8 +431,10 @@ export function createVoiceAudio(): VoiceAudio {
       }
       const mic = shared ?? (await (opening ?? openShared()));
       mic.listeners.add(onBlock);
+      mic.lost.add(onLost);
       return {
         close(): void {
+          mic.lost.delete(onLost);
           mic.listeners.delete(onBlock);
           if (mic.listeners.size === 0) {
             closeShared(mic);
