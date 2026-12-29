@@ -313,13 +313,13 @@ describe("voice routes", () => {
       token: "tok",
       fetch: recordingFetch(jsonResponse(200, { status: "ready", reason: null, voice: "am_liam" })),
     });
-    expect(await ready.getVoice()).toEqual({ status: "ready", reason: null });
+    expect(await ready.getVoice()).toEqual({ status: "ready", reason: null, wake: "unavailable", wakeFollowUpMs: 0 });
 
     const odd = createApiClient({
       token: "tok",
       fetch: recordingFetch(jsonResponse(200, { status: "dancing", reason: 7 })),
     });
-    expect(await odd.getVoice()).toEqual({ status: "unavailable", reason: null });
+    expect(await odd.getVoice()).toEqual({ status: "unavailable", reason: null, wake: "unavailable", wakeFollowUpMs: 0 });
   });
 
   it("posts the WAV bytes with audio/wav and reads the text", async () => {
@@ -360,5 +360,26 @@ describe("voice routes", () => {
 
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toMatchObject({ status: 503, code: "voice_not_ready", message: "HTTP 503" });
+  });
+});
+
+describe("parseVoiceStatus: the wake word (plan 6B)", () => {
+  it("reads the wake state and the follow-up time", async () => {
+    const { parseVoiceStatus } = await import("./client");
+    expect(parseVoiceStatus({ status: "ready", reason: null, wake: "ready", wake_follow_up_ms: 6000 })).toEqual({
+      status: "ready",
+      reason: null,
+      wake: "ready",
+      wakeFollowUpMs: 6000,
+    });
+  });
+
+  it("counts an unknown wake state as unavailable, and a bad follow-up as 0", async () => {
+    const { parseVoiceStatus } = await import("./client");
+    expect(parseVoiceStatus({ status: "ready", reason: null, wake: "maybe", wake_follow_up_ms: -5 })).toMatchObject({
+      wake: "unavailable",
+      wakeFollowUpMs: 0,
+    });
+    expect(parseVoiceStatus({ status: "ready", reason: null })).toMatchObject({ wake: "unavailable", wakeFollowUpMs: 0 });
   });
 });
