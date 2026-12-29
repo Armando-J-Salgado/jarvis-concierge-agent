@@ -198,3 +198,12 @@ describe("startCapture and the capture worklet", () => {
     expect(addModule).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("blockLevel", () => {
+  it("is the level of a block of PCM16, scaled like rmsLevel and limited to 1", async () => {
+    const { blockLevel } = await import("./audio");
+    expect(blockLevel(new Int16Array(1280))).toBe(0);
+    expect(blockLevel(new Int16Array(1280).fill(3277))).toBeCloseTo(0.4, 2);
+    expect(blockLevel(new Int16Array(1280).fill(-32768))).toBe(1);
+  });
+});
