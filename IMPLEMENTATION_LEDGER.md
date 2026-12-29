@@ -8,8 +8,8 @@ Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de
 | Feature | Estado | Agente | Rama | PR | Actualizado | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Prueba inicial con la voz del usuario | terminada | Orchestrator | `feature/palabra-activacion` | #79 | 2026-12-28 | La frase, 20 de 20; encima de la voz de Jarvis, 9 de 10 sin los filtros del navegador (D-126). Los 30 min de ambiente sin filtros pasan al cierre |
-| 2 · Escucha en el servidor | en revisión | Coder | `feature/escucha-servidor` | el PR de esta rama | 2026-12-28 | Probado con el servidor real y voz sintética: frase, orden, seguimiento y transcripción correctos. 0.3 % de un núcleo en silencio y 2.2 % con voz |
-| 3 · Palabra de activación en el dashboard | pendiente | Coder | — | — | 2026-12-28 | |
+| 2 · Escucha en el servidor | terminada | Coder | `feature/escucha-servidor` | #80 | 2026-12-28 | Probado con el servidor real y voz sintética: frase, orden, seguimiento y transcripción correctos. 0.3 % de un núcleo en silencio y 2.2 % con voz |
+| 3 · Palabra de activación en el dashboard | en curso | Coder | `feature/palabra-dashboard` | — | 2026-12-28 | |
 | 4 · Cierre | pendiente | Orchestrator + Reviewer | — | — | 2026-12-28 | |
 
 Cuota al 2026-12-28 14:58: 5 h 3 % · semanal 0 %.
