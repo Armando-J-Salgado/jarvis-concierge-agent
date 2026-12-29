@@ -63,6 +63,8 @@ export default defineConfig({
         launchOptions: {
           args: [
             "--use-fake-ui-for-media-stream",
+            // The file option only applies with the fake device: without it Chromium uses the real microphone.
+            "--use-fake-device-for-media-stream",
             `--use-file-for-fake-audio-capture=${WAKE_WAV_PATH}`,
             "--autoplay-policy=no-user-gesture-required",
           ],
