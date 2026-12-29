@@ -60,8 +60,9 @@ export function Dashboard({ audio }: DashboardProps = {}) {
   const connectionText = CONNECTION_TEXT[state.connection];
   const voice = useVoice({ audio });
   // The orb follows the microphone and the voice first, then the order status (D-107).
+  // "Hey Jarvis" listening (the phrase, the order or the follow-up) shows as listening too (plan 6B).
   const orbState =
-    voice.phase === "listening"
+    voice.phase === "listening" || voice.wakeOpen
       ? "listening"
       : voice.phase === "transcribing"
         ? "thinking"
