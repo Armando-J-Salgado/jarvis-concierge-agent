@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK_SAMPLES, createBlockBuffer, blocksToSamples, MAX_ORDER_BLOCKS, PRE_ROLL_BLOCKS, FOLLOW_PRE_BLOCKS, LIMIT_BLOCKS } from "./blocks";
+import { BLOCK_SAMPLES, blocksBefore, createBlockBuffer, blocksToSamples, MAX_ORDER_BLOCKS, PRE_ROLL_BLOCKS, FOLLOW_PRE_BLOCKS, INTERRUPT_PRE_BLOCKS, LIMIT_BLOCKS } from "./blocks";
 
 function block(value: number): Int16Array {
   return new Int16Array(BLOCK_SAMPLES).fill(value);
@@ -49,5 +49,23 @@ describe("the sizes of the voice memory", () => {
     expect(FOLLOW_PRE_BLOCKS * 80).toBeGreaterThanOrEqual(1000);
     expect(MAX_ORDER_BLOCKS * 80).toBe(32000);
     expect(LIMIT_BLOCKS * 80).toBe(30000);
+  });
+});
+
+describe("blocksBefore: Jarvis's own voice stays out of the order", () => {
+  it("keeps 2 s before the phrase and 1 s before a follow-up when Jarvis was quiet", () => {
+    expect(blocksBefore("wake", Infinity)).toBe(PRE_ROLL_BLOCKS);
+    expect(blocksBefore("follow", Infinity)).toBe(FOLLOW_PRE_BLOCKS);
+  });
+
+  it("starts at the end of the phrase when it interrupts Jarvis, or comes right after its voice", () => {
+    expect(blocksBefore("wake", -1)).toBe(INTERRUPT_PRE_BLOCKS);
+    expect(blocksBefore("wake", 6)).toBe(INTERRUPT_PRE_BLOCKS);
+  });
+
+  it("goes back only to the end of Jarvis's voice when the whole phrase fits after it", () => {
+    expect(blocksBefore("wake", 18)).toBe(18);
+    expect(blocksBefore("follow", 4)).toBe(4);
+    expect(blocksBefore("follow", -1)).toBe(0);
   });
 });

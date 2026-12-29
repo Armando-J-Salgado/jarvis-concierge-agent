@@ -93,8 +93,9 @@ async def listen_socket(
 
 async def _serve(websocket: WebSocket, listener: Listener, claim: ListenClaim) -> None:
     """Reads until the page leaves. Returns on a clean disconnect; raises ``_Close`` otherwise."""
-    started = time.monotonic()
-    received = 0.0
+    # Seconds of audio above real time. It never goes below zero: a quiet time gives no credit.
+    ahead = 0.0
+    last = time.monotonic()
     while True:
         message = await _receive(websocket, claim)
         if message["type"] == "websocket.disconnect":
@@ -104,8 +105,10 @@ async def _serve(websocket: WebSocket, listener: Listener, claim: ListenClaim) -
         if data is not None:
             if len(data) != BLOCK_BYTES:
                 raise _Close(WS_INVALID_DATA)
-            received += BLOCK_SECONDS
-            if received - (time.monotonic() - started) > BURST_SECONDS:
+            now = time.monotonic()
+            ahead = max(0.0, ahead - (now - last)) + BLOCK_SECONDS
+            last = now
+            if ahead > BURST_SECONDS:
                 raise _Close(WS_POLICY_VIOLATION)
             events = await _feed(listener, np.frombuffer(data, dtype="<i2"))
         elif text is not None:

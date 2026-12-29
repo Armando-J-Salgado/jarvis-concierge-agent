@@ -1,6 +1,8 @@
 """The wake loader (plan 6B, § 5): missing files are named before anything loads, the fake gives
 the fakes, and the real models (when they are in models/wake/) give one detector per stream."""
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -72,3 +74,18 @@ def test_the_real_models_give_a_detector_per_stream() -> None:
     assert isinstance(first, OpenWakeWordDetector)
     assert first is not second
     assert isinstance(engines.speech(), SileroSpeechDetector)
+
+
+def test_the_silero_path_is_found_without_importing_faster_whisper() -> None:
+    # The voice loads in another thread at the same time. Two threads that import faster_whisper
+    # and one of its modules can deadlock, and then the voice stays off until a restart.
+    code = (
+        "import sys; from jarvis.voice.factory import silero_model_path; "
+        "print(silero_model_path().is_file(), 'faster_whisper' in sys.modules)"
+    )
+
+    done = subprocess.run(  # noqa: S603 - this interpreter, with a fixed program
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+
+    assert done.stdout.split() == ["True", "False"]

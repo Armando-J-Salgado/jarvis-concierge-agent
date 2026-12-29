@@ -6,7 +6,7 @@ import type { DashboardEvent } from "../events/schema";
 import { ApiContext, EventsContext, type EventListener, type SubscribeToEvents } from "../state/contexts";
 import { fakeApi } from "../test/fakeApi";
 import type { OpenMic, VoiceAudio } from "./audio";
-import { BLOCK_SAMPLES } from "./blocks";
+import { BLOCK_SAMPLES, INTERRUPT_PRE_BLOCKS } from "./blocks";
 import type { ListenSocketLike } from "./listenSocket";
 import { WAKE_KEY, micBlockOf, useWake, type UseWakeOptions } from "./useWake";
 import { WAKE_LATE_MS, type WakeSource } from "./wake";
@@ -91,6 +91,7 @@ interface SetupOptions {
   speaking?: boolean;
   muted?: boolean;
   busy?: () => boolean;
+  sounding?: () => boolean;
   unlock?: boolean;
   openError?: unknown;
   onOrder?: UseWakeOptions["onOrder"];
@@ -135,6 +136,7 @@ function setup(overrides: SetupOptions = {}) {
     speaking: overrides.speaking ?? false,
     muted: overrides.muted ?? false,
     busy: overrides.busy ?? (() => false),
+    sounding: overrides.sounding ?? (() => false),
     onHeard,
     onOrder,
     createSocket: socketFactory,
@@ -498,5 +500,47 @@ describe("useWake: an answer that comes whole, before the page renders it", () =
     hook.rerender({ ...base, speaking: false });
     await flush();
     expect(lastSocket().texts()).toContain('{"type":"listen"}');
+  });
+});
+
+describe("useWake: Jarvis's own voice", () => {
+  it("records from the end of the phrase when it interrupts Jarvis", async () => {
+    let sounding = true;
+    const { harness } = await listening({ sounding: () => sounding });
+    for (let value = 0; value < 30; value += 1) {
+      harness.mics[0]?.feed(block(value));
+    }
+    lastSocket().receive('{"type":"wake"}');
+    sounding = false;
+    harness.mics[0]?.feed(block(30));
+    lastSocket().receive('{"type":"speech_end","reason":"silence"}');
+    await flush();
+    const [samples] = harness.onOrder.mock.calls[0] as [Float32Array, string];
+    expect(samples.length).toBe((INTERRUPT_PRE_BLOCKS + 1) * BLOCK_SAMPLES);
+  });
+
+  it("takes nothing from before the end of the answer into the follow-up order", async () => {
+    let sounding = true;
+    const { harness } = await listening({ sounding: () => sounding });
+    lastSocket().receive('{"type":"wake"}');
+    lastSocket().receive('{"type":"speech_end","reason":"silence"}');
+    await flush();
+    for (let value = 0; value < 20; value += 1) {
+      harness.mics[0]?.feed(block(value));
+    }
+    sounding = false;
+    act(() => harness.emit(done("c1")));
+    await flush();
+    // The first block holds the end of Jarvis's voice; the two after it are the user's.
+    for (let value = 20; value < 23; value += 1) {
+      harness.mics[0]?.feed(block(value));
+    }
+    lastSocket().receive('{"type":"speech_start"}');
+    lastSocket().receive('{"type":"speech_end","reason":"silence"}');
+    await flush();
+    const [samples, source] = harness.onOrder.mock.calls[1] as [Float32Array, string];
+    expect(source).toBe("follow");
+    expect(samples.length).toBe(2 * BLOCK_SAMPLES);
+    expect(samples[0]).toBeCloseTo(21 / 32768, 6);
   });
 });

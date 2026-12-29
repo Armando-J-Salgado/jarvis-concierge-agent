@@ -78,6 +78,8 @@ export interface Speaker {
   stop(): void;
   /** True while a piece is being generated or waits to be. */
   busy(): boolean;
+  /** Jarvis sounds now: a piece of an answer (or its pauses) or a waiting phrase. */
+  sounding(): boolean;
   dispose(): void;
 }
 
@@ -654,13 +656,24 @@ export function createSpeaker(options: SpeakerOptions): Speaker {
       playhead = when + clip.seconds;
       const controller = new AbortController();
       fillerController = controller;
-      return audio.schedule(clip, when, controller.signal);
+      const played = audio.schedule(clip, when, controller.signal);
+      const ended = (): void => {
+        if (fillerController === controller) {
+          fillerController = null;
+        }
+      };
+      played.then(ended, ended);
+      return played;
     },
 
     stop,
 
     busy(): boolean {
       return fetching || fetchQueue.length > 0;
+    },
+
+    sounding(): boolean {
+      return scheduled.size > 0 || fillerController !== null;
     },
 
     dispose(): void {

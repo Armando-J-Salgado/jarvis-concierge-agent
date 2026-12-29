@@ -252,3 +252,14 @@ def test_without_the_gate_the_detector_hears_the_silence_too() -> None:
     _run(listener, _silence(20))
 
     assert spy.calls == 20
+
+
+def test_the_phrase_during_the_follow_up_is_a_wake_and_its_order_starts_again() -> None:
+    listener = _listener()
+    listener.listen()
+
+    events = _run(listener, [*_silence(5), _block(LOUD), *_silence(30), *_voice(20), *_silence(30)])
+
+    # The phrase starts as speech, and a pause after it does not end the order: it waits for it.
+    assert events[-3:] == [("wake", None), ("speech_start", None), ("speech_end", "silence")]
+    assert ("speech_end", "silence") not in events[:-1]

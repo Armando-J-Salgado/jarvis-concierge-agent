@@ -496,38 +496,66 @@ describe("useVoice: notices end with the next order", () => {
   });
 });
 
-describe("useVoice: an answer that comes while \"Hey Jarvis\" takes an order", () => {
-  it("is shown as text and not spoken over the user; the next answer is spoken", async () => {
-    window.localStorage.setItem(WAKE_KEY, "1");
-    const sockets: { onopen: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null }[] = [];
-    vi.stubGlobal(
-      "WebSocket",
-      class {
-        readyState = 1;
-        binaryType = "";
-        onopen: (() => void) | null = null;
-        onmessage: ((event: { data: unknown }) => void) | null = null;
-        onclose: (() => void) | null = null;
-        constructor() {
-          sockets.push(this);
-        }
-        send(): void {
-          return undefined;
-        }
-        close(): void {
-          return undefined;
-        }
-      },
-    );
-    const audio = Object.assign(fakeAudio(), { openMic: vi.fn(async () => ({ close: vi.fn() })), chime: vi.fn() });
-    const api = fakeApi({
-      getVoice: vi.fn(async () => ({ status: "ready" as const, reason: null, wake: "ready" as const, wakeFollowUpMs: 6000 })),
-      requestSocketTicket: vi.fn(async () => "t"),
-    });
-    const { hook, emit } = setup({ api, audio });
+interface WakeSocket {
+  sent: unknown[];
+  onopen: (() => void) | null;
+  onmessage: ((event: { data: unknown }) => void) | null;
+}
+
+/** The voice with "Hey Jarvis" on: the sockets it opens, and what the server says through the first. */
+async function setupWake(voice: { status?: "ready" | "unavailable"; heard?: string } = {}) {
+  window.localStorage.setItem(WAKE_KEY, "1");
+  const sockets: WakeSocket[] = [];
+  vi.stubGlobal(
+    "WebSocket",
+    class implements WakeSocket {
+      readyState = 1;
+      binaryType = "";
+      sent: unknown[] = [];
+      onopen: (() => void) | null = null;
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      constructor() {
+        sockets.push(this);
+      }
+      send(data: unknown): void {
+        this.sent.push(data);
+      }
+      close(): void {
+        return undefined;
+      }
+    },
+  );
+  const audio = Object.assign(fakeAudio(), { openMic: vi.fn(async () => ({ close: vi.fn() })), chime: vi.fn() });
+  const heard = voice.heard;
+  const api = fakeApi({
+    getVoice: vi.fn(async () => ({ status: voice.status ?? ("ready" as const), reason: null, wake: "ready" as const, wakeFollowUpMs: 6000 })),
+    requestSocketTicket: vi.fn(async () => "t"),
+    ...(heard !== undefined ? { transcribe: vi.fn(async () => heard) } : {}),
+  });
+  const made = setup({ api, audio });
+  await flush();
+  act(() => sockets[0]?.onopen?.());
+  const server = (data: string): void => act(() => sockets[0]?.onmessage?.({ data }));
+  /** An order with the phrase, sent and answered with no voice: the follow-up opens. */
+  const followUp = async (): Promise<void> => {
+    server('{"type":"wake"}');
+    server('{"type":"speech_end","reason":"silence"}');
     await flush();
-    act(() => sockets[0]?.onopen?.());
-    act(() => sockets[0]?.onmessage?.({ data: '{"type":"wake"}' }));
+    act(() => made.emit(done()));
+    await flush();
+  };
+  return { ...made, audio, sockets, server, followUp };
+}
+
+describe("useVoice: \"Hey Jarvis\" and the rest of the voice", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows an answer that comes while an order is taken, and does not speak it; the next one is spoken", async () => {
+    const { api, hook, emit, server } = await setupWake();
+    server('{"type":"wake"}');
     expect(hook.result.current.wakeOpen).toBe(true);
 
     act(() => emit({ ...text("The old answer, from the order before this one. "), command_id: "old" } as DashboardEvent));
@@ -536,12 +564,42 @@ describe("useVoice: an answer that comes while \"Hey Jarvis\" takes an order", (
     expect(answerSpeaks(api)).toHaveLength(0);
     expect(hook.result.current.speech.full).toBe(true);
 
-    act(() => sockets[0]?.onmessage?.({ data: '{"type":"speech_end","reason":"silence"}' }));
+    server('{"type":"speech_end","reason":"silence"}');
     await flush();
     act(() => emit(text("The new answer, long enough to be a piece of its own. ")));
     act(() => emit(done()));
     await flush();
     expect(answerSpeaks(api)).toHaveLength(1);
-    vi.unstubAllGlobals();
+  });
+
+  it("closes the follow-up when an order is typed, and speaks its answer", async () => {
+    const { api, hook, emit, sockets, dispatchRef, followUp } = await setupWake();
+    await followUp();
+    expect(hook.result.current.wakeOpen).toBe(true);
+
+    act(() => dispatchRef.current?.({ type: "order-sent", spoken: null }));
+    await flush();
+    expect(hook.result.current.wakeOpen).toBe(false);
+    expect(sockets[0]?.sent).toContain('{"type":"idle"}');
+
+    act(() => emit({ ...text("The answer to the typed order, which must be spoken. "), command_id: "typed" } as DashboardEvent));
+    act(() => emit({ ...done(), command_id: "typed" } as DashboardEvent));
+    await flush();
+    expect(answerSpeaks(api)).toHaveLength(1);
+  });
+
+  it("takes the phrase off a follow-up order too", async () => {
+    const { api, server, followUp } = await setupWake({ heard: "Hey Jarvis, open my mail." });
+    await followUp();
+    server('{"type":"speech_start"}');
+    server('{"type":"speech_end","reason":"silence"}');
+    await flush();
+    expect(vi.mocked(api.postCommand).mock.calls).toEqual([["open my mail."], ["open my mail."]]);
+  });
+
+  it("does not listen for the phrase when the voice cannot transcribe an order", async () => {
+    const { audio, hook } = await setupWake({ status: "unavailable" });
+    expect(audio.openMic).not.toHaveBeenCalled();
+    expect(hook.result.current.wakeStatus).toBe("unavailable");
   });
 });

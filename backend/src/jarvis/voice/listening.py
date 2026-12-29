@@ -4,6 +4,8 @@ Two states. ``waiting`` runs the wake detector, but only while the room has voic
 voice gate (the same Silero frames the endpoint uses) opens it, and while it is closed the last
 2 s of blocks are kept and never scored. When the gate opens, those blocks are scored first, so
 the first syllables of "Hey Jarvis" are not lost. ``listening`` feeds the frames to the endpoint.
+After ``listen()`` (a follow-up) the detector runs too: the phrase said out of habit is a ``wake``
+and its order starts again, instead of being taken as the order.
 
 Every time is counted in samples: a block is 1280 samples, a frame 512. The only exception is the
 burst limit of the WebSocket route, which lives outside this module.
@@ -64,6 +66,7 @@ class Listener:
         self._follow_up = ms_to_samples(follow_up_ms)
         self._wake_window = ms_to_samples(follow_up_ms) or ms_to_samples(WAKE_WINDOW_MS)
         self._listening = False
+        self._following = False
         self._window = 0
         self._elapsed = 0
         self._cooldown = 0
@@ -114,6 +117,9 @@ class Listener:
         while queue:
             block, flags = queue.popleft()
             if self._listening:
+                if self._following and (woken := self._score(block)):
+                    events += woken
+                    continue
                 events += self._hear(flags)
             else:
                 events += self._score(block)
@@ -129,6 +135,7 @@ class Listener:
 
     def _begin(self, *, wake: bool) -> None:
         self._listening = True
+        self._following = not wake
         self._endpoint.reset(ignore_samples=WAKE_IGNORE_SAMPLES if wake else 0)
         self._window = self._wake_window if wake else self._follow_up
         self._elapsed = 0

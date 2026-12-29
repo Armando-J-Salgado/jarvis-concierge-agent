@@ -241,3 +241,23 @@ describe("wakeReduce: a click end that was not a click", () => {
     expect(commands).toEqual([]);
   });
 });
+
+describe("the phrase said again while the follow-up is open", () => {
+  const following: WakeState = { ...wakeInitial(), enabled: true, phase: "following", followUpMs: 6000 };
+  const heard = [{ type: "chime" }, { type: "silence" }, { type: "record", source: "wake" }];
+
+  it("starts an order with the phrase, before or after the speech start", () => {
+    const early = wakeReduce(following, { type: "server", event: "wake", at: 5000 });
+    expect(early.state).toMatchObject({ phase: "recording", source: "wake" });
+    expect(early.commands).toEqual(heard);
+
+    const started = wakeReduce(following, { type: "server", event: "speech_start", at: 5000 }).state;
+    const late = wakeReduce(started, { type: "server", event: "wake", at: 5500 });
+    expect(late.state).toMatchObject({ phase: "recording", source: "wake" });
+    expect(late.commands).toEqual(heard);
+  });
+
+  it("says that the page must be reloaded when the session expired", () => {
+    expect(wakeIndicator({ ...following, phase: "off", block: "expired" })?.text).toBe("Reload the page to listen again");
+  });
+});

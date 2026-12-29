@@ -10,7 +10,7 @@ Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de
 | 1 · Prueba inicial con la voz del usuario | terminada | Orchestrator | `feature/palabra-activacion` | #79 | 2026-12-28 | La frase, 20 de 20; encima de la voz de Jarvis, 9 de 10 sin los filtros del navegador (D-126). Los 30 min de ambiente sin filtros pasan al cierre |
 | 2 · Escucha en el servidor | terminada | Coder | `feature/escucha-servidor` | #80 | 2026-12-28 | Probado con el servidor real y voz sintética: frase, orden, seguimiento y transcripción correctos. 0.3 % de un núcleo en silencio y 2.2 % con voz |
 | 3 · Palabra de activación en el dashboard | terminada | Coder + Orchestrator | `feature/palabra-dashboard` | #81 | 2026-12-28 | Probado en Chromium con la voz real, el cerebro falso y un micrófono simulado: frase, orden, respuesta hablada y segunda orden sin la frase. Cinco defectos corregidos en la revisión |
-| 4 · Cierre | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6b` | — | 2026-12-28 | Reviewer y prueba del usuario |
+| 4 · Cierre | en curso | Orchestrator + Reviewer | `feature/cierre-fase-6b` | — | 2026-12-28 | Reviewer: no apta, 1 falla bloqueante, 2 mayores y 5 menores (`tools/qa-analysis/reports/phase6b-2026-12-28.md`). Corregidas; la palabra suelta al interrumpir queda por confirmar. Falta la prueba del usuario |
 
 Cuota al 2026-12-28 19:09: 5 h 6 % · semanal 3 %.
 

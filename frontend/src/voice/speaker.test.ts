@@ -360,6 +360,22 @@ describe("createSpeaker: short sounds before the answer", () => {
     expect(h.latest().full).toBe(false);
   });
 
+  it("says when it sounds: a phrase or an answer, not while it prepares", async () => {
+    const h = harness({ seconds: () => 1, delay: () => 500 });
+    expect(h.speaker.sounding()).toBe(false);
+    void h.speaker.sayFirst({ seconds: 2 });
+    expect(h.speaker.sounding()).toBe(true);
+    await settle(2_500);
+    expect(h.speaker.sounding()).toBe(false);
+    h.speaker.handle(text(`${ONE} `));
+    h.speaker.handle(done());
+    expect(h.speaker.sounding()).toBe(false);
+    await settle(700);
+    expect(h.speaker.sounding()).toBe(true);
+    h.speaker.stop();
+    expect(h.speaker.sounding()).toBe(false);
+  });
+
   it("cuts the phrase with stop", async () => {
     const h = harness();
     const phrase = h.speaker.sayFirst({ seconds: 5 });
