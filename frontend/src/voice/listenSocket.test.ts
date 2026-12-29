@@ -110,10 +110,7 @@ describe("createListenSocket", () => {
     last().receive('{"type":"speech_end","reason":"silence"}');
     last().receive('{"type":"unknown"}');
     last().receive("not json");
-    expect(onEvent.mock.calls.map(([event]) => event)).toEqual([
-      { type: "wake" },
-      { type: "speech_end", reason: "silence" },
-    ]);
+    expect(onEvent.mock.calls.map(([event]) => event)).toEqual(["wake", "speech_end"]);
   });
 
   it("reconnects after a drop and says so", async () => {
