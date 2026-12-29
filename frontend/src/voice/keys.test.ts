@@ -43,3 +43,16 @@ describe("voiceKeyAction", () => {
     expect(voiceKeyAction(key({ key: "a" }))).toBeNull();
   });
 });
+
+describe("voiceKeyAction: a listening for the phrase (plan 6B)", () => {
+  const base = { key: "Escape", repeat: false, target: "other" as const, dialogOpen: false, phase: "idle" as const, speaking: false };
+
+  it("Escape closes it", () => {
+    expect(voiceKeyAction({ ...base, wakeOpen: true })).toBe("cancel");
+  });
+
+  it("Escape in a text field does not, and nothing happens without it", () => {
+    expect(voiceKeyAction({ ...base, wakeOpen: true, target: "text" })).toBeNull();
+    expect(voiceKeyAction({ ...base })).toBeNull();
+  });
+});
