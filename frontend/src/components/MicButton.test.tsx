@@ -25,6 +25,12 @@ function voiceWith(overrides: Partial<UseVoice> = {}): UseVoice {
     cancel: vi.fn(),
     stopSpeaking: vi.fn(),
     toggleMuted: vi.fn(),
+    wakeOn: false,
+    wakeStatus: "unavailable",
+    wakeIndicator: null,
+    wakeOpen: false,
+    toggleWake: vi.fn(),
+    wakeResume: vi.fn(),
     ...overrides,
   };
 }

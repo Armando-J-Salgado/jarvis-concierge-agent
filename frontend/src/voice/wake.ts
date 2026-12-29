@@ -164,6 +164,9 @@ export function wakeReduce(state: WakeState, event: WakeEvent): WakeStep {
       };
     }
     case "click-end":
+      if (!state.clicking) {
+        return none(state);
+      }
       return {
         state: { ...state, clicking: false },
         commands: state.enabled ? [{ type: "idle" }] : [],

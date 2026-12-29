@@ -4,18 +4,24 @@
  * components only read the state and call the actions; the browser audio is injected in tests.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { ApiError, describeError, type VoiceStatus } from "../api/client";
+import { ApiError, describeError, type VoiceStatus, type WakeAvailability } from "../api/client";
 import { useApi, useDashboard, useDashboardEvents } from "../state/contexts";
 import { CAPTURE_RATE, createVoiceAudio, type Capture, type VoiceAudio } from "./audio";
 import { voiceKeyAction, type KeyTarget } from "./keys";
 import { IDLE, activityLabel, activityReducer } from "./activity";
+import { LISTEN_RATE } from "./blocks";
 import { createPhraseCache, type PhraseCache } from "./phrases";
 import { createSpeaker, type Speaker, type SpeechState } from "./speaker";
+import { stripWakePhrase } from "./wakeText";
+import type { WakeIndicator, WakeSource } from "./wake";
+import { readWakeOn, useWake, writeWakeOn, type WakeOrderResult } from "./useWake";
 import { useActivityLabel } from "./useActivityLabel";
 import { createWaiting, type Waiting } from "./waiting";
 import { encodeWav } from "./wav";
 
 export type VoicePhase = "idle" | "starting" | "listening" | "transcribing";
+
+const NO_ORDER: WakeOrderResult = { status: "none" };
 
 /** The key of the mute setting in localStorage (plan phase 6: it is remembered). */
 export const MUTED_KEY = "jarvis.voice.muted";
@@ -57,6 +63,16 @@ export interface UseVoice {
   /** Shows the whole text of the answer at once; the voice goes on (D-120). */
   showAllText: () => void;
   toggleMuted: () => void;
+  /** The "Hey Jarvis" switch (plan 6B): on, remembered, off by default. */
+  wakeOn: boolean;
+  wakeStatus: WakeAvailability;
+  /** What the listening says now (null while switched off). */
+  wakeIndicator: WakeIndicator | null;
+  /** The listening for the phrase or for the follow-up is open: Esc and ⓧ close it. */
+  wakeOpen: boolean;
+  toggleWake: () => void;
+  /** Tries the listening again (another tab had it, or the sound was blocked). */
+  wakeResume: () => void;
 }
 
 /** The sentence a user reads when the voice is off, or null when it is ready. */
@@ -160,6 +176,12 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const [seconds, setSeconds] = useState(0);
   const [muted, setMutedState] = useState<boolean>(readMuted);
   const mutedRef = useRef(muted);
+  const [wakeOn, setWakeOn] = useState<boolean>(readWakeOn);
+  const wakeOnRef = useRef(wakeOn);
+  // The orders this page sent from the microphone: a new order of another kind cuts the follow-up.
+  const ownOrdersRef = useRef(new Set<number>());
+  const speakingRef = useRef(false);
+  speakingRef.current = speech.phase !== "idle";
 
   const captureRef = useRef<Capture | null>(null);
   const attemptRef = useRef(0);
@@ -207,7 +229,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
         return;
       }
       setAvailable(next);
-      if (next.status === "loading") {
+      if (next.status === "loading" || next.wake === "loading") {
         timers.current.poll = window.setTimeout(() => void check(), POLL_MS);
       }
     },
@@ -263,10 +285,6 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     lastConnection.current = connection;
   }, [connection, checkVoice]);
 
-  // A new order cuts what sounds (D-107): a typed one, a spoken one or the summary.
-  useEffect(() => {
-    speakerRef.current?.stop();
-  }, [state.ordersSent]);
 
   // What Jarvis does: the events of the page, and the send of an order (D-121).
   useEffect(() => {
@@ -343,15 +361,80 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     };
   }, [audio]);
 
+  /**
+   * An order taken by "Hey Jarvis" (plan 6B): the same route as a typed or a clicked order, with the
+   * opening phrase taken off the words. Nothing is said when no words are left.
+   */
+  const submitWake = useCallback(
+    async (samples: Float32Array, source: WakeSource): Promise<WakeOrderResult> => {
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      let heard: string;
+      try {
+        heard = await api.transcribe(encodeWav(samples, LISTEN_RATE), controller.signal);
+      } catch (error: unknown) {
+        if (controller.signal.aborted) {
+          return NO_ORDER;
+        }
+        if (error instanceof ApiError && error.code === "voice_not_ready") {
+          void checkVoice();
+        }
+        showNotice(TRANSCRIBE_FAILED);
+        return NO_ORDER;
+      }
+      const order = (source === "wake" ? stripWakePhrase(heard) : heard.trim()).slice(0, MAX_ORDER);
+      if (order === "") {
+        return NO_ORDER;
+      }
+      const sent = ordersRef.current + 1;
+      ownOrdersRef.current.add(sent);
+      dispatch({ type: "order-sent", spoken: order });
+      try {
+        const accepted = await api.postCommand(order);
+        return { status: "sent", commandId: accepted.command_id };
+      } catch (error: unknown) {
+        showNotice(describeError(error), sent);
+        return NO_ORDER;
+      }
+    },
+    [api, checkVoice, dispatch, showNotice],
+  );
+
+  const wake = useWake({
+    audio,
+    enabled: wakeOn,
+    status: available.wake ?? "unavailable",
+    followUpMs: available.wakeFollowUpMs ?? 0,
+    speaking: speech.phase !== "idle",
+    muted,
+    onHeard: () => {
+      speakerRef.current?.stop();
+      waitingRef.current?.silence();
+    },
+    onOrder: submitWake,
+  });
+  const { clickStart, clickEnd, cancel: cancelWake, disarm: disarmWake } = wake;
+
+  // A new order cuts what sounds (D-107): a typed one, a spoken one or the summary. An order of
+  // another kind also ends the follow-up of "Hey Jarvis" (plan 6B).
+  useEffect(() => {
+    speakerRef.current?.stop();
+    if (!ownOrdersRef.current.has(state.ordersSent)) {
+      disarmWake();
+    }
+  }, [state.ordersSent, disarmWake]);
+
   const finish = useCallback(
     (message: string | null) => {
       setPhase("idle");
+      clickEnd();
       if (message !== null) {
         showNotice(message);
       }
     },
-    [setPhase, showNotice],
+    [clickEnd, setPhase, showNotice],
   );
+
 
   const send = useCallback(async (): Promise<void> => {
     const capture = captureRef.current;
@@ -359,6 +442,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       return;
     }
     captureRef.current = null;
+    clickEnd();
     clearRecordingTimers();
     setNoticeState(null);
     setPhase("transcribing");
@@ -404,12 +488,14 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     } catch (error: unknown) {
       showNotice(describeError(error), sent);
     }
-  }, [api, checkVoice, dispatch, finish, setPhase, showNotice]);
+  }, [api, checkVoice, clickEnd, dispatch, finish, setPhase, showNotice]);
 
   const start = useCallback(async (): Promise<void> => {
     if (phaseRef.current !== "idle") {
       return;
     }
+    // A click takes the microphone: a listening for the phrase steps aside (plan 6B).
+    clickStart();
     speakerRef.current?.stop();
     setNoticeState(null);
     const attempt = attemptRef.current + 1;
@@ -437,11 +523,16 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       setSeconds(Math.floor((Date.now() - startedAt) / 1000));
     }, 1000);
     timers.current.autoSend = window.setTimeout(() => void send(), AUTO_SEND_MS);
-  }, [audio, finish, send, setPhase]);
+  }, [audio, clickStart, finish, send, setPhase]);
 
   const cancel = useCallback((): void => {
+    // Esc and ⓧ close a listening for the phrase or the follow-up first (plan 6B).
+    if (cancelWake()) {
+      return;
+    }
     if (phaseRef.current === "starting") {
       attemptRef.current += 1;
+      clickEnd();
       setPhase("idle");
       return;
     }
@@ -452,12 +543,13 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     captureRef.current?.cancel();
     captureRef.current = null;
     finish(null);
-  }, [finish, setPhase]);
+  }, [cancelWake, clickEnd, finish, setPhase]);
 
   const stopSpeaking = useCallback((): void => {
     speakerRef.current?.stop();
     waitingRef.current?.silence();
-  }, []);
+    disarmWake();
+  }, [disarmWake]);
 
   const showAllText = useCallback((): void => {
     speakerRef.current?.showAll();
@@ -469,17 +561,29 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     setMutedState(next);
     writeMuted(next);
     if (next) {
+      // Muting while the answer sounds cuts it: its end is no longer followed (plan 6B).
+      if (speakingRef.current) {
+        disarmWake();
+      }
       speakerRef.current?.stop();
       waitingRef.current?.silence();
     }
+  }, [disarmWake]);
+
+  const toggleWake = useCallback((): void => {
+    const next = !wakeOnRef.current;
+    wakeOnRef.current = next;
+    writeWakeOn(next);
+    setWakeOn(next);
   }, []);
 
   const getLevel = useCallback(() => audio.level(), [audio]);
 
   // Keys: Space or Enter sends, Escape cancels or silences, while the voice is busy (D-107).
   const speaking = speech.phase !== "idle";
+  const wakeOpen = wake.open;
   useEffect(() => {
-    const active = phase === "starting" || phase === "listening" || speaking;
+    const active = phase === "starting" || phase === "listening" || speaking || wakeOpen;
     if (!active) {
       return;
     }
@@ -491,6 +595,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
         dialogOpen: document.querySelector('[role="dialog"]') !== null,
         phase: phaseRef.current,
         speaking,
+        wakeOpen,
       });
       if (action === null) {
         return;
@@ -508,7 +613,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [phase, speaking, send, cancel, stopSpeaking]);
+  }, [phase, speaking, wakeOpen, send, cancel, stopSpeaking]);
 
   // Unmount: the microphone, the timers and the requests are released (also under StrictMode).
   useEffect(() => {
@@ -536,5 +641,11 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     stopSpeaking,
     showAllText,
     toggleMuted,
+    wakeOn,
+    wakeStatus: available.wake ?? "unavailable",
+    wakeIndicator: wake.indicator,
+    wakeOpen,
+    toggleWake,
+    wakeResume: wake.resume,
   };
 }

@@ -234,3 +234,10 @@ describe("wakeIndicator", () => {
     expect(wakeIndicator(wakeInitial())).toBeNull();
   });
 });
+
+describe("wakeReduce: a click end that was not a click", () => {
+  it("does nothing when no click was open", () => {
+    const { commands } = run([{ type: "enable" }, ready(), { type: "click-end" }]);
+    expect(commands).toEqual([]);
+  });
+});
