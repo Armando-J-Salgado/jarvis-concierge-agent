@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { WAKE_WAV_PATH } from "./e2e/wakeWav";
 
 // The e2e runs against the backend that tools/qa-analysis/run-e2e.ps1 starts (FakeBrain, a
 // throwaway data folder, a free port). The script passes its URL; there is no fixed port here.
@@ -27,7 +28,7 @@ export default defineConfig({
   projects: [
     {
       name: "main",
-      testIgnore: ["**/summary.spec.ts", "**/voice.spec.ts"],
+      testIgnore: ["**/summary.spec.ts", "**/voice.spec.ts", "**/wake*.spec.ts"],
       use: { ...devices["Desktop Chrome"] },
     },
     {
@@ -47,6 +48,26 @@ export default defineConfig({
         permissions: ["microphone"],
         launchOptions: {
           args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"],
+        },
+      },
+    },
+    {
+      // "Hey Jarvis" (plan 6B): the microphone is the WAV that wakeWav.ts writes before the browser
+      // starts. The sound plays without a click, so the listening starts at once.
+      name: "wake",
+      testMatch: "**/wake*.spec.ts",
+      dependencies: ["voice"],
+      use: {
+        ...devices["Desktop Chrome"],
+        permissions: ["microphone"],
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            // The file option only applies with the fake device: without it Chromium uses the real microphone.
+            "--use-fake-device-for-media-stream",
+            `--use-file-for-fake-audio-capture=${WAKE_WAV_PATH}`,
+            "--autoplay-policy=no-user-gesture-required",
+          ],
         },
       },
     },

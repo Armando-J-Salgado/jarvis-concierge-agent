@@ -450,3 +450,44 @@ La voz no depende del perfil; basta una comprobación de solo lectura.
 | --- | --- | --- | --- | --- |
 | 6.P.1 | Arrancar con `JARVIS_ENV=production` y preguntar en voz alta "What is on my calendar tomorrow?" | La respuesta coincide con tu calendario real y se oye | ☐ | |
 | 6.P.2 | Revisar Acciones | No hay ninguna escritura | ☐ | |
+
+## Fase 6B — Palabra de activación ("Hey Jarvis")
+
+Esta parte la hace el usuario **hablando con su voz**, con el dashboard abierto. Las pruebas automáticas usan un micrófono falso. Habla en inglés (D-051). Anota la hora de cada activación: la prueba de ambiente depende de eso.
+
+### Requisitos previos
+
+- Servidor con `JARVIS_ENV=staging`, `JARVIS_BRAIN=sdk`, `JARVIS_VOICE=real` y modelos de "Hey Jarvis" en `models/wake/` (`uv run python scripts/download_wake_models.py`).
+- Dashboard en `http://127.0.0.1:8765/` en Chrome o Edge, una sola pestaña. Micrófono y altavoces conectados.
+- Un temporizador (el del teléfono sirve) y una hoja para las horas.
+
+### Pasos
+
+| Paso | Cómo | Esperado | ☐ Resultado | Notas |
+| --- | --- | --- | --- | --- |
+| 6B.1 | Encender "Hey Jarvis" (junto a Mute) y recargar la página | El interruptor queda encendido; el texto dice "Listening for “Hey Jarvis”". Si pide un clic, el texto lo dice: pulsar en cualquier parte | ☐ | |
+| 6B.2 | Decir "Hey Jarvis, what is on my calendar tomorrow?" de una vez | Suena un aviso corto; la esfera pasa a "escuchando"; la orden se envía sola al terminar; Jarvis responde y, al terminar de hablar, el texto dice "Listening for your next order" | ☐ | Cronometrar: frase a respuesta |
+| 6B.3 | Decir "Hey Jarvis" y, una pausa de un segundo, "what time is it" | Igual que 6B.2 | ☐ | |
+| 6B.4 | Tras la respuesta, sin decir la frase, decir "What about tomorrow?" dentro de los segundos de seguimiento | Jarvis responde a la nueva orden sin que repitas la frase | ☐ | |
+| 6B.5 | Decir "Hey Jarvis" mientras Jarvis habla | La voz se calla, suena el aviso y responde a la nueva orden | ☐ | |
+| 6B.6 | Decir "Hey Jarvis" y no decir nada | Vuelve a "Listening for “Hey Jarvis”" sin aviso ni orden | ☐ | |
+| 6B.7 | Pulsar Esc o ⓧ mientras escucha el seguimiento | Deja de escuchar y vuelve a esperar la frase | ☐ | |
+| 6B.8 | Pulsar "Hey Jarvis" para apagarlo; decir la frase | No pasa nada; el micrófono se apaga (el navegador deja de mostrar que lo usa) | ☐ | |
+| 6B.9 | Abrir una segunda pestaña del dashboard con el interruptor encendido | La pestaña nueva escucha; la primera dice "Another tab is listening" y ofrece "Resume here" | ☐ | |
+| 6B.10 | Con Mute encendido, decir "Hey Jarvis, what is on my calendar?" | La orden se envía; la respuesta aparece como texto, sin voz; luego se escucha la frase de seguimiento | ☐ | |
+
+### Prueba de ambiente (30 minutos)
+
+Con el interruptor encendido y el dashboard abierto, sin decir la frase: conversa, pon música o videos en español e inglés, deja la TV o un video de YouTube con voces cerca de la PC.
+
+| Hora de inicio | Minuto | Qué pasaba | Hora de cada activación (si la hubo) | ☐ Resultado |
+| --- | --- | --- | --- | --- |
+| | 0 a 10 | Conversación | | ☐ |
+| | 10 a 20 | Música y videos | | ☐ |
+| | 20 a 30 | Voces en la TV o video | | ☐ |
+
+Mínimo: ninguna activación falsa en 30 minutos. Si hay una, anota la hora y lo que se oía, y no sigas con la prueba hasta avisar al equipo.
+
+### Lo que sale de la prueba
+
+Las horas de las activaciones y el resumen (cuántas frases dichas a Jarvis se entendieron, de 10, y las activaciones falsas) van al Orchestrator; no pegues audio ni texto de conversaciones.

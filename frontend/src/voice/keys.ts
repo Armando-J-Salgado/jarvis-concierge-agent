@@ -14,6 +14,8 @@ export interface KeyContext {
   dialogOpen: boolean;
   phase: VoicePhase;
   speaking: boolean;
+  /** A listening for the phrase or the follow-up is open (plan 6B): Escape closes it. */
+  wakeOpen?: boolean;
 }
 
 export type KeyAction = "send" | "cancel" | "stop-speaking";
@@ -27,7 +29,7 @@ export function voiceKeyAction(context: KeyContext): KeyAction | null {
     if (context.target === "text" || context.target === "link") {
       return null;
     }
-    if (context.phase === "starting" || context.phase === "listening") {
+    if (context.phase === "starting" || context.phase === "listening" || context.wakeOpen === true) {
       return "cancel";
     }
     return context.speaking && context.phase === "idle" ? "stop-speaking" : null;

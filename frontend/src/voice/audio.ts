@@ -4,8 +4,26 @@
  * recording is handed over once and the tracks are released (the browser's indicator goes off).
  */
 import captureWorkletUrl from "./capture-worklet.js?url&no-inline";
+import wakeWorkletUrl from "./wake-worklet.js?url&no-inline";
+import { blocksToSamples, LIMIT_BLOCKS } from "./blocks";
+import { renderChime } from "./chime";
 import { AudioDecodeError } from "./errors";
 import { renderWaitingSound } from "./waitingSound";
+
+/** The shared microphone for "Hey Jarvis": release it with `close`; it closes with its last listener. */
+export interface OpenMic {
+  close(): void;
+}
+
+interface SharedMic {
+  stream: MediaStream;
+  source: MediaStreamAudioSourceNode;
+  worklet: AudioWorkletNode;
+  silence: GainNode;
+  listeners: Set<(block: Int16Array) => void>;
+  /** Told once when the microphone goes away by itself (unplugged, or taken by the system). */
+  lost: Set<() => void>;
+}
 
 export interface Capture {
   /** Stops the recording and returns it as mono 16 kHz samples (at most 30 s). */
@@ -49,6 +67,25 @@ export interface VoiceAudio {
   level(): number;
   /** The waiting sound (D-121). It is not part of `level()`: it never moves the orb. */
   pulse(): Pulse;
+  /**
+   * Opens the shared microphone for "Hey Jarvis" (plan 6B, § 6): no echo cancellation, noise
+   * suppression or gain control, the device's rate, and blocks of 80 ms at 16 kHz to `onBlock`.
+   * May reject like getUserMedia. While it is open, a click recording shares it. `onLost` is called
+   * when the microphone goes away by itself; it is already released then.
+   */
+  openMic(onBlock: (block: Int16Array) => void, onLost: () => void): Promise<OpenMic>;
+  /** The short soft chime for a heard phrase (plan 6B): made here, at most 150 ms. */
+  chime(): void;
+}
+
+/** The level of one block of PCM16, scaled like `rmsLevel`. */
+export function blockLevel(block: Int16Array): number {
+  let sum = 0;
+  for (const sample of block) {
+    const value = sample / 32768;
+    sum += value * value;
+  }
+  return Math.min(1, Math.sqrt(sum / Math.max(1, block.length)) * LEVEL_GAIN);
 }
 
 /** The rate of the recordings sent to the backend (the STT model's rate). */
@@ -107,6 +144,119 @@ export function createVoiceAudio(): VoiceAudio {
   let loadingWorklet: Promise<void> | null = null;
   let active: { stop(): Promise<Float32Array>; cancel(): void; analyser: AnalyserNode } | null = null;
   const scratch = new Float32Array(1024);
+  // The shared microphone of "Hey Jarvis": one stream for the listening and the click recordings.
+  let shared: SharedMic | null = null;
+  let opening: Promise<SharedMic> | null = null;
+  let loadingWakeWorklet: Promise<void> | null = null;
+  let sharedRms = 0;
+  let sharedRecording = false;
+
+  function loadWakeWorklet(ctx: AudioContext): Promise<void> {
+    if (loadingWakeWorklet === null) {
+      loadingWakeWorklet = ctx.audioWorklet.addModule(wakeWorkletUrl).catch((error: unknown) => {
+        loadingWakeWorklet = null;
+        throw error;
+      });
+    }
+    return loadingWakeWorklet;
+  }
+
+  async function openShared(): Promise<SharedMic> {
+    const ctx = getContext();
+    if (navigator.mediaDevices === undefined) {
+      throw new Error("media devices are not available");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    try {
+      await loadWakeWorklet(ctx);
+    } catch (error: unknown) {
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
+      throw error;
+    }
+    const source = ctx.createMediaStreamSource(stream);
+    const worklet = new AudioWorkletNode(ctx, "wake-blocks");
+    // A muted gain keeps the worklet in the graph without sending the microphone to the speakers.
+    const silence = ctx.createGain();
+    silence.gain.value = 0;
+    const mic: SharedMic = { stream, source, worklet, silence, listeners: new Set(), lost: new Set() };
+    worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+      const block = new Int16Array(event.data);
+      sharedRms = blockLevel(block);
+      for (const listener of mic.listeners) {
+        listener(block);
+      }
+    };
+    source.connect(worklet);
+    worklet.connect(silence);
+    silence.connect(ctx.destination);
+    for (const track of stream.getTracks()) {
+      // Not fired by our own stop(): only when the device goes away.
+      track.addEventListener("ended", () => {
+        const lost = [...mic.lost];
+        mic.lost.clear();
+        closeShared(mic);
+        for (const tell of lost) {
+          tell();
+        }
+      });
+    }
+    shared = mic;
+    return mic;
+  }
+
+  function closeShared(mic: SharedMic): void {
+    mic.worklet.port.onmessage = null;
+    mic.source.disconnect();
+    mic.worklet.disconnect();
+    mic.silence.disconnect();
+    for (const track of mic.stream.getTracks()) {
+      track.stop();
+    }
+    if (shared === mic) {
+      shared = null;
+    }
+    sharedRms = 0;
+  }
+
+  /** A click recording on the shared microphone: its blocks, at most 30 s, joined when stopped. */
+  function startSharedCapture(mic: SharedMic): Capture {
+    const blocks: Int16Array[] = [];
+    let released = false;
+    const listener = (block: Int16Array): void => {
+      if (blocks.length < LIMIT_BLOCKS) {
+        blocks.push(block);
+      }
+    };
+    mic.listeners.add(listener);
+    sharedRecording = true;
+    const release = (): void => {
+      if (released) {
+        return;
+      }
+      released = true;
+      sharedRecording = false;
+      mic.listeners.delete(listener);
+      if (mic.listeners.size === 0) {
+        closeShared(mic);
+      }
+    };
+    return {
+      async stop(): Promise<Float32Array> {
+        release();
+        const joined = blocksToSamples(blocks);
+        blocks.length = 0;
+        return joined.slice(0, MAX_SAMPLES);
+      },
+      cancel(): void {
+        release();
+        blocks.length = 0;
+      },
+    };
+  }
 
   /** The one AudioContext of the page, and the analyser that every answer goes through. */
   function getContext(): AudioContext {
@@ -158,6 +308,10 @@ export function createVoiceAudio(): VoiceAudio {
     },
 
     async startCapture(): Promise<Capture> {
+      if (shared !== null) {
+        // With "Hey Jarvis" on, the recording takes the blocks of the shared microphone.
+        return startSharedCapture(shared);
+      }
       const ctx = getContext();
       if (navigator.mediaDevices === undefined) {
         throw new Error("media devices are not available");
@@ -269,9 +423,49 @@ export function createVoiceAudio(): VoiceAudio {
       });
     },
 
+    async openMic(onBlock: (block: Int16Array) => void, onLost: () => void): Promise<OpenMic> {
+      if (shared === null && opening === null) {
+        opening = openShared().finally(() => {
+          opening = null;
+        });
+      }
+      const mic = shared ?? (await (opening ?? openShared()));
+      mic.listeners.add(onBlock);
+      mic.lost.add(onLost);
+      return {
+        close(): void {
+          mic.lost.delete(onLost);
+          mic.listeners.delete(onBlock);
+          if (mic.listeners.size === 0) {
+            closeShared(mic);
+          }
+        },
+      };
+    },
+
+    chime(): void {
+      let ctx: AudioContext;
+      try {
+        ctx = getContext();
+      } catch {
+        // No Web Audio here: no chime.
+        return;
+      }
+      const samples = renderChime(ctx.sampleRate);
+      const buffer = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+      buffer.copyToChannel(samples, 0);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(output ?? ctx.destination);
+      source.start();
+    },
+
     level(): number {
       if (active !== null) {
         return rmsLevel(active.analyser, scratch);
+      }
+      if (sharedRecording) {
+        return sharedRms;
       }
       if (playing > 0 && output !== null) {
         return rmsLevel(output, scratch);

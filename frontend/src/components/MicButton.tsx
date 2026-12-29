@@ -21,7 +21,9 @@ export function MicButton({ voice }: { voice: UseVoice }) {
   const message = availabilityMessage(available);
   // ⓧ also shows while the voice prepares the answer: it stops that too (D-117).
   const speaking = speech.phase !== "idle" && phase === "idle";
-  const closeLabel = phase === "listening" || phase === "starting" ? "Cancel recording" : speaking ? "Stop speaking" : null;
+  // A listening for "Hey Jarvis" or its follow-up has the same ⓧ: it closes that listening (plan 6B).
+  const closeLabel =
+    phase === "listening" || phase === "starting" ? "Cancel recording" : voice.wakeOpen ? "Stop listening" : speaking ? "Stop speaking" : null;
 
   useEffect(() => {
     if (closeLabel === null && closeHadFocus.current) {

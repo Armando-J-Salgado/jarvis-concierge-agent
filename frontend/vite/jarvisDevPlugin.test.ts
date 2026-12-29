@@ -94,6 +94,8 @@ describe("jarvisDevPlugin", () => {
       ws: true,
       changeOrigin: true,
     });
+    expect(proxy["/voice/listen"]).toMatchObject({ ws: true, changeOrigin: true });
+    expect(Object.keys(proxy).indexOf("/voice/listen")).toBeLessThan(Object.keys(proxy).indexOf("/voice"));
   });
 
   it("is wired with the proxy in the dev server config", () => {
@@ -101,5 +103,6 @@ describe("jarvisDevPlugin", () => {
     const config = plugin.config as () => { server: { proxy: Record<string, unknown> } };
 
     expect(Object.keys(config().server.proxy)).toContain("/ws");
+    expect(Object.keys(config().server.proxy)).toContain("/voice/listen");
   });
 });

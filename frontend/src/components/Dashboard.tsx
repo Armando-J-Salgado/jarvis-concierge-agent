@@ -20,6 +20,7 @@ import { NewsPanel } from "./NewsPanel";
 import { ActivityLabel } from "./ActivityLabel";
 import { ReplyCaption } from "./ReplyCaption";
 import { VoiceToggle } from "./VoiceToggle";
+import { WakeToggle } from "./WakeToggle";
 import { QuotaBar } from "./QuotaBar";
 import { SummaryView } from "./SummaryView";
 import { TodosPanel } from "./TodosPanel";
@@ -59,8 +60,9 @@ export function Dashboard({ audio }: DashboardProps = {}) {
   const connectionText = CONNECTION_TEXT[state.connection];
   const voice = useVoice({ audio });
   // The orb follows the microphone and the voice first, then the order status (D-107).
+  // "Hey Jarvis" listening (the phrase, the order or the follow-up) shows as listening too (plan 6B).
   const orbState =
-    voice.phase === "listening"
+    voice.phase === "listening" || voice.wakeOpen
       ? "listening"
       : voice.phase === "transcribing"
         ? "thinking"
@@ -218,7 +220,17 @@ export function Dashboard({ audio }: DashboardProps = {}) {
             center={<MicButton voice={voice} />}
             className="flex-1"
           />
-          <VoiceToggle muted={voice.muted} onToggle={voice.toggleMuted} />
+          {/* Mute and "Hey Jarvis", together at the top left (plan 6B). */}
+          <div className="absolute left-0 top-0 z-10 flex items-start gap-2">
+            <VoiceToggle muted={voice.muted} onToggle={voice.toggleMuted} className="" />
+            <WakeToggle
+              on={voice.wakeOn}
+              status={voice.wakeStatus}
+              indicator={voice.wakeIndicator}
+              onToggle={voice.toggleWake}
+              onResume={voice.wakeResume}
+            />
+          </div>
           <OrbColors palette={palette} onChange={setPalette} />
           <ActivityLabel label={voice.label} />
           {/* One caption per answer: its fade starts again with each command (D-119). */}

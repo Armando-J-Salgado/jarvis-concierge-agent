@@ -198,3 +198,50 @@ describe("startCapture and the capture worklet", () => {
     expect(addModule).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("blockLevel", () => {
+  it("is the level of a block of PCM16, scaled like rmsLevel and limited to 1", async () => {
+    const { blockLevel } = await import("./audio");
+    expect(blockLevel(new Int16Array(1280))).toBe(0);
+    expect(blockLevel(new Int16Array(1280).fill(3277))).toBeCloseTo(0.4, 2);
+    expect(blockLevel(new Int16Array(1280).fill(-32768))).toBe(1);
+  });
+});
+
+describe("openMic", () => {
+  it("tells its listener when the microphone goes away, and releases it", async () => {
+    const track = Object.assign(new EventTarget(), { stop: vi.fn() });
+    const node = () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() });
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        readonly sampleRate = 48000;
+        readonly destination = {};
+        readonly audioWorklet = { addModule: async () => undefined };
+        createAnalyser = node;
+        createMediaStreamSource = node;
+        createGain = node;
+      },
+    );
+    vi.stubGlobal(
+      "AudioWorkletNode",
+      class {
+        readonly port = { onmessage: null };
+        connect = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }));
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia } });
+    const audio = createVoiceAudio();
+    const onLost = vi.fn();
+    await audio.openMic(() => undefined, onLost);
+
+    track.dispatchEvent(new Event("ended"));
+
+    expect(onLost).toHaveBeenCalledTimes(1);
+    await audio.openMic(() => undefined, onLost);
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+});

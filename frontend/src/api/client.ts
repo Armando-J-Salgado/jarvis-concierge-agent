@@ -120,25 +120,47 @@ export interface ApiClient {
 
 export type VoiceStatusValue = "loading" | "ready" | "unavailable";
 
-/** The voice's state. `reason` is a short fixed word (models_missing, load_failed) or null. */
+/** Whether the "Hey Jarvis" word can listen (plan 6B): from GET /voice, `wake`. */
+export type WakeAvailability = "loading" | "ready" | "unavailable";
+
+/**
+ * The voice's state. `reason` is a short fixed word (models_missing, load_failed) or null. `wake`
+ * and `wakeFollowUpMs` (plan 6B) are optional: an answer without them means the word is unavailable
+ * and there is no follow-up.
+ */
 export interface VoiceStatus {
   status: VoiceStatusValue;
   reason: string | null;
+  wake?: WakeAvailability;
+  wakeFollowUpMs?: number;
 }
 
 const VOICE_STATUSES: readonly VoiceStatusValue[] = ["loading", "ready", "unavailable"];
+const WAKE_STATUSES: readonly WakeAvailability[] = ["loading", "ready", "unavailable"];
 
 /** Reads the voice status; anything unknown counts as unavailable, never as a crash. */
 export function parseVoiceStatus(body: unknown): VoiceStatus {
   if (typeof body !== "object" || body === null) {
     return { status: "unavailable", reason: null };
   }
-  const { status, reason } = body as { status?: unknown; reason?: unknown };
+  const { status, reason, wake, wake_follow_up_ms: followUp } = body as {
+    status?: unknown;
+    reason?: unknown;
+    wake?: unknown;
+    wake_follow_up_ms?: unknown;
+  };
   const known = VOICE_STATUSES.find((value) => value === status);
   if (known === undefined) {
-    return { status: "unavailable", reason: null };
+    return { status: "unavailable", reason: null, wake: "unavailable", wakeFollowUpMs: 0 };
   }
-  return { status: known, reason: typeof reason === "string" ? reason : null };
+  const wakeKnown = WAKE_STATUSES.find((value) => value === wake) ?? "unavailable";
+  const followUpMs = typeof followUp === "number" && Number.isFinite(followUp) && followUp > 0 ? followUp : 0;
+  return {
+    status: known,
+    reason: typeof reason === "string" ? reason : null,
+    wake: wakeKnown,
+    wakeFollowUpMs: followUpMs,
+  };
 }
 
 /** The code of a refusal that has one (e.g. `todos_writes_blocked`, D-028). */

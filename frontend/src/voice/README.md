@@ -50,16 +50,35 @@ El subtítulo se desvanece 20 s después de que termina la voz, o, sin voz, `cla
 - Nunca se registran ni se guardan el audio, la transcripción ni la respuesta (ni en consola, ni en `localStorage`, ni en artefactos de Playwright). El texto se muestra como texto plano.
 - Cualquier fallo de voz deja Jarvis en texto. Al desmontar se liberan el micrófono, el audio, el sonido de espera, los temporizadores y las peticiones (también con StrictMode).
 
+## Palabra de activación (fase 6B, "Hey Jarvis", D-125, D-126)
+
+Con el interruptor "Hey Jarvis" encendido (junto a Mute; apagado por defecto, guardado en `localStorage` con la clave `jarvis.voice.wake`), el micrófono queda abierto y la página manda bloques de 80 ms (PCM16, 16 kHz) por `/voice/listen`. El servidor decide cuándo hay frase, inicio y fin de la orden (eventos `wake`, `speech_start`, `speech_end`, `no_speech`); la página no mide tiempos de escucha con temporizadores.
+
+- `wake.ts` (puro): la máquina de estados (`off`, `connecting`, `waiting`, `recording`, `following`, `sending`), los comandos que pide (`listen`, `idle`, `chime`, `silence`, `record`, `send`, `drop`) y el texto del indicador (`wakeIndicator`). Un clic de grabación ignora los eventos del servidor; un `wake` que llega justo después de un cancelar se ignora.
+- `blocks.ts` (puro): el búfer de bloques. 2 s antes de la frase, 1 s antes de un inicio de habla en el seguimiento, 32 s como máximo por orden (se recortan los 30 s finales para la transcripción).
+- `wakeText.ts` (puro): quita "Hey Jarvis", "Hey, Jarvis", "Hi Jarvis" o "Jarvis" al principio de la orden, y también lo que se oyó justo antes de la frase (la voz de Jarvis al interrumpirlo, o el ambiente): hasta 60 caracteres.
+- `chime.ts` (puro): el aviso corto al oír la frase (dos notas, menos de 150 ms, sin archivos).
+- `listenSocket.ts`: el WebSocket `/voice/listen` con un ticket nuevo por intento (D-063) y reconexión de 1 s a 30 s. Cierres: `4001` (otra pestaña, no reconecta), `1013` (no disponible) y `1008` antes de abrir (rechazado) no reconectan; los demás reintentan, también `1008` con la sesión ya abierta (una pestaña que durmió manda su audio de golpe).
+- `audio.ts`: `openMic(onBlock, onLost)` abre el micrófono compartido (si se desconecta, avisa con `onLost`; el indicador lo dice y se reintenta cuando aparece un dispositivo), sin filtros del navegador (`echoCancellation`, `noiseSuppression` y `autoGainControl` en `false`, D-126), a la frecuencia del equipo; `wake-worklet.js` remuestrea a 16 kHz en el AudioWorklet (parte del spike de `tools/spikes/wake/`, medido con el micrófono real). Una grabación con clic toma los bloques de ese micrófono si está abierto; con el interruptor apagado, la grabación con clic es la de siempre.
+- `useWake.ts`: el hook. Mantiene el micrófono y el socket mientras el interruptor esté encendido y el servidor tenga la palabra (`GET /voice`: `wake`), ejecuta los comandos de la máquina y entrega la orden a `submitWake` de `useVoice.ts`, que la transcribe y la manda por la ruta normal (`POST /command`). Tras una orden hecha con la frase, abre el seguimiento solo cuando la respuesta terminó de sonar por sí sola (`done` y la voz quieta); un error, una orden escrita, un clic, el resumen o cortar la voz lo cancelan. Al apagar el interruptor se cierran el micrófono y el socket.
+  El seguimiento se abre cuando la voz termina: además del estado pintado, pregunta a `speaker.busy()`, porque una respuesta que llega entera termina antes de que la página la pinte. Mientras se toma una orden, una respuesta que llega se muestra pero no se habla.
+- `keys.ts`: Esc cierra la escucha abierta por la frase o el seguimiento.
+
+El interruptor y su línea de estado están en `src/components/WakeToggle.tsx`.
+
+Tiempos y límites en el servidor (`backend/src/jarvis/api/README.md`, "Escucha de la palabra de activación"): `wake.follow_up_ms` de `voz.yaml` (6 s por defecto); 0 apaga el seguimiento.
+
 ## Cómo probar
 
 Desde `frontend/` (todo con motores y audio falsos):
 
 ```powershell
 npx vitest run src/voice
+npx vitest run src/voice/wake.test.ts src/voice/useWake.test.tsx src/voice/listenSocket.test.ts src/voice/blocks.test.ts src/voice/wakeText.test.ts src/voice/chime.test.ts src/components/WakeToggle.test.tsx
 npx vitest run src/components/MicButton.test.tsx src/components/ReplyCaption.test.tsx src/components/ActivityLabel.test.tsx src/components/captionFade.test.ts src/components/Dashboard.test.tsx
 ```
 
-Punto a punto, con el backend en modo falso (FakeSTT y FakeTTS) y Chromium con micrófono falso, en `e2e/voice.spec.ts` y `e2e/voice-answer.spec.ts`:
+Punto a punto, con el backend en modo falso (FakeSTT, FakeTTS y el detector de la frase falso) y Chromium con micrófono falso, en `e2e/voice.spec.ts`, `e2e/voice-answer.spec.ts` y la palabra de activación en `e2e/wake.spec.ts` (su micrófono es un WAV que escribe `e2e/wakeWav.ts`):
 
 ```powershell
 powershell -NoProfile -File tools/qa-analysis/run-e2e.ps1 -Phase 6

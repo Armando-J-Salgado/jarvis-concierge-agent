@@ -21,7 +21,7 @@ const API_ROUTES = [
   "/health",
   "/voice",
 ];
-const WEBSOCKET_ROUTE = "/ws";
+const WEBSOCKET_ROUTES = ["/ws", "/voice/listen"];
 
 /** Same rule as `backend/src/jarvis/settings.py`: `JARVIS_DATA_DIR`, else `<repo>/data`. */
 export function dataDirFromEnv(env: NodeJS.ProcessEnv, repoRoot: string): string {
@@ -54,10 +54,14 @@ export function escapeAttribute(value: string): string {
 
 export function buildProxy(backendUrl: string): Record<string, ProxyOptions> {
   const proxy: Record<string, ProxyOptions> = {};
+  // The WebSocket routes come first: the proxy takes the first prefix that matches, and "/voice/listen"
+  // starts with "/voice" (the API route, which is not a socket).
+  for (const route of WEBSOCKET_ROUTES) {
+    proxy[route] = { target: backendUrl, changeOrigin: true, ws: true };
+  }
   for (const route of API_ROUTES) {
     proxy[route] = { target: backendUrl, changeOrigin: true };
   }
-  proxy[WEBSOCKET_ROUTE] = { target: backendUrl, changeOrigin: true, ws: true };
   return proxy;
 }
 
