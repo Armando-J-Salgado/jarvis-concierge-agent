@@ -13,7 +13,7 @@ import { LISTEN_RATE } from "./blocks";
 import { createPhraseCache, type PhraseCache } from "./phrases";
 import { createSpeaker, type Speaker, type SpeechState } from "./speaker";
 import { stripWakePhrase } from "./wakeText";
-import type { WakeIndicator, WakeSource } from "./wake";
+import type { WakeIndicator } from "./wake";
 import { readWakeOn, useWake, writeWakeOn, type WakeOrderResult } from "./useWake";
 import { useActivityLabel } from "./useActivityLabel";
 import { createWaiting, type Waiting } from "./waiting";
@@ -374,7 +374,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
    * opening phrase taken off the words. Nothing is said when no words are left.
    */
   const submitWake = useCallback(
-    async (samples: Float32Array, source: WakeSource): Promise<WakeOrderResult> => {
+    async (samples: Float32Array): Promise<WakeOrderResult> => {
       const controller = new AbortController();
       controllerRef.current = controller;
       let heard: string;
@@ -393,7 +393,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
       } finally {
         wakeWordsRef.current = false;
       }
-      const order = (source === "wake" ? stripWakePhrase(heard) : heard.trim()).slice(0, MAX_ORDER);
+      const order = stripWakePhrase(heard).slice(0, MAX_ORDER);
       if (order === "") {
         return NO_ORDER;
       }
@@ -411,13 +411,16 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     [api, checkVoice, dispatch, showNotice],
   );
 
+  // Without the voice an order cannot be transcribed, so the phrase is not listened for either.
+  const wakeStatus: WakeAvailability = available.status === "ready" ? (available.wake ?? "unavailable") : available.status;
   const wake = useWake({
     audio,
     enabled: wakeOn,
-    status: available.wake ?? "unavailable",
+    status: wakeStatus,
     followUpMs: available.wakeFollowUpMs ?? 0,
     speaking: speech.phase !== "idle",
     busy: () => speakerRef.current?.busy() ?? false,
+    sounding: () => speakerRef.current?.sounding() ?? false,
     muted,
     onHeard: () => {
       speakerRef.current?.stop();
@@ -428,13 +431,15 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
   const { clickStart, clickEnd, cancel: cancelWake, disarm: disarmWake } = wake;
 
   // A new order cuts what sounds (D-107): a typed one, a spoken one or the summary. An order of
-  // another kind also ends the follow-up of "Hey Jarvis" (plan 6B).
+  // another kind also closes the follow-up of "Hey Jarvis" (plan 6B): its answer must be spoken, and
+  // what is said in the room meanwhile is not an order.
   useEffect(() => {
     speakerRef.current?.stop();
     if (!ownOrdersRef.current.has(state.ordersSent)) {
+      cancelWake();
       disarmWake();
     }
-  }, [state.ordersSent, disarmWake]);
+  }, [state.ordersSent, cancelWake, disarmWake]);
 
   const finish = useCallback(
     (message: string | null) => {
@@ -657,7 +662,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     showAllText,
     toggleMuted,
     wakeOn,
-    wakeStatus: available.wake ?? "unavailable",
+    wakeStatus,
     wakeIndicator: wake.indicator,
     wakeOpen,
     toggleWake,

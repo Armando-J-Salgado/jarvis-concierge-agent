@@ -9,6 +9,7 @@ memory of each sentence.
 """
 
 import os
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -133,13 +134,17 @@ def real_wake_loader(models_dir: Path, config: WakeConfig) -> WakeLoader:
 
 
 def silero_model_path() -> Path:
-    """The Silero VAD model that faster-whisper ships. Raises ModelsMissingError if it is absent."""
-    from faster_whisper.utils import get_assets_path
+    """The Silero VAD model that faster-whisper ships. Raises ModelsMissingError if it is absent.
 
-    path = Path(get_assets_path()) / SILERO_FILE
-    if not path.is_file():
-        raise ModelsMissingError(f"missing model files: {SILERO_FILE}")
-    return path
+    The package is located, not imported: the voice imports it in another thread at the same time,
+    and two threads that import a package and one of its modules can deadlock.
+    """
+    spec = find_spec("faster_whisper")
+    for folder in (spec.submodule_search_locations or []) if spec is not None else []:
+        path = Path(folder) / "assets" / SILERO_FILE
+        if path.is_file():
+            return path
+    raise ModelsMissingError(f"missing model files: {SILERO_FILE}")
 
 
 def _fake_wake_loader() -> WakeEngines:

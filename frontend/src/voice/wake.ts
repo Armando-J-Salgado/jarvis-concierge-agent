@@ -14,7 +14,7 @@ export type WakePhase = "off" | "connecting" | "waiting" | "recording" | "follow
 /** Where an order comes from: the phrase, or the follow-up after an answer. */
 export type WakeSource = "wake" | "follow";
 /** Why the page cannot listen now; shown in the indicator, with words. */
-export type WakeBlock = "mic-blocked" | "no-mic" | "mic-failed" | "other-tab" | "unavailable" | "needs-click" | "no-connection";
+export type WakeBlock = "mic-blocked" | "no-mic" | "mic-failed" | "other-tab" | "unavailable" | "expired" | "needs-click" | "no-connection";
 export type ServerEvent = "wake" | "speech_start" | "speech_end" | "no_speech";
 
 export interface WakeState {
@@ -185,7 +185,9 @@ function onServer(state: WakeState, event: ServerEvent, at: number): WakeStep {
       if (state.phase === "sending") {
         return { state, commands: [{ type: "idle" }] };
       }
-      if (state.phase !== "waiting") {
+      // The phrase said again in the follow-up starts its own order; one with the phrase goes on.
+      const following = state.phase === "following" || (state.phase === "recording" && state.source === "follow");
+      if (state.phase !== "waiting" && !following) {
         return none(state);
       }
       if (at < state.ignoreWakeUntil) {
@@ -244,6 +246,8 @@ export function wakeIndicator(state: WakeState): WakeIndicator | null {
       return { text: "Click anywhere to start listening", tone: "waiting" };
     case "unavailable":
       return { text: "Hey Jarvis is not available", tone: "blocked" };
+    case "expired":
+      return { text: "Reload the page to listen again", tone: "blocked" };
     case null:
       break;
   }

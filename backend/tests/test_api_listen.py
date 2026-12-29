@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -23,6 +24,7 @@ from starlette.testclient import TestClient, WebSocketTestSession
 from starlette.websockets import WebSocketDisconnect
 from support_api import AUTH_HEADER, BASE_URL, make_settings
 
+from jarvis.api import listen_ws
 from jarvis.api.app import create_app
 from jarvis.api.state import Services
 from jarvis.voice.endpoint import FakeSpeechDetector
@@ -250,6 +252,21 @@ def test_a_burst_far_above_real_time_closes_with_1008(harness: Harness) -> None:
     with harness.fresh_listen() as ws, pytest.raises(WebSocketDisconnect) as closed:
         for _ in range(150):  # 12 s of audio with no time passing; the burst allowance is 5 s
             ws.send_bytes(SILENT_BLOCK)
+        ws.receive_json()
+
+    assert closed.value.code == 1008
+
+
+def test_a_quiet_time_gives_no_credit_for_a_later_burst(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The session starts and gets its first block at 100 s; everything after it comes at 160 s.
+    times = iter([100.0, 100.0])
+    monkeypatch.setattr(listen_ws, "time", SimpleNamespace(monotonic=lambda: next(times, 160.0)))
+    with harness.fresh_listen() as ws, pytest.raises(WebSocketDisconnect) as closed:
+        for _ in range(150):  # 12 s of audio at once, after a minute with none
+            ws.send_bytes(SILENT_BLOCK)
+        ws.send_text("not a command")  # closes with another code if the burst was let in
         ws.receive_json()
 
     assert closed.value.code == 1008

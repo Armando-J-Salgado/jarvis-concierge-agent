@@ -469,7 +469,7 @@ Esta parte la hace el usuario **hablando con su voz**, con el dashboard abierto.
 | 6B.2 | Decir "Hey Jarvis, what is on my calendar tomorrow?" de una vez | Suena un aviso corto; la esfera pasa a "escuchando"; la orden se envía sola al terminar; Jarvis responde y, al terminar de hablar, el texto dice "Listening for your next order" | ☐ | Cronometrar: frase a respuesta |
 | 6B.3 | Decir "Hey Jarvis" y, una pausa de un segundo, "what time is it" | Igual que 6B.2 | ☐ | |
 | 6B.4 | Tras la respuesta, sin decir la frase, decir "What about tomorrow?" dentro de los segundos de seguimiento | Jarvis responde a la nueva orden sin que repitas la frase | ☐ | |
-| 6B.5 | Decir "Hey Jarvis" mientras Jarvis habla | La voz se calla, suena el aviso y responde a la nueva orden | ☐ | |
+| 6B.5 | Decir "Hey Jarvis" mientras Jarvis habla | La voz se calla, suena el aviso y responde a la nueva orden. Hacerlo 5 veces y mirar el texto de la orden: como máximo una palabra suelta de Jarvis delante | ☐ | |
 | 6B.6 | Decir "Hey Jarvis" y no decir nada | Vuelve a "Listening for “Hey Jarvis”" sin aviso ni orden | ☐ | |
 | 6B.7 | Pulsar Esc o ⓧ mientras escucha el seguimiento | Deja de escuchar y vuelve a esperar la frase | ☐ | |
 | 6B.8 | Pulsar "Hey Jarvis" para apagarlo; decir la frase | No pasa nada; el micrófono se apaga (el navegador deja de mostrar que lo usa) | ☐ | |

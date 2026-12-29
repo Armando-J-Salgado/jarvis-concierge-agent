@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, type WakeAvailability } from "../api/client";
 import { useApi, useDashboardEvents } from "../state/contexts";
 import type { OpenMic, VoiceAudio } from "./audio";
-import { blocksToSamples, createBlockBuffer, FOLLOW_PRE_BLOCKS, LIMIT_BLOCKS, MAX_ORDER_BLOCKS, PRE_ROLL_BLOCKS, type BlockBuffer } from "./blocks";
+import { blocksBefore, blocksToSamples, createBlockBuffer, LIMIT_BLOCKS, MAX_ORDER_BLOCKS, PRE_ROLL_BLOCKS, type BlockBuffer } from "./blocks";
 import { createListenSocket, type ListenSocket, type ListenSocketLike, type ListenState } from "./listenSocket";
 import {
   wakeIndicator,
@@ -41,6 +41,8 @@ export interface UseWakeOptions {
   speaking: boolean;
   /** The same, asked to the voice itself: `speaking` is one render late when an answer comes whole. */
   busy(): boolean;
+  /** Jarvis sounds now (an answer or a waiting phrase): the microphone hears it. */
+  sounding(): boolean;
   muted: boolean;
   /** The phrase was heard: the voice and the waiting sound stop. */
   onHeard(): void;
@@ -103,6 +105,8 @@ export function useWake(options: UseWakeOptions): UseWake {
   const live = useRef<Live>({ socket: null, mic: null });
   const ring = useRef<BlockBuffer>(createBlockBuffer(PRE_ROLL_BLOCKS));
   const order = useRef<BlockBuffer | null>(null);
+  /** Whole blocks since Jarvis last sounded; -1 while it sounds. */
+  const quiet = useRef(Infinity);
   const pending = useRef<Pending | null>(null);
   const doneIds = useRef<Set<string>>(new Set());
   const mounted = useRef(false);
@@ -160,8 +164,7 @@ export function useWake(options: UseWakeOptions): UseWake {
           break;
         case "record": {
           const recorded = createBlockBuffer(MAX_ORDER_BLOCKS);
-          const before = command.source === "wake" ? PRE_ROLL_BLOCKS : FOLLOW_PRE_BLOCKS;
-          for (const block of ring.current.tail(before)) {
+          for (const block of ring.current.tail(blocksBefore(command.source, quiet.current))) {
             recorded.push(block);
           }
           order.current = recorded;
@@ -300,6 +303,7 @@ export function useWake(options: UseWakeOptions): UseWake {
         mic = await optionsRef.current.audio.openMic(
           (block) => {
             ring.current.push(block);
+            quiet.current = optionsRef.current.sounding() ? -1 : quiet.current + 1;
             order.current?.push(block);
             live.current.socket?.send(block.buffer as ArrayBuffer);
           },
@@ -348,7 +352,7 @@ export function useWake(options: UseWakeOptions): UseWake {
           } else {
             // Another tab took it, or the server has no word: nothing listens now, so the microphone closes.
             release();
-            dispatchRef.current({ type: "block", block: next === "replaced" ? "other-tab" : "unavailable" });
+            dispatchRef.current({ type: "block", block: next === "replaced" ? "other-tab" : next === "unauthorized" ? "expired" : "unavailable" });
           }
         },
       });

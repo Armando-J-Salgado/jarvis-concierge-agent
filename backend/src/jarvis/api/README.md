@@ -173,9 +173,9 @@ Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_acti
 
 Protocolo:
 
-- Página → servidor: mensajes **binarios de 2560 bytes** (1280 muestras PCM16 little-endian, mono, 16 kHz, 80 ms) y textos JSON `{"type":"listen"}` (oye una orden sin la frase: seguimiento o clic) y `{"type":"idle"}` (vuelve a esperar la frase).
+- Página → servidor: mensajes **binarios de 2560 bytes** (1280 muestras PCM16 little-endian, mono, 16 kHz, 80 ms) y textos JSON `{"type":"listen"}` (oye una orden sin la frase: seguimiento o clic; si se dice la frase, llega `wake` y la orden empieza de nuevo) y `{"type":"idle"}` (vuelve a esperar la frase).
 - Servidor → página, JSON: `{"type":"wake"}`, `{"type":"speech_start"}`, `{"type":"speech_end","reason":"silence"|"limit"}`, `{"type":"no_speech"}`.
-- Cierres: `1003` bloque o texto no válido (tamaño, JSON roto, demasiado grande o tipo desconocido); `1008` audio muy por encima del tiempo real (una ráfaga de 5 s se tolera); `1011` error del modelo (cierra solo esa sesión; el servidor sigue); `1013` la palabra no está lista (`GET /voice` dice `wake`); `4001` otra página tomó la escucha (gana la nueva: la vieja recibe `4001` y se cierra).
+- Cierres: `1003` bloque o texto no válido (tamaño, JSON roto, demasiado grande o tipo desconocido); `1008` audio muy por encima del tiempo real (una ráfaga de 5 s se tolera; un rato sin audio no da crédito para una mayor); `1011` error del modelo (cierra solo esa sesión; el servidor sigue); `1013` la palabra no está lista (`GET /voice` dice `wake`); `4001` otra página tomó la escucha (gana la nueva: la vieja recibe `4001` y se cierra).
 - Una sola escucha a la vez. Los tiempos salen de las muestras; el reloj solo mide la ráfaga.
 
 Estados (`voice/listening.py`): `waiting` corre el detector solo mientras hay voz en la sala (una compuerta con Silero; los últimos 2 s se guardan en memoria y se puntúan al abrirla). `listening` corre el detector de habla: `speech_start` con 240 ms de voz; tras un `wake` se ignoran los primeros 320 ms; `speech_end` tras `silence_ms` de silencio o a los 30 s; `no_speech` si pasan `follow_up_ms` sin voz (6 s si `follow_up_ms` es 0 y vino de `wake`). Tras un `wake`, 2 s sin volver a detectar.
