@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { ReactNode } from "react";
 import type { ApiClient } from "../api/client";
 import type { DashboardEvent } from "../events/schema";
@@ -9,7 +9,10 @@ import type { OpenMic, VoiceAudio } from "./audio";
 import { BLOCK_SAMPLES } from "./blocks";
 import type { ListenSocketLike } from "./listenSocket";
 import { WAKE_KEY, micBlockOf, useWake, type UseWakeOptions } from "./useWake";
-import { WAKE_LATE_MS } from "./wake";
+import { WAKE_LATE_MS, type WakeSource } from "./wake";
+import type { WakeOrderResult } from "./useWake";
+
+type OrderMock = Mock<(samples: Float32Array, source: WakeSource) => Promise<WakeOrderResult>>;
 
 const TS = "2026-12-28T10:00:00Z";
 
@@ -75,7 +78,7 @@ interface Harness {
   emit(event: DashboardEvent): void;
   audio: { unlock: ReturnType<typeof vi.fn>; openMic: ReturnType<typeof vi.fn>; chime: ReturnType<typeof vi.fn> };
   onHeard: ReturnType<typeof vi.fn>;
-  onOrder: ReturnType<typeof vi.fn>;
+  onOrder: OrderMock;
   api: ApiClient;
 }
 
@@ -116,9 +119,9 @@ function setup(overrides: SetupOptions = {}) {
     chime: vi.fn(),
   };
   const onHeard = vi.fn();
-  const onOrder =
-    overrides.onOrder ??
-    vi.fn(async () => ({ status: "sent" as const, commandId: "c1" }));
+  const onOrder: OrderMock =
+    (overrides.onOrder as OrderMock | undefined) ??
+    vi.fn(async (): Promise<WakeOrderResult> => ({ status: "sent", commandId: "c1" }));
   const api = fakeApi({ requestSocketTicket: vi.fn(async () => "ticket-1") });
   const base: UseWakeOptions & { audio: VoiceAudio } = {
     audio: audio as unknown as VoiceAudio,
