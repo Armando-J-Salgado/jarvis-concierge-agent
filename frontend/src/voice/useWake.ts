@@ -39,6 +39,8 @@ export interface UseWakeOptions {
   followUpMs: number;
   /** The voice is busy (preparing or speaking the answer): the answer's end waits for it. */
   speaking: boolean;
+  /** The same, asked to the voice itself: `speaking` is one render late when an answer comes whole. */
+  busy(): boolean;
   muted: boolean;
   /** The phrase was heard: the voice and the waiting sound stop. */
   onHeard(): void;
@@ -220,7 +222,7 @@ export function useWake(options: UseWakeOptions): UseWake {
   const speaking = options.speaking;
   useEffect(() => {
     const waiting = pending.current;
-    if (waiting === null || !waiting.done || speaking) {
+    if (waiting === null || !waiting.done || speaking || optionsRef.current.busy()) {
       return;
     }
     pending.current = null;

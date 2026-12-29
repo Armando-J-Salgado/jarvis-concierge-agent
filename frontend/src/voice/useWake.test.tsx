@@ -90,6 +90,7 @@ interface SetupOptions {
   followUpMs?: number;
   speaking?: boolean;
   muted?: boolean;
+  busy?: () => boolean;
   unlock?: boolean;
   openError?: unknown;
   onOrder?: UseWakeOptions["onOrder"];
@@ -133,6 +134,7 @@ function setup(overrides: SetupOptions = {}) {
     followUpMs: overrides.followUpMs ?? 6000,
     speaking: overrides.speaking ?? false,
     muted: overrides.muted ?? false,
+    busy: overrides.busy ?? (() => false),
     onHeard,
     onOrder,
     createSocket: socketFactory,
@@ -474,5 +476,27 @@ describe("useWake: cancel and the late phrase", () => {
     expect(hook.result.current.state.phase).toBe("waiting");
     act(() => hook.result.current.clickEnd());
     expect(lastSocket().texts()).toContain('{"type":"idle"}');
+  });
+});
+
+describe("useWake: an answer that comes whole, before the page renders it", () => {
+  it("opens the follow-up when the voice ends, not before it starts", async () => {
+    let busy = false;
+    const { hook, harness, base } = await listening({ busy: () => busy });
+    lastSocket().receive('{"type":"wake"}');
+    lastSocket().receive('{"type":"speech_end","reason":"silence"}');
+    // The text and the done arrive together: the voice has work, but no render has said so yet.
+    busy = true;
+    harness.emit(done("c1"));
+    await flush();
+    expect(lastSocket().texts()).not.toContain('{"type":"listen"}');
+
+    hook.rerender({ ...base, speaking: true });
+    await flush();
+    expect(lastSocket().texts()).not.toContain('{"type":"listen"}');
+    busy = false;
+    hook.rerender({ ...base, speaking: false });
+    await flush();
+    expect(lastSocket().texts()).toContain('{"type":"listen"}');
   });
 });

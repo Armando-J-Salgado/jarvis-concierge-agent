@@ -417,6 +417,7 @@ export function useVoice({ audio: injected }: UseVoiceOptions = {}): UseVoice {
     status: available.wake ?? "unavailable",
     followUpMs: available.wakeFollowUpMs ?? 0,
     speaking: speech.phase !== "idle",
+    busy: () => speakerRef.current?.busy() ?? false,
     muted,
     onHeard: () => {
       speakerRef.current?.stop();
