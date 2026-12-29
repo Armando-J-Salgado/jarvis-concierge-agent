@@ -9,13 +9,17 @@ Fase activa: 6B — Palabra de activación (plan `docs/Plans/PHASE_6B_palabra-de
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 · Prueba inicial con la voz del usuario | terminada | Orchestrator | `feature/palabra-activacion` | #79 | 2026-12-28 | La frase, 20 de 20; encima de la voz de Jarvis, 9 de 10 sin los filtros del navegador (D-126). Los 30 min de ambiente sin filtros pasan al cierre |
 | 2 · Escucha en el servidor | terminada | Coder | `feature/escucha-servidor` | #80 | 2026-12-28 | Probado con el servidor real y voz sintética: frase, orden, seguimiento y transcripción correctos. 0.3 % de un núcleo en silencio y 2.2 % con voz |
-| 3 · Palabra de activación en el dashboard | en curso | Coder | `feature/palabra-dashboard` | — | 2026-12-28 | |
+| 3 · Palabra de activación en el dashboard | en revisión | Coder + Orchestrator | `feature/palabra-dashboard` | — | 2026-12-28 | Probado en Chromium con la voz real, el cerebro falso y un micrófono simulado: frase, orden, respuesta hablada y segunda orden sin la frase. Cinco defectos corregidos en la revisión |
 | 4 · Cierre | pendiente | Orchestrator + Reviewer | — | — | 2026-12-28 | |
 
-Cuota al 2026-12-28 14:58: 5 h 3 % · semanal 0 %.
+Cuota al 2026-12-28 19:09: 5 h 6 % · semanal 3 %.
 
 ## Bloqueos y dudas abiertas
 
+- Palabra de activación, para el cierre de la fase 6B:
+  - falta la prueba del usuario con el Jarvis real (`tools/qa-analysis/SMOKE_MANUAL.md`, Fase 6B), que incluye interrumpir a Jarvis y los 30 min de ambiente sin filtros;
+  - la prueba en el navegador `layout.spec.ts` ("opening and closing the bar gives back the same panel sizes") falló una vez por 12.9 px y no se repitió; sin causa conocida;
+  - límite menor: un clic en el micrófono justo mientras se conecta la escucha abre un segundo micrófono.
 - Límites aceptados de la voz (fase 6):
   - mientras transcribe no se puede cancelar;
   - la respuesta real llega en un solo bloque, así que la voz espera a la respuesta completa.

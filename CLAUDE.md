@@ -79,6 +79,7 @@ _(Se completan a medida que cada feature los agrega.)_
 | Evaluación real de la voz (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/voice_eval.py` (`--download-small-en` para comparar con `small.en`) |
 | Bajar los modelos de la palabra de activación (una vez, 3.7 MB, a `models/wake/`) | desde `backend/`: `uv run python scripts/download_wake_models.py` |
 | Tests de la palabra de activación (backend; motores falsos) | desde `backend/`: `uv run pytest tests/test_voice_wake*.py tests/test_voice_listening.py tests/test_voice_endpoint.py tests/test_api_listen.py tests/test_wake_download.py tests/test_config_voice.py` |
+| Tests de la palabra de activación (frontend) | desde `frontend/`: `npx vitest run src/voice/wake.test.ts src/voice/useWake.test.tsx src/voice/listenSocket.test.ts src/voice/blocks.test.ts src/voice/wakeText.test.ts src/voice/chime.test.ts src/components/WakeToggle.test.tsx` |
 | Medición real de la palabra de activación (manual, usa CPU y no cuota; no va en CI) | desde `backend/`: `uv run python scripts/wake_eval.py` |
 | Tests de la esfera 3D (frontend) | desde `frontend/`: `npx vitest run src/orb src/components/Dashboard.test.tsx` |
 | Tests de botones y paneles (frontend) | desde `frontend/`: `npx vitest run src/ui src/components/Panel.test.tsx` |
