@@ -59,7 +59,14 @@ async def test_the_voice_is_ready_after_the_background_load(
 
     response = await client.get("/voice", headers=token)
 
-    assert response.json() == {"status": "ready", "reason": None, "voice": "am_liam", "speed": 0.9}
+    assert response.json() == {
+        "status": "ready",
+        "reason": None,
+        "voice": "am_liam",
+        "speed": 0.9,
+        "wake": "ready",
+        "wake_follow_up_ms": 6000,
+    }
 
 
 async def test_speech_in_then_speech_out(server: tuple[FastAPI, httpx.AsyncClient]) -> None:

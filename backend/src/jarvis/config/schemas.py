@@ -238,6 +238,17 @@ class Sandbox(_Schema):
 # ---- voz.yaml (phase 6, D-104) -----------------------------------------------
 
 
+class WakeConfig(_Schema):
+    """The wake word of the voice (plan 6B, D-125): the model file name under ``models/wake/``,
+    the score that counts as the phrase, the silence that ends an order, and the window to speak
+    after a wake (0 means the wake keeps its 6 s floor; see ``voice/listening.py``)."""
+
+    model: str = Field(default="hey_jarvis_v0.1", pattern=r"^[A-Za-z0-9_.-]+$")
+    threshold: float = Field(default=0.8, ge=0.1, le=0.99)
+    silence_ms: int = Field(default=1500, ge=500, le=5000)
+    follow_up_ms: int = Field(default=6000, ge=0, le=15000)
+
+
 class VoiceConfig(_Schema):
     """The voice of Jarvis: Kokoro's voice, speed and language, and the Whisper model (D-051).
 
@@ -250,3 +261,4 @@ class VoiceConfig(_Schema):
     lang: str = "en-us"
     stt_model: Literal["small", "small.en"] = "small"
     stt_language: str = "en"
+    wake: WakeConfig = Field(default_factory=WakeConfig)

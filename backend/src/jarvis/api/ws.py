@@ -25,7 +25,7 @@ WS_DROPPED = 1013
 router = APIRouter()
 
 
-def _admitted(services: Services, token: str | None, ticket: str | None) -> bool:
+def admitted(services: Services, token: str | None, ticket: str | None) -> bool:
     """A ticket (D-063) decides when it is given; otherwise the token does (D-046)."""
     if ticket is not None:
         return services.tickets.redeem(ticket)
@@ -37,7 +37,7 @@ async def events_socket(
     websocket: WebSocket, token: str | None = None, ticket: str | None = None
 ) -> None:
     services = get_services(websocket)
-    if not _admitted(services, token, ticket):
+    if not admitted(services, token, ticket):
         await websocket.close(code=WS_AUTH_FAILED)
         return
     await websocket.accept()

@@ -62,3 +62,52 @@ def test_invalid_file_names_the_file_and_the_field(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match=r"voz\.yaml.*speed"):
         load_profile_config(tmp_path, "staging")
+
+
+def test_wake_defaults_match_the_plan() -> None:
+    wake = VoiceConfig().wake
+
+    assert wake.model == "hey_jarvis_v0.1"
+    assert wake.threshold == 0.8
+    assert wake.silence_ms == 1500
+    assert wake.follow_up_ms == 6000
+
+
+@pytest.mark.parametrize("threshold", [0.05, 1.0])
+def test_wake_threshold_outside_its_range_is_rejected(threshold: float) -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig.model_validate({"wake": {"threshold": threshold}})
+
+
+@pytest.mark.parametrize("threshold", [0.1, 0.99])
+def test_wake_threshold_at_its_limits_is_accepted(threshold: float) -> None:
+    assert (
+        VoiceConfig.model_validate({"wake": {"threshold": threshold}}).wake.threshold == threshold
+    )
+
+
+@pytest.mark.parametrize(("key", "value"), [("silence_ms", 499), ("silence_ms", 5001)])
+def test_wake_silence_outside_its_range_is_rejected(key: str, value: int) -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig.model_validate({"wake": {key: value}})
+
+
+@pytest.mark.parametrize(("key", "value"), [("follow_up_ms", 0), ("follow_up_ms", 15000)])
+def test_wake_follow_up_at_its_limits_is_accepted(key: str, value: int) -> None:
+    assert getattr(VoiceConfig.model_validate({"wake": {key: value}}).wake, key) == value
+
+
+def test_wake_follow_up_above_fifteen_seconds_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig.model_validate({"wake": {"follow_up_ms": 15001}})
+
+
+@pytest.mark.parametrize("model", ["../secret", "a/b", "a\\b", "", "hey jarvis"])
+def test_wake_model_must_be_a_plain_name(model: str) -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig.model_validate({"wake": {"model": model}})
+
+
+def test_wake_unknown_key_is_rejected() -> None:
+    with pytest.raises(ValidationError):
+        VoiceConfig.model_validate({"wake": {"volume": 1}})

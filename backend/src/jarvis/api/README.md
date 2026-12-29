@@ -21,10 +21,11 @@ Variables útiles: `JARVIS_ENV` (`staging` por defecto), `JARVIS_BRAIN` (`fake` 
 - `security.py`: `OriginGuard` (middleware ASGI), `require_token` (dependencia HTTP), `token_matches`, `generate_token`, `write_token_file`, `allowed_origins`.
 - `routes.py`: las rutas HTTP.
 - `voice_routes.py`: las rutas de la voz (`GET /voice`, `POST /voice/transcribe`, `POST /voice/speak`), con token. Ver la sección "Voz" al final y `jarvis/voice/README.md`.
+- `listen_ws.py`: `WS /voice/listen`, la escucha de la palabra de activación (fase 6B). Ver la sección "Escucha de la palabra de activación" al final.
 - `ws.py`: el WebSocket de eventos.
 - `static.py`: el dashboard (D-058). `GET /` entrega `frontend/dist/index.html` con el token en `<meta name="jarvis-token">` (el marcador `__JARVIS_SLOT__` se sustituye por el token escapado), con `Cache-Control: no-store` y CSP (`default-src 'self'`, `connect-src` solo al WebSocket de este servidor; sin scripts inline ni `unsafe-eval`). `/assets` sirve el build, y `/favicon.svg` el icono de la página (404 si no hay build). Sin `dist`, el servidor arranca igual y `GET /` responde **503** con `Dashboard not built: run npm run build in frontend/`; el resto de la API sigue igual. `JARVIS_FRONTEND_DIST` cambia la ruta.
 - `tickets.py`: `TicketStore` (D-063). `issue()` da un ticket de `secrets.token_urlsafe(32)` que vale una vez y caduca a los 30 s (`TICKET_TTL`); `redeem()` lo consume. Vive en memoria con tope de 32 tickets vivos (`MAX_LIVE_TICKETS`); al pasarse, se descartan los más viejos. Reloj inyectable.
-- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, `summary: SummaryService`, el resumen diario, y `voice: VoiceService`, la voz).
+- `state.py`: `Services`, lo que el `lifespan` deja en `app.state.services` (incluye `tickets: TicketStore`, `todos: TodosService`, `dates: DatesService`, `news: NewsService`, `mail: MailTriageService`, `cleanup: CleanupService`, la limpieza de correo por categoría, `summary: SummaryService`, el resumen diario, y `voice: VoiceService`, la voz, y `wake: WakeService`, la palabra de activación).
 
 ## Flujo de una orden
 
@@ -99,7 +100,7 @@ Las rutas de TO-DOs que escriben responden `403` con `{"detail": {"code": "todos
 - Al arrancar, las filas que quedaron `syncing` (proceso muerto a mitad de un lote) vuelven a `failed`; después, si hay cambios pendientes, se encola una sincronización.
 - Al cerrar, después de parar el worker, se sincroniza lo pendiente con un tiempo límite corto (`SHUTDOWN_SYNC_TIMEOUT`); lo que no sube queda en la cola.
 - El cableado: el cerebro recibe los manejadores de las herramientas locales de TO-DOs (`jarvis.todos.handlers`) y un `on_executed` que registra la acción y, en una orden de chat, pide un Refresh si la escritura tocó un TO-DO, un proyecto o una base de `fuentes-notion` (D-057). El Refresh se encola: corre después de la orden.
-| `GET /voice` | sí | Estado de la voz: `{status, reason, voice, speed}`; `status` es `loading`, `ready` o `unavailable`. Nunca carga nada (ver "Voz") |
+| `GET /voice` | sí | Estado de la voz: `{status, reason, voice, speed, wake, wake_follow_up_ms}`; `status` y `wake` son `loading`, `ready` o `unavailable`. Nunca carga nada (ver "Voz") |
 | `POST /voice/transcribe` (`audio/wav`) | sí | WAV de hasta 30 s y 1 MiB → `200 {text}`. `413 audio_too_large`, `400 invalid_audio`, `503 voice_not_ready` con `status` |
 | `POST /voice/speak` `{text}` | sí | Texto de 1 a 600 caracteres, sin caracteres de control ni sustitutos sueltos → `200 audio/wav` (24 kHz). `400 invalid_text` (también un cuerpo que no es `{text}` o un JSON demasiado anidado), `503 voice_not_ready` con `status` |
 | `GET /health` | no | `{profile, brain, version}`; solo responde a un `Host` local |
@@ -165,3 +166,24 @@ Pruebas: desde `backend/`, `uv run pytest tests/test_api_keep.py tests/test_acti
 - Límites antes de decodificar: `Content-Length` por encima del tope se rechaza sin leer el cuerpo; sin esa cabecera, la lectura en streaming se corta en 1 MiB + 1 byte. El `{text}` de `/voice/speak` se lee con tope de 8 KiB. Un error del motor es `500 voice_error` con solo el nombre de la excepción en el log.
 - Los logs solo llevan duraciones (`voice transcription done: 2.00 s of audio`) y estados. Nunca el texto transcrito, el texto a hablar ni el audio (hay un test con `caplog`).
 - Pruebas: `uv run pytest tests/test_api_voice.py`; de punta a punta: `uv run pytest -m integration tests/integration/test_voice_e2e.py`.
+
+## Escucha de la palabra de activación (fase 6B, D-125)
+
+`WS /voice/listen?ticket=` (o `?token=`) es la ruta de `api/listen_ws.py`. La admisión es la de `/ws` (`admitted` en `ws.py`): un ticket de un solo uso (D-063) o el token (D-046), y `Host` y `Origin` los revisa el middleware. Sin admisión, cierre `1008` antes de `accept`.
+
+Protocolo:
+
+- Página → servidor: mensajes **binarios de 2560 bytes** (1280 muestras PCM16 little-endian, mono, 16 kHz, 80 ms) y textos JSON `{"type":"listen"}` (oye una orden sin la frase: seguimiento o clic) y `{"type":"idle"}` (vuelve a esperar la frase).
+- Servidor → página, JSON: `{"type":"wake"}`, `{"type":"speech_start"}`, `{"type":"speech_end","reason":"silence"|"limit"}`, `{"type":"no_speech"}`.
+- Cierres: `1003` bloque o texto no válido (tamaño, JSON roto, demasiado grande o tipo desconocido); `1008` audio muy por encima del tiempo real (una ráfaga de 5 s se tolera); `1011` error del modelo (cierra solo esa sesión; el servidor sigue); `1013` la palabra no está lista (`GET /voice` dice `wake`); `4001` otra página tomó la escucha (gana la nueva: la vieja recibe `4001` y se cierra).
+- Una sola escucha a la vez. Los tiempos salen de las muestras; el reloj solo mide la ráfaga.
+
+Estados (`voice/listening.py`): `waiting` corre el detector solo mientras hay voz en la sala (una compuerta con Silero; los últimos 2 s se guardan en memoria y se puntúan al abrirla). `listening` corre el detector de habla: `speech_start` con 240 ms de voz; tras un `wake` se ignoran los primeros 320 ms; `speech_end` tras `silence_ms` de silencio o a los 30 s; `no_speech` si pasan `follow_up_ms` sin voz (6 s si `follow_up_ms` es 0 y vino de `wake`). Tras un `wake`, 2 s sin volver a detectar.
+
+Los logs solo dicen que la escucha empezó, terminó y por qué (`voice listening started`, `voice order ended: silence`…). Nunca audio, puntuaciones ni tickets. Nada se guarda en disco.
+
+Modelos: openWakeWord v0.5.1 (`melspectrogram`, `embedding_model`, `hey_jarvis_v0.1`) bajo **CC BY-NC-SA 4.0, solo uso no comercial**. No van al repo; `backend/scripts/download_wake_models.py` los baja a `models/wake/` y verifica tamaño y SHA-256. Silero VAD viene con `faster-whisper`.
+
+Cambiar la frase: `voz.yaml` → `wake.model` nombra el archivo `models/wake/<nombre>.onnx`. Otra frase exige un modelo entrenado para ella, o un detector de frases libres (sherpa-onnx) detrás del mismo contrato `WakeDetector`; ninguno está hecho.
+
+Pruebas: `uv run pytest tests/test_api_listen.py tests/test_voice_listening.py tests/test_voice_endpoint.py tests/test_voice_wake.py tests/test_voice_wake_service.py tests/test_voice_wake_factory.py tests/test_wake_download.py` (tardan unos 25 s por las pausas de tiempo real). La medición con los modelos reales es `uv run python scripts/wake_eval.py` (manual).

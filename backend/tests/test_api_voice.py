@@ -65,7 +65,14 @@ async def test_status_is_ready_with_the_configured_voice(
     response = await client.get("/voice", headers=_auth(app))
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "reason": None, "voice": "am_liam", "speed": 0.9}
+    assert response.json() == {
+        "status": "ready",
+        "reason": None,
+        "voice": "am_liam",
+        "speed": 0.9,
+        "wake": "ready",
+        "wake_follow_up_ms": 6000,
+    }
 
 
 async def test_the_voice_routes_need_the_token(
@@ -309,6 +316,7 @@ async def test_missing_models_keep_the_server_up_and_answer_503(tmp_path: Path) 
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         await asyncio.wait_for(_services(app).voice.wait_loaded(), timeout=5)
+        await asyncio.wait_for(_services(app).wake.wait_loaded(), timeout=5)
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
             status = await client.get("/voice", headers=_auth(app))
@@ -317,6 +325,8 @@ async def test_missing_models_keep_the_server_up_and_answer_503(tmp_path: Path) 
                 "reason": "models_missing",
                 "voice": "am_liam",
                 "speed": 0.9,
+                "wake": "unavailable",
+                "wake_follow_up_ms": 6000,
             }
             speak = await client.post("/voice/speak", json={"text": "Hola"}, headers=_auth(app))
             assert speak.status_code == 503

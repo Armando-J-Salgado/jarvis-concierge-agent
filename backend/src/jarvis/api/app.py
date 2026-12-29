@@ -25,6 +25,7 @@ from jarvis.actions.describe import describe_calendar_update, describe_notion_wr
 from jarvis.actions.registry import ActionsRegistry
 from jarvis.actions.service import ActionsService
 from jarvis.api.command_queue import CommandQueue, action_event, current_command_id, quota_event
+from jarvis.api.listen_ws import router as listen_router
 from jarvis.api.routes import protected, public
 from jarvis.api.security import (
     AUTH_HEADER,
@@ -95,8 +96,9 @@ from jarvis.tools.catalog import CATALOG
 from jarvis.tools.filter import ToolFilter
 from jarvis.tools.model import Capability, Context, FilterContext, ToolCall
 from jarvis.tools.provenance import Provenance
-from jarvis.voice.factory import make_loader
+from jarvis.voice.factory import make_loader, make_wake_loader
 from jarvis.voice.service import EngineLoader, VoiceService
+from jarvis.voice.wake_service import WakeLoader, WakeService
 
 DB_FILE_NAME = "jarvis.db"
 INVALID_REQUEST = "the request is not valid"
@@ -113,12 +115,13 @@ def create_app(
     brain_factory: BrainFactory | None = None,
     clock: Clock | None = None,
     voice_loader: EngineLoader | None = None,
+    wake_loader: WakeLoader | None = None,
 ) -> FastAPI:
     now: Clock = clock if clock is not None else utc_now
     app = FastAPI(
         title="Jarvis",
         version=__version__,
-        lifespan=_lifespan(settings, brain_factory, now, voice_loader),
+        lifespan=_lifespan(settings, brain_factory, now, voice_loader, wake_loader),
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
@@ -136,6 +139,7 @@ def create_app(
     app.include_router(public)
     app.include_router(protected)
     app.include_router(voice_router)
+    app.include_router(listen_router)
     app.include_router(ws_router)
     app.include_router(dashboard_router(settings))
     mount_assets(app, settings)
@@ -153,6 +157,7 @@ def _lifespan(
     brain_factory: BrainFactory | None,
     now: Clock,
     voice_loader: EngineLoader | None,
+    wake_loader: WakeLoader | None,
 ) -> LifespanFactory:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -163,11 +168,19 @@ def _lifespan(
             token = generate_token()
             write_token_file(token_path(settings.data_dir), token)
             services, brain = _build(
-                settings, conn, profile, brain_factory, now, token, voice_loader
+                settings,
+                conn,
+                profile,
+                brain_factory,
+                now,
+                token,
+                voice_loader,
+                wake_loader,
             )
             app.state.services = services
             worker = asyncio.create_task(services.queue.run())
             voice_load = services.voice.start()
+            wake_load = services.wake.start()
             try:
                 services.todos.recover_interrupted()  # rows a dead process left syncing
                 services.cleanup.recover_interrupted()  # cleanup runs a dead process left working
@@ -181,8 +194,11 @@ def _lifespan(
                     await worker
                 await _sync_on_close(services.todos)
                 voice_load.cancel()
+                wake_load.cancel()
                 with suppress(asyncio.CancelledError):
                     await voice_load
+                with suppress(asyncio.CancelledError):
+                    await wake_load
                 await brain.aclose()
         finally:
             conn.close()
@@ -206,6 +222,7 @@ def _build(
     now: Clock,
     token: str,
     voice_loader: EngineLoader | None = None,
+    wake_loader: WakeLoader | None = None,
 ) -> tuple[Services, Brain]:
     bus = EventBus()
     repo = ActionsRepository(conn)
@@ -538,6 +555,12 @@ def _build(
         voice=VoiceService(
             profile.voice,
             voice_loader if voice_loader is not None else make_loader(settings, profile.voice),
+        ),
+        wake=WakeService(
+            profile.voice.wake,
+            wake_loader
+            if wake_loader is not None
+            else make_wake_loader(settings, profile.voice.wake),
         ),
     )
     return services, brain
